@@ -216,7 +216,7 @@ def test_painter_item():
 SHADING_ON = "cam1 (10.77.9.61): enabled=enabled active=active online=true -> verdict=SHADING-ON\n"
 # #1319: an all-healthy watchdogs capture (enabled+active+recent) -> OK for the full-fleet test.
 WATCHDOGS_OK = (
-    "watchdog av-step-alert-watchdog.timer scope=core unit=present enabled=yes active=yes age_s=30\n"
+    "watchdog obs-loss-alert-watchdog.timer scope=core unit=present enabled=yes active=yes age_s=30\n"
     "watchdog avsync-lineup-alert-watchdog.timer scope=core unit=present enabled=yes active=yes age_s=45\n")
 SHADING_DEAD = "cam1 (10.77.9.61): enabled=enabled active=inactive online=? -> verdict=SHADING-DEAD\n"
 SHADING_OFF = ("cam1 (10.77.9.61): enabled=disabled active=inactive online=? -> verdict=SHADING-OFF\n"

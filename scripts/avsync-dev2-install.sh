@@ -43,7 +43,7 @@ PIP_DEPS=(scenedetect python_speech_features)
 # in the remote heredoc's own loop below (a single-quoted heredoc cannot interpolate this array):
 #   torch numpy scipy cv2 scenedetect python_speech_features tqdm websocket
 # the python helper files the measurer + av_sync_measure.py need co-located at dev2:~/avsync/
-PY_FILES=(av_sync_measure.py avsync_freshness.py av_sync_outer_loop_guard.py obs_phase2.py avsync_status.py avsync_lineup.py obs_onair_change.py)
+PY_FILES=(av_sync_measure.py avsync_freshness.py av_sync_outer_loop_guard.py obs_phase2.py avsync_status.py avsync_lineup.py)
 UNITS=(avsync-measure-dev2@.service avsync-measure-dev2@.timer)
 # issue 1441: the measurer's sourced libs (scripts/lib/ -> dev2:~/avsync/scripts/lib/). The venue
 # table needs obs-fleet.sh (the dial host) and strih-box-facts.sh (the fact-file parser), and the fact
@@ -205,7 +205,7 @@ REMOTE
   avsync_status_unit | rssh "cat > .config/systemd/user/avsync-status.service && systemctl --user daemon-reload && systemctl --user enable avsync-status.service && systemctl --user restart avsync-status.service" \
     || die "the status server could not be installed on dev2"
 
-  log "DONE. Verify: scripts/avsync-dev2-install.sh --check ; dev1's watchdogs read every venue's heartbeat (AVSYNC_HEARTBEAT_HOST=dev2)."
+  log "DONE. Verify: scripts/avsync-dev2-install.sh --check ; dev2's status page shows every venue (scripts/avsync_status.py)."
 }
 
 # ── flow ─────────────────────────────────────────────────────────────────────

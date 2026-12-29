@@ -1,5 +1,11 @@
 {
   "_comment": "issue 1554: sha256 of each device's normalised `/export terse` (scripts/netcfg_rules.py export_hash). The text itself stays on dev1 (~/.camera-box/netcfg-export/<venue>/), never in this public repo. A legitimate change = scripts/netcfg-rules.sh --capture --venue <v> + a PR of this file.",
+  "pp": {
+    "pp_foh_a": "bcd83b12c815b612839109df082302e290e0784fbb70b5998556c15f07983cba",
+    "pp_foh_b": "9f1351b40031df33077064e27bca9ddf93c38edec6e366ec397252fefc8066b9",
+    "pp_router": "1f67eb7233d8239bbd6eca24fb7113635124d2f75ccc4c4419d9f799f11d607d",
+    "pp_stage": "e6dc7c53dd13eb62f2fe1fc7dbaca61e6c29c369e9c750af71ac31e1c5b3ae70"
+  },
   "snv": {
     "foh1_audio": "fe4057ddcc1ba525364932dc0cc380b7f620aa1061731eacde120f0fa09264f1",
     "foh1_video": "f9a6a26004634f52a821cabd5d7ea5a16f53bda67ba6731b35cfadbb5e9d908e",

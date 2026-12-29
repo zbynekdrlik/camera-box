@@ -41,18 +41,6 @@ fn probe_py() -> PathBuf {
     manifest_dir().join("scripts/obs-liveness-probe.py")
 }
 
-fn readme() -> PathBuf {
-    manifest_dir().join("systemd/obs-liveness-watchdog.README.md")
-}
-
-fn service_unit() -> PathBuf {
-    manifest_dir().join("systemd/obs-liveness-watchdog.service")
-}
-
-fn timer_unit() -> PathBuf {
-    manifest_dir().join("systemd/obs-liveness-watchdog.timer")
-}
-
 fn run_bash(script: &str) -> (i32, String, String) {
     let out = Command::new("bash")
         .arg("-c")
@@ -484,55 +472,5 @@ fn probe_script_lazily_imports_websocket() {
     assert!(
         src.contains("def _ws("),
         "#391/#399: websocket-client must be imported lazily inside a _ws() helper"
-    );
-}
-
-// ── ships-disabled systemd install (mirrors rig-restore-watchdog) ───────────
-
-#[test]
-fn systemd_units_exist_and_document_disabled_by_default() {
-    let service = fs::read_to_string(service_unit()).unwrap();
-    let timer = fs::read_to_string(timer_unit()).unwrap();
-    assert!(
-        service.contains("SHIPS DISABLED") || service.contains("ships disabled"),
-        "#391: the service unit must document that it ships disabled"
-    );
-    assert!(
-        timer.contains("SHIPS DISABLED") || timer.contains("ships disabled"),
-        "#391: the timer unit must document that it ships disabled"
-    );
-    assert!(
-        service.contains("ExecStart="),
-        "#391: the service unit must define ExecStart"
-    );
-    assert!(
-        timer.contains("[Install]") && timer.contains("WantedBy=timers.target"),
-        "#391: the timer unit must be installable (WantedBy=timers.target)"
-    );
-}
-
-#[test]
-fn readme_documents_supervisor_install_and_live_verify_procedure() {
-    let readme_text = fs::read_to_string(readme()).unwrap();
-    assert!(
-        readme_text.to_lowercase().contains("supervisor"),
-        "#391: the README must state the SUPERVISOR installs + live-verifies before enabling"
-    );
-    assert!(
-        readme_text.contains("--dry-run"),
-        "#391: the README must document the --dry-run verification step"
-    );
-    assert!(
-        readme_text.contains("systemctl --user enable"),
-        "#391: the README must document how to enable the timer once verified"
-    );
-}
-
-#[test]
-fn readme_documents_the_auto_recover_design_decision() {
-    let readme_text = fs::read_to_string(readme()).unwrap();
-    assert!(
-        readme_text.contains("launch-obs-genlock.sh"),
-        "#391: the README must document the embedded agent-driven recovery command"
     );
 }

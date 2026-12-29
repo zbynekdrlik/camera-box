@@ -59,6 +59,11 @@ def test_no_camera_is_refused():
 
 # --- the loops, run for real -------------------------------------------------------------------
 
+class _Server(http.server.ThreadingHTTPServer):
+    # the default of 5 waiting connections made most of 150 phones connect seconds later, past their 3 s preflight
+    request_queue_size = 512
+
+
 class _Panel(http.server.BaseHTTPRequestHandler):
     puts = []
     # The shape bkshading's GET /api/cameras really serves (read on strih-snv + strih-pp 19.12.2026):
@@ -110,7 +115,7 @@ class _Panel(http.server.BaseHTTPRequestHandler):
 @pytest.fixture()
 def panel():
     _Panel.puts = []
-    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Panel)
+    srv = _Server(("127.0.0.1", 0), _Panel)
     t = threading.Thread(target=srv.serve_forever, daemon=True)
     t.start()
     yield f"http://127.0.0.1:{srv.server_address[1]}"
@@ -170,7 +175,15 @@ def test_the_phones_end_on_a_stop_that_signals_twice(panel):
             procs.append(subprocess.Popen(["timeout", "180", "bash", str(PHONES), "1", "120", f"{panel}/interkom.mjpeg"],
                                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
                                           start_new_session=True))
-        time.sleep(5)  # past the 3 s preflight, into the viewers
+        # past the 3 s preflight, into the viewers: each one's curl runs only after its trap is set
+        ready, pulling = time.monotonic() + 60, set()  # a viewer rests 1 s between two pulls: once is enough
+        while time.monotonic() < ready:
+            ps = subprocess.run(["ps", "-eo", "pgid=,args="], capture_output=True, text=True, check=True).stdout
+            pulling |= {int(l.split()[0]) for l in ps.splitlines() if "curl -s -m " in l and " -m 3 " not in l}
+            if all(p.pid in pulling for p in procs):
+                break
+            time.sleep(0.2)
+        assert all(p.pid in pulling for p in procs), "a viewer never pulled the stream"
         for p in procs:
             os.killpg(p.pid, signal.SIGTERM)
         end = time.monotonic() + 20

@@ -19,10 +19,8 @@ Tier-0 pytest (no cargo).
 """
 import importlib.util
 import json
-import os
 import pathlib
 import re
-import stat
 import subprocess
 import sys
 
@@ -30,7 +28,6 @@ import pytest
 
 import obs_src
 # issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
-from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
 _SCRIPTS = _ROOT / "scripts"
@@ -185,34 +182,6 @@ def test_the_cli_prints_the_mix_late_keys():
 # ---------------------------------------------------------------------------------------------
 # the real bash watchdog through the AUDIO_MIXER_FETCH_CMD seam
 # ---------------------------------------------------------------------------------------------
-def _body(late, age=4, head=2):
-    return json.dumps({"obs_log_head_age_s": str(head), "audio_mix_mixed_late": str(late),
-                       "audio_mix_frozen": "1", "audio_mix_age_s": str(age)})
-
-
-def _run_watchdog(tmp_path, body, state_file, dry_run=True, notify=None):
-    body_file = tmp_path / "body.json"
-    body_file.write_text(body, encoding="utf-8")
-    fetch = tmp_path / "fetch.sh"
-    fetch.write_text(f"#!/usr/bin/env bash\ncat '{body_file}'\n", encoding="utf-8")
-    fetch.chmod(fetch.stat().st_mode | stat.S_IEXEC)
-    env = dict(os.environ)
-    env.update({
-        "AUDIO_MIXER_FETCH_CMD": str(fetch),
-        "AUDIO_MIXER_BOXES": f"stream-snv|{STREAM_SNV}",
-        "AUDIO_MIXER_ALERT_STATE_FILE": str(state_file),
-        "AIRULESET_NOTIFY": notify or "/nonexistent/airuleset.py",
-    })
-    args = ["bash", str(_SCRIPTS / "audio-mixer-alert-watchdog.sh")]
-    if dry_run:
-        args.append("--dry-run")
-    r = subprocess.run(args, capture_output=True, text=True, env=env, timeout=60)
-    assert r.returncode == 0, r.stderr
-    return r.stderr
-
-
-def _pages(log):
-    return [ln for ln in log.splitlines() if "WOULD alert (LATE)" in ln]
 
 
 def _stored(state_file):
@@ -220,127 +189,6 @@ def _stored(state_file):
         if ln.startswith("stream-snv_mix_late_prev="):
             return ln.split("=", 1)[1]
     return None
-
-
-def test_watchdog_baseline_then_one_rise_pages_once_and_recovers_log_only(tmp_path):
-    state = tmp_path / "state"
-    first = _run_watchdog(tmp_path, _body(3), state)
-    assert "mix_late=BASELINE" in first and not _pages(first), first
-    assert _stored(state) == "3"
-    # one real rise: LATE, held for the confirm; the stored count keeps its pre-rise value
-    second = _run_watchdog(tmp_path, _body(5), state)
-    assert "mix_late=LATE" in second and not _pages(second), second
-    assert _stored(state) == "3"
-    third = _run_watchdog(tmp_path, _body(5), state)
-    page = _pages(third)
-    assert len(page) == 1 and "alert_now=1" in page[0], third
-    assert "z 3 na **5** (+2)" in page[0], page[0]
-    assert _stored(state) == "5"
-    # the count holds: HEALTHY, one machine-channel RECOVERY line, never a page
-    healthy = _run_watchdog(tmp_path, _body(5), state)
-    assert "mix_late=HEALTHY" in healthy and not _pages(healthy), healthy
-    assert len([ln for ln in healthy.splitlines()
-                if "RECOVERY:" in ln and "audio-mix-late" in ln]) == 1, healthy
-    again = _run_watchdog(tmp_path, _body(5), state)
-    assert not [ln for ln in again.splitlines() if "RECOVERY:" in ln], again
-
-
-def test_watchdog_unchanged_count_never_pages(tmp_path):
-    state = tmp_path / "state"
-    for _ in range(4):
-        log = _run_watchdog(tmp_path, _body(7), state)
-        assert not _pages(log), log
-    assert "mix_late=HEALTHY" in log
-
-
-def test_watchdog_a_lower_count_rebaselines_without_a_page(tmp_path):
-    state = tmp_path / "state"
-    _run_watchdog(tmp_path, _body(9), state)
-    log = _run_watchdog(tmp_path, _body(0), state)
-    assert "mix_late=BASELINE" in log and not _pages(log), log
-    assert _stored(state) == "0"
-    log = _run_watchdog(tmp_path, _body(0), state)
-    assert "mix_late=HEALTHY" in log and not _pages(log), log
-
-
-def _alerts_now(log):
-    return [ln for ln in _pages(log) if "alert_now=1" in ln]
-
-
-def test_watchdog_a_new_session_with_holes_pages_them_from_zero(tmp_path):
-    state = tmp_path / "state"
-    _run_watchdog(tmp_path, _body(9), state)
-    log = _run_watchdog(tmp_path, _body(2), state)
-    assert "mix_late=BASELINE" in log and not _pages(log), log
-    assert _stored(state) == "0"
-    log = _run_watchdog(tmp_path, _body(2), state)
-    assert "mix_late=LATE" in log and not _pages(log), log
-    log = _run_watchdog(tmp_path, _body(2), state)
-    assert len(_alerts_now(log)) == 1 and "z 0 na **2** (+2)" in log, log
-
-
-def test_watchdog_a_restart_during_the_confirm_still_pages_the_new_sessions_holes(tmp_path):
-    state = tmp_path / "state"
-    _run_watchdog(tmp_path, _body(3), state)
-    log = _run_watchdog(tmp_path, _body(5), state)       # LATE, confirm 1
-    assert not _pages(log), log
-    log = _run_watchdog(tmp_path, _body(2), state)       # OBS restarted: BASELINE, confirm kept
-    assert "mix_late=BASELINE" in log and not _pages(log), log
-    log = _run_watchdog(tmp_path, _body(2), state)       # LATE against 0, confirm 2: the page
-    assert len(_alerts_now(log)) == 1, log
-
-
-def test_watchdog_a_count_rising_every_pass_is_one_throttled_incident(tmp_path):
-    state = tmp_path / "state"
-    logs = [_run_watchdog(tmp_path, _body(late), state) for late in (3, 4, 5, 6, 7, 8)]
-    assert sum(len(_alerts_now(log)) for log in logs) == 1, logs
-    assert all("mix_late=LATE" in log for log in logs[1:]), logs
-    assert _stored(state) == "8"
-
-
-def test_watchdog_each_separate_episode_pages_again(tmp_path):
-    state = tmp_path / "state"
-    seq = (3, 4, 4, 4, 5, 5)     # baseline, rise (held), page, quiet (recovery), rise, page
-    logs = [_run_watchdog(tmp_path, _body(late), state) for late in seq]
-    assert [len(_alerts_now(log)) for log in logs] == [0, 0, 1, 0, 0, 1], logs
-    assert [ln for ln in logs[3].splitlines() if "RECOVERY:" in ln and "audio-mix-late" in ln], logs[3]
-
-
-def test_watchdog_stale_between_two_rises_resets_the_confirm_and_keeps_the_count(tmp_path):
-    state = tmp_path / "state"
-    _run_watchdog(tmp_path, _body(3), state)
-    logs = [_run_watchdog(tmp_path, body, state)
-            for body in (_body(5), _body(5, age=amd.DEFAULT_STALE_AFTER_S + 1), _body(5))]
-    assert not any(_pages(log) for log in logs), logs
-    assert "mix_late=STALE" in logs[1] and _stored(state) == "3"
-    # the STALE pass reset the confirm: the third pass is LATE at confirm 1, not a page
-    log = _run_watchdog(tmp_path, _body(5), state)
-    assert len(_pages(log)) == 1, log
-
-
-def test_watchdog_unknown_and_skip_hold_without_a_page(tmp_path):
-    state = tmp_path / "state"
-    _run_watchdog(tmp_path, _body(3), state)
-    for body in (json.dumps({"obs_log_head_age_s": "2"}), "not json"):
-        log = _run_watchdog(tmp_path, body, state)
-        assert not _pages(log), log
-    assert _stored(state) == "3"
-
-
-def test_watchdog_sends_a_time_bucketed_key(tmp_path):
-    calls = tmp_path / "notify-calls.txt"
-    notify = tmp_path / "notify.py"
-    notify.write_text(
-        "import sys\n"
-        f"open({str(calls)!r}, 'a').write(' '.join(sys.argv[1:]) + '\\n')\n",
-        encoding="utf-8")
-    state = tmp_path / "state"
-    for late in (3, 4, 4):
-        _run_watchdog(tmp_path, _body(late), state, dry_run=False, notify=str(notify))
-    sent = calls.read_text(encoding="utf-8").splitlines()
-    assert len(sent) == 1, sent
-    assert re.search(r"--dedup-key audio-mixer-mixlate-stream-snv-\d+$", sent[0]), sent[0]
-    assert "✅" not in sent[0]
 
 
 # ---------------------------------------------------------------------------------------------
@@ -376,59 +224,3 @@ def test_the_server_serves_the_session():
     facets = bss._audio_log_facets(log, 12 * 3600 + 65, "mbc")
     assert facets["audio_mix_session"] == "12:00:00.250"
     assert bsg.build_bundle_state(audio_mix_session="12:00:00.250") == {"audio_mix_session": "12:00:00.250"}
-
-
-def _sbody(late, session):
-    return json.dumps({"obs_log_head_age_s": "2", "audio_mix_mixed_late": str(late),
-                       "audio_mix_frozen": "1", "audio_mix_age_s": "4", "audio_mix_session": session})
-
-
-def test_watchdog_a_new_session_with_an_equal_count_is_graded_from_zero(tmp_path):
-    # the old residual: OBS restarted and its new session reached the stored count -> read HEALTHY
-    state = tmp_path / "state"
-    _run_watchdog(tmp_path, _sbody(3, "09:00:00.000"), state)
-    log = _run_watchdog(tmp_path, _sbody(3, "10:30:00.000"), state)
-    assert "new audio session" in log and "mix_late=LATE" in log and not _pages(log), log
-    assert _stored(state) == "0"
-    log = _run_watchdog(tmp_path, _sbody(3, "10:30:00.000"), state)
-    assert len(_alerts_now(log)) == 1 and "z 0 na **3** (+3)" in log, log
-
-
-def test_watchdog_a_new_clean_session_reads_healthy(tmp_path):
-    state = tmp_path / "state"
-    _run_watchdog(tmp_path, _sbody(3, "09:00:00.000"), state)
-    log = _run_watchdog(tmp_path, _sbody(0, "10:30:00.000"), state)
-    assert "mix_late=HEALTHY" in log and not _pages(log), log
-
-
-def test_watchdog_an_absent_session_keeps_the_count_compare(tmp_path):
-    state = tmp_path / "state"
-    _run_watchdog(tmp_path, _sbody(3, "09:00:00.000"), state)
-    log = _run_watchdog(tmp_path, _body(3), state)
-    assert "new audio session" not in log and "mix_late=HEALTHY" in log, log
-
-
-def test_handle_arm_returns_whether_the_verdict_is_confirmed(tmp_path):
-    state = tmp_path / "state"
-    script = ('set -uo pipefail; f="$1"; st="$2"; set --; . "$f"; set +e; DRY_RUN=1; STATE_FILE="$st"; '
-              'handle_arm b LATE pfx key body >/dev/null 2>&1; echo "first=$?"; '
-              'handle_arm b LATE pfx key body >/dev/null 2>&1; echo "second=$?"')
-    r = subprocess.run(["bash", "-c", script, "harness", str(_SCRIPTS / "audio-mixer-alert-watchdog.sh"),
-                        str(state)], capture_output=True, text=True, timeout=60)
-    assert r.stdout.split() == ["first=1", "second=0"], (r.stdout, r.stderr)
-
-
-def test_handle_mix_late_no_longer_reads_the_arms_confirm_key():
-    src = (_SCRIPTS / "audio-mixer-alert-watchdog.sh").read_text()
-    body = src[src.index("handle_mix_late() {"):]
-    body = body[:body.index("\n}\n")]
-    assert "_confirm_" not in body and "if handle_arm " in body, body
-
-
-def test_watchdog_a_session_change_while_a_rise_is_held_pages_the_new_sessions_count(tmp_path):
-    state = tmp_path / "state"
-    _run_watchdog(tmp_path, _sbody(3, "09:00:00.000"), state)
-    log = _run_watchdog(tmp_path, _sbody(5, "09:00:00.000"), state)     # LATE, held (confirm 1)
-    assert "mix_late=LATE" in log and not _pages(log), log
-    log = _run_watchdog(tmp_path, _sbody(5, "10:30:00.000"), state)     # restart: graded from 0, confirm 2
-    assert "new audio session" in log and len(_alerts_now(log)) == 1 and "z 0 na **5** (+5)" in log, log

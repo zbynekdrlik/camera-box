@@ -77,6 +77,16 @@ def test_provision_adds_the_signed_repo_and_installs_both(tmp_path):
     assert calls.index("apt-get update") < calls.index("apt-get install")
 
 
+def test_a_key_longer_than_a_pipe_does_not_end_the_step(tmp_path):
+    """gpg may end before it has read the whole key; under pipefail the writer's SIGPIPE then ended the step
+    with 141 and no message (CI, 28.12.2026)."""
+    b = Box(tmp_path)
+    _exec(b.bin / "curl", '#!/bin/bash\necho "curl $*" >> %s\nprintf "K%%.0s" {1..200000}\n' % b.log)
+    r = _bash("obs_box_stream_restreamer_host_provision", env=b.env())
+    assert r.returncode == 0, r.stderr
+    assert (b.root / "etc/apt/keyrings/google-chrome.gpg").read_text() == "BINARY-KEYRING"
+
+
 def test_a_key_with_another_fingerprint_is_refused_and_nothing_is_written(tmp_path):
     b = Box(tmp_path, fpr="0" * 40)
     r = _bash("obs_box_stream_restreamer_host_provision", env=b.env())

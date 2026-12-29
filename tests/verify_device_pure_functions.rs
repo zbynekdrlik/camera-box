@@ -202,17 +202,36 @@ fn chroma_state_from_journal_picks_the_last_sample() {
     );
 }
 
+/// issue 1441: vcapture's JPEG XS threads run at FIFO 5 on purpose; only the hot path above 10 counts.
+#[test]
+fn hot_fifo_count_leaves_the_encoder_threads_out() {
+    let (code, out, err) = run_sourced(
+        r#"
+        printf ' FF 90\n FF 45\n FF 5\n FF 5\n FF 5\n FF 5\n FF 5\n FF 5\n FF 5\n TS -\n' | rt_hot_fifo_count
+        for i in $(seq 27); do echo " FF 50"; done | rt_hot_fifo_count
+        printf ' TS -\n' | rt_hot_fifo_count
+        "#,
+    );
+    assert_eq!(code, 0, "stderr: {err}");
+    assert_eq!(out.trim(), "2\n27\n0");
+}
+
 #[test]
 fn chroma_check_distinguishes_colour_grayscale_and_unknown() {
     let (code, out, err) = run_sourced(
         r#"
         rc=0; chroma_check "capture chroma: u_dev=1.0 v_dev=1.0 -> colour" || rc=$?; echo "colour=$rc"
         rc=0; chroma_check "capture chroma: u_dev=0.1 v_dev=0.1 -> grayscale (source likely monochrome)" || rc=$?; echo "gray=$rc"
+        rc=0; chroma_check "capture chroma: u_dev=0.0 v_dev=0.0 rough=7.4 -> grayscale (source likely monochrome)" || rc=$?; echo "gray-scene=$rc"
+        rc=0; chroma_check "capture chroma: u_dev=0.0 v_dev=0.0 rough=0.1 -> grayscale (source likely monochrome)" || rc=$?; echo "no-picture=$rc"
         rc=0; chroma_check "" || rc=$?; echo "unknown=$rc"
         "#,
     );
     assert_eq!(code, 0, "stderr: {err}");
-    assert_eq!(out.trim(), "colour=0\ngray=2\nunknown=3");
+    assert_eq!(
+        out.trim(),
+        "colour=0\ngray=2\ngray-scene=2\nno-picture=4\nunknown=3"
+    );
 }
 
 // ---------------------------------------------------------------------------------------------

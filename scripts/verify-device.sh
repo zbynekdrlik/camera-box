@@ -507,10 +507,12 @@ chroma_state_from_journal() {
 
 # chroma_check STATE -> 0 iff STATE ends in "-> colour" (healthy); 2 if "-> grayscale..." (the
 # #299 regression signal -- capture card delivering monochrome frames); 3 if STATE is empty
-# (UNKNOWN -- no chroma sample seen yet; never treated as a silent pass).
+# (UNKNOWN -- no chroma sample seen yet; never treated as a silent pass); 4 if the picture is flat with
+# no detail at all (issue 1441: the camera is off or its cable is out, there is no colour to judge).
 chroma_check() {
   case "$1" in
     *'-> colour') return 0 ;;
+    *'u_dev=0.0 v_dev=0.0 rough=0.'*'-> grayscale'*) return 4 ;;
     *'-> grayscale'*) return 2 ;;
     *) return 3 ;;
   esac
@@ -848,6 +850,9 @@ rt_irq_placement_verdict() {
 # is NOT an exact-count pin (a probe/E2E burn adds one more emit thread, but the acceptance
 # gate runs against the production vcapture.service, never a burn unit).
 rt_fifo_thread_ceiling() { printf '4'; }
+# rt_hot_fifo_count < `ps -L -o class=,rtprio=` -> the FIFO threads above priority 10 (issue 1441). vcapture
+# runs its JPEG XS threads at FIFO 5 on purpose, under the capture (90) and the sender (45).
+rt_hot_fifo_count() { awk '$1=="FF" && $2>10 {n++} END{print n+0}'; }
 
 # --- (am) bkshading-relay blast-radius ceiling + info logging (#1309) — pure verdict -------------
 # relay_tasksmax_within_ceiling RAW CEIL -> yes|no. RAW is `systemctl show -p TasksMax --value`
@@ -1259,6 +1264,7 @@ else
   case "$chroma_rc" in
     0) ok "capture chroma: colour ($chroma_state)" ;;
     2) fail "capture chroma reports GRAYSCALE -- capture card delivering monochrome frames (#299): $chroma_state" ;;
+    4) warn "capture chroma: NO PICTURE (flat, no detail) -- the camera is off or its cable is out; colour not judged: $chroma_state" ;;
     *) fail "capture chroma metric not seen in the journal (box may be too fresh -- no sample yet)" ;;
   esac
 fi
@@ -1936,7 +1942,7 @@ RT_POL_STATE="$(ssh_box '
   grep -qE "^[[:space:]]*CPUSchedulingPolicy[[:space:]]*=" /etc/systemd/system/vcapture.service 2>/dev/null && haspol=1
   cbpid="$(pgrep -x vcapture 2>/dev/null | head -1)"
   fifo=""
-  [ -n "$cbpid" ] && fifo="$(ps -L -o class= -p "$cbpid" 2>/dev/null | awk "\$1==\"FF\"{n++} END{print n+0}")"
+  [ -n "$cbpid" ] && fifo="$(ps -L -o class=,rtprio= -p "$cbpid" 2>/dev/null | tr "\n" ";")"
   printf "%s\n%s\n%s\n" "$haspol" "$fifo" "$cbpid"
 ')" || ahrc=$?
 if [ "$ahrc" -ne 0 ]; then
@@ -1945,6 +1951,7 @@ else
   RT_HASPOL="$(printf '%s' "$RT_POL_STATE" | sed -n 1p)"
   RT_FIFO="$(printf '%s' "$RT_POL_STATE" | sed -n 2p)"
   RT_CBPID="$(printf '%s' "$RT_POL_STATE" | sed -n 3p)"
+  if [ -n "$RT_FIFO" ]; then RT_FIFO="$(tr ';' '\n' <<<"$RT_FIFO" | rt_hot_fifo_count)"; fi
   RT_CEIL="$(rt_fifo_thread_ceiling)"
   RT_POL_VERDICT="$(rt_thread_policy_verdict "$RT_HASPOL" "$RT_FIFO" "$RT_CEIL")"
   case "$RT_POL_VERDICT" in

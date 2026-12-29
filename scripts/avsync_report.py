@@ -9,7 +9,7 @@ verdict), not a lone unaggregated clip.
 
 The measurer (scripts/avsync-measure-dev2.sh, dev2, ~90 s cadence) now appends EVERY pass's heartbeat
 record to a per-day TSV (`~/avsync/measurements-<YYYY-MM-DD>.tsv`, `<epoch>\\t<status>`). The dev1
-watchdog (scripts/avsync-heartbeat-alert-watchdog.sh, ~5 min cadence) fetches those rows and hands
+watchdog (scripts/avsync-report-post.sh, ~5 min cadence) fetches those rows and hands
 them to THIS decider, which aggregates a live SESSION and returns the Discord messages to post plus
 the new report state. The raw one-clip forward (maybe_forward_verdict) is REPLACED by this report.
 

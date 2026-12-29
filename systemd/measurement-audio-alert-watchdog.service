@@ -11,6 +11,8 @@
 # fix the Dante route). SAME dev1 topology as dantesync-clock (#1307) / audio-lag (#1226).
 Description=camera-box mbc measurement-audio presence alert (#1310) — one probe/decide/alert pass
 Documentation=https://github.com/zbynekdrlik/camera-box
+# No timer since 28.12.2026 (issue 1642): dcontroller raises the alarm. The unit stays because
+# scripts/rig-dev-handover-check.sh reads its environment for its own dry run.
 
 [Service]
 Type=oneshot

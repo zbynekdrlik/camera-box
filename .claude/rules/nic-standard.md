@@ -146,6 +146,15 @@ of the lib. Refresh the fixtures (`tests/fixtures/nic_standard_1577/`) from the 
   their pause. The atlantic NIC reset for ~8 s on its first VLAN filter add (23.10.2026); apply with OBS
   stopped and read the dry run first.
 
+## Gotcha: a card without a link at the start is skipped (strih-snv, 28.12.2026, issue 1441)
+
+rc.local ran 2 s before the atlantic card had its link and the setter printed `SKIP enp7s0 is down`. The first
+installation after each start then changed a value and dropped the link for 8 s (24.12. and 28.12.2026); the later
+installations dropped nothing. After a start read `nic-standard-apply --dry-run` before any installation.
+
+Never try a USB card's return with its `authorized` file: the Realtek 0bda:8156 comes back in USB configuration 2 with
+another driver and no address (`echo 1 > /sys/bus/usb/devices/<port>/bConfigurationValue` repairs it).
+
 ## Gotcha: a lib's source guard must name the PRIVATE write helper
 
 `if ! declare -F obs_box_write_if_changed` in a lib reads to the issue-1474 call check

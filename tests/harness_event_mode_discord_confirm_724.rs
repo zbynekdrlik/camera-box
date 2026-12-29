@@ -72,7 +72,7 @@ fn run_send(message: &str, home_files: &[(&str, &str)], extra_env: &[(&str, &str
     fs::write(
         &fake_curl,
         "#!/usr/bin/env bash\n\
-         {\n  for a in \"$@\"; do printf '%s\\x1e' \"$a\"; done\n  printf '\\x1d'\n} >> \"$CURL_LOG\"\n\
+         {\n  IFS= read -r h; printf '%s\\x1e' \"$h\"\n  for a in \"$@\"; do printf '%s\\x1e' \"$a\"; done\n  printf '\\x1d'\n} >> \"$CURL_LOG\"\n\
          printf '{\"id\":\"111222333\"}\\n200'\n",
     )
     .unwrap();

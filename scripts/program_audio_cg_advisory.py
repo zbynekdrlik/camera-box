@@ -3,8 +3,8 @@
 
 WHY (issue 1553 comments 7174372378, 7174384065, 7174499060): the CG arm (program_audio_cg.overlay)
 refuses every YouTube/FB test while SongPlayer plays, although on stream-snv the stream OBS program
-tree carries ONE audio input, `mbc`, and CG audio can reach the stream only through the mbc mix, which
-fohmixer can prove carries HAND 1 sync only. The owner's ruling: the CG arm is ADVISORY (logged, in the
+tree carries ONE audio input, `mbc`, and CG audio can reach the stream only through the mix on mbc, whose
+mixer (smixer, the stream's only one since 27.12.2026) says what is heard in it. The owner's ruling: the CG arm is ADVISORY (logged, in the
 payload, never FOREIGN/UNKNOWN, never latched) while BOTH hold:
 
   (a) the stream OBS program tree carries no audible input other than the program-audio input
@@ -16,31 +16,26 @@ payload, never FOREIGN/UNKNOWN, never latched) while BOTH hold:
       (GetInputAudioTracks, mixers != 0) and is not muted (GetInputMute); an input without audio
       answers request code 604 and is not audible. Known limit: during a cut, the OUTGOING scene's
       inputs stay in the mix for the transition's length; the tree is re-read every 15 s;
-  (b) fohmixer's mbc proof (fohmixer issue 267, `GET /api/mbc/stream-proof` on the FOH hub, LAN only)
-      reads `ok` true AND `hand1_sync_only` true.
+  (b) smixer's `GET /api/status` (LAN, no token; issue 1720) names HAND 1 sync alone in `heard`, the ids
+      of the strips that can be heard in the stream. A closed strip stays in it until its sound has left
+      (up to 1 s, smixer 0.24.1); without a running mixer the field is missing.
 
 Either unreadable, stale or false = the strict fail-closed CG arm exactly as before (the probe's
 `state()` says why). Config, all in the sampler's env file (`~/.config/camera-box/program-audio-sampler.env`):
-  PROGRAM_AUDIO_MBC_PROOF_URL         the proof URL; absent/empty = no probe at all = strict
-  PROGRAM_AUDIO_MBC_PROOF_TOKEN_FILE  a file holding the hub's automation token, sent as
-                                      `Authorization: Bearer <token>`; absent/empty = strict. The
-                                      token is never in git, argv or a log (read per request)
+  PROGRAM_AUDIO_SMIXER_URL            smixer's answer (default URL_DEFAULT, by its DNS name, so nothing
+                                      has to be set on the box); empty = no probe at all = strict
   PROGRAM_AUDIO_STREAM_BOX            the stream box's fleet name (default stream-snv): its host from
                                       obs_fleet_table, its program-audio input from its fact file
   PROGRAM_AUDIO_STREAM_OBS_PASSWORD   its obs-websocket password (default none: the rig runs no auth)
 
 Rates and ages (documented bounds; pinned by tests):
   * the tree every TREE_INTERVAL_S (15 s); its last answer counts for TREE_MAX_AGE_S (45 s);
-  * the mbc proof at most once per MBC_PROOF_INTERVAL_S (60 s, the owner's "at most once a minute"; a
-    failed attempt counts); its age = the time since our read + the hub's own `age_ms` (the hub caches
-    one walk per 30 s); over MBC_PROOF_MAX_AGE_S (150 s: two missed reads + the hub's cache) =
-    unreadable. A missing / negative / non-numeric `age_ms` is unreadable too.
+  * smixer every MBC_PROOF_INTERVAL_S (15 s; a failed attempt counts), valid MBC_PROOF_MAX_AGE_S (45 s).
 A failed read REPLACES the last good one (fail closed at once, never "the last good answer").
 """
 from __future__ import annotations
 
 import json
-import math
 import os
 import re
 import sys
@@ -55,8 +50,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dantesync_fleet as dsf  # noqa: E402  (the fact-file parser)
 import obs_fleet_table as oft  # noqa: E402
 
-URL_ENV = "PROGRAM_AUDIO_MBC_PROOF_URL"
-TOKEN_FILE_ENV = "PROGRAM_AUDIO_MBC_PROOF_TOKEN_FILE"
+URL_ENV = "PROGRAM_AUDIO_SMIXER_URL"
+URL_DEFAULT = "http://mbc.lan:8490/api/status"
+HAND1_SYNC = "hand1sync"  # smixer's id of the strip
 STREAM_BOX_ENV = "PROGRAM_AUDIO_STREAM_BOX"
 STREAM_PASSWORD_ENV = "PROGRAM_AUDIO_STREAM_OBS_PASSWORD"
 STREAM_BOX_DEFAULT = "stream-snv"
@@ -65,9 +61,9 @@ PROGRAM_INPUT_FACT = "STRIH_PROGRAM_AUDIO_INPUT"
 
 TREE_INTERVAL_S = 15.0
 TREE_MAX_AGE_S = 45.0
-MBC_PROOF_INTERVAL_S = 60.0
-MBC_PROOF_MAX_AGE_S = 150.0
-MBC_PROOF_TIMEOUT_S = 20.0
+MBC_PROOF_INTERVAL_S = 15.0
+MBC_PROOF_MAX_AGE_S = 45.0
+MBC_PROOF_TIMEOUT_S = 10.0
 OBS_REQUEST_TIMEOUT_S = 10.0
 NO_AUDIO_CODE = 604  # obs-websocket RequestStatus::InvalidResourceState: "does not support audio"
 SCENE_SOURCE_TYPE = "OBS_SOURCE_TYPE_SCENE"
@@ -76,11 +72,10 @@ THREAD_NAME = "program-audio-cg-advisory"
 
 class Reading(NamedTuple):
     """One proof's last answer: ok True / False, None = unreadable; `why` names what was read or what
-    failed; `at` = our monotonic time of the read; `extra_age_s` = the source's own age of the answer."""
+    failed; `at` = our monotonic time of the read."""
     ok: bool | None
     why: str
     at: float | None = None
-    extra_age_s: float = 0.0
 
 
 class Advisory(NamedTuple):
@@ -150,36 +145,25 @@ def tree_verdict(audible: list[str], program_input: str) -> Reading:
 
 # ------------------------------------------------------------------ (b) the mbc proof, pure
 
-def _number(v) -> float | None:
-    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else None
-
-
 def _clean(v, limit: int = 120) -> str:
-    """fohmixer text for our log and payload: control characters and whitespace runs collapsed,
+    """smixer's text for our log and payload: control characters and whitespace runs collapsed,
     cut to `limit` characters."""
     text = " ".join("".join(c if c.isprintable() else " " for c in str(v)).split())
     return text if len(text) <= limit else text[:limit - 3] + "..."
 
 
 def mbc_proof_verdict(payload) -> Reading:
-    """fohmixer's answer -> Reading: ok AND hand1_sync_only true = True; ok false (its reason) =
-    unreadable; hand1_sync_only false = False (the open tracks named); `extra_age_s` = its age_ms."""
-    if not isinstance(payload, dict):
-        return Reading(None, "the mbc proof is not a JSON object")
-    if payload.get("ok") is not True:
-        reason = payload.get("reason")
-        return Reading(None, "the mbc proof reads ok=false" + (f" ({_clean(reason)})" if reason else ""))
-    age_ms = _number(payload.get("age_ms"))
-    if age_ms is None or age_ms < 0:
-        return Reading(None, f"the mbc proof has no valid age_ms ({_clean(repr(payload.get('age_ms')))})")
-    h1 = payload.get("hand1_sync_only")
-    if h1 is True:
-        return Reading(True, "hand1 sync only", extra_age_s=age_ms / 1000.0)
-    if h1 is False:
-        opened = payload.get("open")
-        return Reading(False, "not hand1 sync only" + (f" (open {_clean(opened)})" if opened else ""),
-                       extra_age_s=age_ms / 1000.0)
-    return Reading(None, f"the mbc proof has no hand1_sync_only ({_clean(repr(h1))})")
+    """smixer's /api/status -> Reading: HAND 1 sync alone in `heard` = True; anything else heard, or nothing
+    at all = False (named); no list of names = unreadable (the mixer does not run)."""
+    if not isinstance(payload, dict) or payload.get("app") != "smixer":
+        return Reading(None, "the mbc proof is not smixer's answer")
+    heard = payload.get("heard")
+    if not isinstance(heard, list) or not all(isinstance(h, str) for h in heard):
+        return Reading(None, "smixer names no heard strips")
+    if heard == [HAND1_SYNC]:
+        return Reading(True, "hand1 sync only")
+    others = ", ".join(h for h in heard if h != HAND1_SYNC)
+    return Reading(False, f"not hand1 sync only ({'open ' + _clean(others) if others else 'nothing is heard'})")
 
 
 # ------------------------------------------------------------------ the decision, pure
@@ -187,7 +171,7 @@ def mbc_proof_verdict(payload) -> Reading:
 def _age(r: Reading | None, now: float) -> float | None:
     if r is None or r.at is None:
         return None
-    return max(0.0, now - r.at) + r.extra_age_s
+    return max(0.0, now - r.at)
 
 
 def _grade(r: Reading | None, now: float, max_age_s: float, never: str) -> tuple[bool, str]:
@@ -353,21 +337,9 @@ def read_program_tree(host: str, password: str = "") -> list[str]:
         reader.close()
 
 
-def read_token(path: str) -> str:
-    try:
-        token = Path(path).read_text(encoding="utf-8").strip()
-    except OSError as exc:
-        raise Unreadable(f"the mbc proof token file is unreadable ({exc.__class__.__name__})") from exc
-    if not token or any(c.isspace() for c in token):
-        raise Unreadable("the mbc proof token file holds no single token")
-    return token
-
-
-def fetch_mbc_proof(url: str, token_file: str, timeout_s: float = MBC_PROOF_TIMEOUT_S):
-    """GET the proof with the bearer token; the parsed JSON. Raises Unreadable naming the failure
-    (never the token)."""
-    req = urllib.request.Request(url, headers={"Authorization": "Bearer " + read_token(token_file),
-                                               "Accept": "application/json"})
+def fetch_mbc_proof(url: str, timeout_s: float = MBC_PROOF_TIMEOUT_S):
+    """GET smixer's status; the parsed JSON. Raises Unreadable naming the failure."""
+    req = urllib.request.Request(url, headers={"Accept": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=timeout_s) as resp:
             body = resp.read()
@@ -453,12 +425,10 @@ class AdvisoryProbe:
 
 
 def from_env(env=None, *, boxes_dir: Path | None = None) -> AdvisoryProbe | None:
-    """The probe the config asks for, NOT started; None (strict, no probe) when the proof URL or the
-    token file is not configured. Raises ValueError when the stream box is unknown (fail loud)."""
+    """The probe, NOT started; None (strict, no probe) when its address is set to nothing. Raises ValueError when the stream box is unknown (fail loud)."""
     env = os.environ if env is None else env
-    url = (env.get(URL_ENV) or "").strip()
-    token_file = (env.get(TOKEN_FILE_ENV) or "").strip()
-    if not url or not token_file:
+    url = env.get(URL_ENV, URL_DEFAULT).strip()
+    if not url:
         return None
     box = env.get(STREAM_BOX_ENV) or STREAM_BOX_DEFAULT
     host = oft.fleet_host(box)
@@ -467,14 +437,13 @@ def from_env(env=None, *, boxes_dir: Path | None = None) -> AdvisoryProbe | None
     program_input = program_input_for(box, boxes_dir)
     password = env.get(STREAM_PASSWORD_ENV, "")
     return AdvisoryProbe(program_input, ProgramTreeReader(host, password),
-                         lambda: fetch_mbc_proof(url, token_file))
+                         lambda: fetch_mbc_proof(url))
 
 
 def start_line(probe: AdvisoryProbe | None) -> str:
     if probe is None:
-        return (f"program-audio sampler: CG arm strict (no {URL_ENV} / {TOKEN_FILE_ENV} configured: "
-                "no advisory probe)")
+        return f"program-audio sampler: CG arm strict ({URL_ENV} is empty: no advisory probe)"
     return (f"program-audio sampler: CG arm advisory while the stream OBS program tree has no audible "
             f"input but {probe.program_input!r} (read every {TREE_INTERVAL_S:g} s, valid "
-            f"{TREE_MAX_AGE_S:g} s) AND the mbc proof reads ok + hand1_sync_only (read at most every "
-            f"{MBC_PROOF_INTERVAL_S:g} s, valid {MBC_PROOF_MAX_AGE_S:g} s incl. its age_ms); else strict")
+            f"{TREE_MAX_AGE_S:g} s) AND smixer hears {HAND1_SYNC!r} alone in the stream (read every "
+            f"{MBC_PROOF_INTERVAL_S:g} s, valid {MBC_PROOF_MAX_AGE_S:g} s); else strict")

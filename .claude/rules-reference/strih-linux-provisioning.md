@@ -1425,7 +1425,7 @@ link 2500. Its predictable name `enx00e04c680185` is 15 characters, so its VLAN 
 (18) cannot exist (`strih_vban_leg_resolve` refuses it).
 
 - **The fact** (the last key): `STRIH_NIC_RENAME` = `<mac>=<name>` | `none`. stream-snv
-  `00:e0:4c:68:01:85=rig0`, every other box `none`. The loader (`_strih_box_nic_rename_ok`, sets spelled
+  `6c:1f:f7:73:c9:1f=rig0` (the card changed on 28.12.2026, issue 1703), every other box `none`. The loader (`_strih_box_nic_rename_ok`, sets spelled
   out under `LC_ALL=C`) takes a lower-case unicast MAC and a name of 1-10 lower-case letters / digits
   starting with a letter (so `<name>.<vlan id up to 4094>` fits 15), never `eth` / `en` / `wl` / `ww` /
   `ib` / `sl` / `lo` (the kernel's and the predictable-name namespaces: a rename race). stream-snv's NIC
@@ -1475,7 +1475,7 @@ Keep the onboard cable plugged in until step 6 (the rollback needs it); off-prod
    stream-lan` = `enp56s0` and `nmcli -g vlan.parent connection show vban-dante70` = `enp56s0`.
 2. **Rename the adapter** (no profile is on it; the retired drop-in keeps it unmanaged and down): run the
    printed unbind + bind (or ask the owner to re-plug it), then read `ip -br link show rig0` and
-   `cat /sys/class/net/rig0/address` = `00:e0:4c:68:01:85`.
+   `cat /sys/class/net/rig0/address` = `6c:1f:f7:73:c9:1f`.
 3. **Generate the switch program:** `bash scripts/lib/strih-nic-rename.sh --switch-program enp56s0 rig0
    stream-lan vban-dante70 70 10.77.8.1 10.77.7.232 <stream-snv> 10.77.7.204 60 | sudo tee /root/rig-nic-switch.sh >/dev/null`.
    Since issue 1553 the Dante leg is DHCP: LEG_ADDR is only named in the log; the program announces the address

@@ -1741,7 +1741,7 @@ step 28 "imag :8899 bundle-state server (issue 1299): install + ENABLE-ONLY so t
 #
 # ENABLE-ONLY (never --now): this provisioner never live-starts the server -- the supervisor starts
 # it once after the fleet genlock deploy and runs the verify-imag.sh :8899 check (per
-# systemd/genlock-lock-alert-watchdog.README.md + .claude/rules/provisioning-scripts.md).
+# .claude/rules/provisioning-scripts.md).
 mkdir -p /opt/camera-box
 for f in "${BUNDLE_STATE_SERVER_FILES[@]}"; do
     gh api -H "Accept: application/vnd.github.raw" \

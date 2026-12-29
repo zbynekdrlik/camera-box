@@ -176,8 +176,8 @@ _e2e_discord_report_send_inner() {
       content="${mention_prefix}${content}" # #719: the push trigger, chunk 1 only
     fi
     payload="$(jq -n --arg c "$content" '{content:$c}')"
-    response="$(curl -sS --max-time 10 -w '\n%{http_code}' -X POST \
-      -H "Authorization: Bot ${DISCORD_BOT_TOKEN}" \
+    response="$(printf 'Authorization: Bot %s\n' "${DISCORD_BOT_TOKEN}" | curl -sS --max-time 10 -w '\n%{http_code}' -X POST \
+      -H @- \
       -H "Content-Type: application/json" \
       -d "$payload" \
       "https://discord.com/api/v10/channels/${channel_id}/messages" 2>&1)"

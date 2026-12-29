@@ -15,6 +15,8 @@ Fleet facts live in `scripts/lib/obs-fleet.sh`, `scripts/camera-set.sh` and `rig
 
 Change the rig only under our own rig lease (`scripts/lib/rig-lease.sh`; a refused lease means stop), and check that no broadcast is running. A check from minutes ago is not enough, because broadcasts have started in between.
 
+The lease does not know the two Ableton sets on the hall's sound computer `foh-snv`. Nothing here plays sound from them; before a session does, or restarts something there, it takes dcontroller's lock by hand (`band-live`, `master-live`, both for a restart), reads it every 10 s and gives it back: https://github.com/zbynekdrlik/dcontroller/blob/main/docs/work-locks.md. The sound engineer comes first.
+
 ## Build, test, deploy
 
 ```bash
@@ -70,18 +72,18 @@ Rules:
 - Network → netcfg-rules.md, nic-standard.md, network-reach-watchdog.md, wake-on-lan.md, win-ssh-vs-mcp.md
 - OBS boxes → obs-box-baseline.md, obs-box-baseline-win.md, obs-box-gpu-perf.md, obs-box-xfce.md, obs-box-panel.md, obs-launch-paths.md, obs-backup-retention.md, display-hotplug.md, rig-awake.md, power-cut.md, ps-log-byte-safety-extraction.md
 - strih → strih-linux-provisioning.md, strih-session-apps.md, strih-operator.md, strih-cpu-map.md, strih-housekeeping.md, strih-dante-input.md, strih-pipewire-purge.md, strih-egress-pacing.md, strih-log-read.md, strih-autorecord-coupling.md, strih-recordings-keep.md, recording-verdict-on-strih-snv.md
-- stream → stream-box-linux.md, stream-development-scene.md, stream-headphone-monitor.md, stream-operator-audio.md, stream-output-verdict.md, stream-output-stuck-watchdog.md, srt-tap-safety.md
+- stream → stream-box-linux.md, stream-development-scene.md, stream-headphone-monitor.md, stream-operator-audio.md, stream-output-verdict.md, srt-tap-safety.md
 - imag notebook and projection → imag-nb-provisioning.md, imag-obs-supervision.md, imag-display-path.md, imag-power-envelope.md, imag-record-encoder.md, imag-leg-report-only.md, imag-offline-ack.md, imag-ndi-active-set-policy.md, imag-ssh-remote-tool-preflight.md, obs-drm-output.md, obs-projector-vsync.md, projection-tap-tear-detect.md, drm-latency-measurement.md
 - Graphics PC → resolume-cg-obs.md, cg-chain-verify.md, cg-overlay-preflight.md
 - Genlock buffer → genlock-per-second-grid.md, genlock-n1-pin-derived-depth.md, genlock-n2-grid-conveyor.md, genlock-conveyor-jitter-budget.md, genlock-fifo-relabel.md, genlock-fifo-limit-cycle-diagnosis.md, genlock-hold-collapse-diagnosis.md, genlock-wall-step.md, genlock-settle-wait.md, genlock-render-tick-pin.md, arrival-floor-decompose.md, multi-source-window.md
 - Genlock deploy, status, contract → genlock-fleet-deploy.md, genlock-lock-facet.md, genlock-lock-indicator.md, genlock-sender-contract.md, jitter-audit-parser.md, program-render-audit.md
 - Changing OBS or NDI sources → distroav-receiver-lifecycle.md, obs-ws-lockdown-writes.md
-- NDI names and discovery → ndi-discovery.md, ndi-name-recovery.md, ndi-portmap-watchdog.md
+- NDI names and discovery → ndi-discovery.md, ndi-name-recovery.md
 - Audio path → audio-clock-map.md, genlock-audio-pairing.md, genlock-audio-buffering-floor.md, program-audio-guard.md, program-audio-loss-path.md, audio-quality-measurement.md, asrc-bench-harness.md, asrc-residual-floor.md, vban-rate.md, vban-receiver-bench.md, obs-vban-pacing.md, obs-vban-receive.md
 - Sound against picture → av-sync-dock-linux.md, av-sync-dock-twin-harness-testing.md, qpsk-marker-demod.md, av-audio-silent-discriminator.md, av-step-upstream-detector.md, avsync-monitoring.md, measurement-eq.md, qr-align.md, phase-sync-calibrator-testing.md, lipsync-cross-check-fold.md, lipsync-drm-playback.md
 - E2E run and reports → recording-e2e-cleanup-composition.md, e2e-production-load.md, measurement-clip.md, recordings-retention.md, e2e-discord-report.md, e2e-failure-alert.md, youtube-leg-e2e-stage.md, youtube-leg-verdict.md, av-soak.md, av-restart-matrix.md
 - E2E verdicts → genlock-session-continuity.md, frozen-cam-received-gate.md, self-heal-frozen-leg-attribution.md, gap-metric-reconciliation.md, residual-churn-attribution.md, missing-slot-pixels.md, switch-in-transient.md, cold-cut-gate.md, spread-threshold-consumers.md, e2e-latency-gate.md, optical-undecodable-floor-report-only.md, mv-skew-measurement.md
 - Watchdogs: how to write one → watchdog-common.md, watchdog-notify-dedup.md, wedge-watchdog-pattern.md, dev1-systemd-user-unit-hardening.md, drift-guard-log-parsers.md
-- Watchdogs: the existing ones → bundle-state-watchdog.md, bundle-state-gather-latency.md, obs-liveness-render-signal.md, obs-loss-watchdog.md, obs-handles-watchdog.md, render-freeze-watchdog.md, cadence-watchdog.md, mv-fps-watchdog.md, audio-lag-watchdog.md, audio-mixer-watchdog.md, program-audio-rx-watchdog.md, measurement-audio-watchdog.md
+- Watchdogs: the existing ones → bundle-state-watchdog.md, bundle-state-gather-latency.md, obs-liveness-render-signal.md, obs-loss-watchdog.md, obs-handles-watchdog.md, cadence-watchdog.md, mv-fps-watchdog.md, audio-lag-watchdog.md, audio-mixer-watchdog.md, program-audio-rx-watchdog.md, measurement-audio-watchdog.md
 
 Older CLAUDE.md text: `.claude/rules-reference/claude-md-2026-12.md`

@@ -89,7 +89,7 @@ def test_stream_snv_is_one_nic_and_dante():
     assert f["STRIH_DANTE_DEVICES"] == "stream-snv-obs=4440:8800:4455"   # issue 1519: no RX range
     assert f["STRIH_PROGRAM_VBAN_SENDER"] == "none", "issue 1519: no VBAN on the Dante leg"
     # issue 1502: the ONE rig NIC is now the USB 2.5 GbE adapter (r8152) renamed rig0; still one NIC
-    assert f["STRIH_NIC_DRIVER"] == "r8152" and f["STRIH_NIC_RENAME"] == "00:e0:4c:68:01:85=rig0"
+    assert f["STRIH_NIC_DRIVER"] == "r8152" and f["STRIH_NIC_RENAME"] == "6c:1f:f7:73:c9:1f=rig0"
     text = (BOXES / "stream-snv.env").read_text()
     # issue 1553 (dstack#524): the resend link names its source device, the fact's value only; the subscriptions
     # (which channel of which transmitter) stay in the untracked site file

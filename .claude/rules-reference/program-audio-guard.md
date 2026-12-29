@@ -334,25 +334,20 @@ Goal: SongPlayer no longer needs blanking for YouTube/FB tests. `scripts/program
   the stream box's fact file (`PROGRAM_AUDIO_STREAM_BOX`, default stream-snv -> `mbc`), never a literal.
   Read every 15 s, valid 45 s (`TREE_INTERVAL_S` / `TREE_MAX_AGE_S`). An answer is as old as its
   read's START (a slow read never looks fresh).
-- **(b) the mbc proof**: fohmixer's `GET /api/mbc/stream-proof` on the FOH hub (fohmixer issue 267,
-  LAN only, `Authorization: Bearer <the hub's automation token>`, JSON `{ok, ts, open, hand1_sync_only,
-  outputs, age_ms}`, `ok:false` + `reason` when it cannot read). Holds on `ok` true AND `hand1_sync_only`
-  true. Read at most once a minute (`MBC_PROOF_INTERVAL_S` 60, a failed attempt counts), the answer
-  cached; its age = our read's age + the hub's `age_ms` (the hub caches one walk per 30 s), valid
-  150 s (`MBC_PROOF_MAX_AGE_S`: two missed reads + the hub's cache). A missing / negative /
-  non-numeric `age_ms` is unreadable.
-- **Config** in the sampler's env file `~/.config/camera-box/program-audio-sampler.env`:
-  `PROGRAM_AUDIO_MBC_PROOF_URL` + `PROGRAM_AUDIO_MBC_PROOF_TOKEN_FILE` (a 0600 file holding the token,
-  read per request; never in git, argv or a log). Either absent = NO probe = the strict arm exactly as
-  before (one `CG arm strict (no ... configured ...)` start line). `PROGRAM_AUDIO_STREAM_OBS_PASSWORD`
-  (default none: the rig runs no auth).
+- **(b) the mbc proof**: smixer's `GET http://mbc.lan:8490/api/status` (issue 1720; LAN, no token). Holds when
+  `heard` == `["hand1sync"]`: the strips that can be heard in the stream. A closed strip stays in it until its
+  sound has left (up to 1 s, smixer 0.24.1), so ask again for ~2 s after a mute. No `heard` = the mixer does not
+  run = unreadable; an empty list = nothing is heard = not the proof. Read every 15 s, valid 45 s.
+  Until 28.12.2026 this was fohmixer's walk through Ableton Live with a token; that answer goes away.
+- **Config:** none needed. `PROGRAM_AUDIO_SMIXER_URL` in the sampler's env file replaces the address, empty = NO
+  probe = the strict arm. `PROGRAM_AUDIO_STREAM_OBS_PASSWORD` (default none: the rig runs no auth).
 - **The decision** (`decide`, pure; `AdvisoryProbe` thread like `HomeProbe`, owned by `CgArm`):
   both hold -> `program_audio_cg.overlay` returns the window's OWN verdict and reason (no FOREIGN, no
   UNKNOWN, no latch); `pcg.suppressed` names what the strict arm would have made of it. A stream-side
   spectral FOREIGN / UNKNOWN is never touched. Either proof unreadable, stale or false -> the strict arm,
   byte for byte. A failed read REPLACES the last good one (strict at once). Any exception in a read
   (a `SystemExit` from obs_phase2 included) is an unreadable reading, and a probe thread that died reads
-  strict (`cg strict (the advisory probe thread stopped)`). fohmixer's `reason` / `open` text is cleaned
+  strict (`cg strict (the advisory probe thread stopped)`). smixer's names are cleaned
   of control characters and cut to 120 characters before our log and payload.
 - **Visible:** the payload's `cg.advisory` = `{applies, text, suppressed, tree_age_s, mbc_proof_age_s}`
   (only with a probe configured); the sampler logs each change (advisory on, strict with why, a
@@ -366,10 +361,8 @@ Goal: SongPlayer no longer needs blanking for YouTube/FB tests. `scripts/program
   missing websocket-client reads unreadable (strict), never a dead thread.
 - **Tests:** `tests/python/test_program_audio_cg_advisory_1553.py`, fakes only (an in-process
   `obs_phase2` module, a patched `urlopen`), green under `unshare -n`.
-- **After deploy:** set the two env values once fohmixer's endpoint exists, try-restart the sampler,
-  read the start line and the endpoint's `cg.advisory` (`applies` true with SongPlayer playing). Not
-  yet read live: that stream-snv's tree reads `mbc` only to this probe (`NDI 2ME PGM` nested in `PRO`
-  is hidden + muted per the 25.11 collection read; if it ever reads audible the arm just stays strict).
+- **After deploy:** try-restart the sampler, read the start line and `cg.advisory` (`applies` true with
+  SongPlayer playing).
 
 ## Each sampler receiver is pinned to an on-link address (SP-program connections 0, 3.11.2026)
 

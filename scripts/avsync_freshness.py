@@ -7,8 +7,7 @@ RTMP relay stopped serving (stream ended -> ffmpeg rc=-5, "I/O error") it LEFT t
 clip on disk; the old loop discarded rc and gated on `Test-Path` (always true), re-measuring that
 SAME stale clip forever and logging its verdict as if live. The fix is a freshness assert on the
 grabbed sample -- and this module is that assert as ONE pure, exhaustively-unit-testable decision
-core (the "pure decision library" shape of scripts/lib/obs-watchdog-decision.sh /
-scripts/lib/avsync-heartbeat.sh), so avsync-watchdog.ps1, av_sync_measure.py and the installer
+core (the "pure decision library" shape of scripts/lib/obs-watchdog-decision.sh), so avsync-watchdog.ps1, av_sync_measure.py and the installer
 self-test all decide fresh-vs-stale IDENTICALLY instead of each duplicating the thresholds.
 
 The grab IS the liveness probe (reuse, don't invent a second one): OBS stops streaming -> the local
@@ -110,7 +109,7 @@ def main(argv=None):
         duration_s = float(args.duration_s)
     except (TypeError, ValueError) as exc:
         # Fail CLOSED: a corrupt/absent grab fact is NO-SIGNAL, never a silently-allowed verdict
-        # (this repo's standing discipline -- cf. avsync_heartbeat_is_stale's "missing = stale").
+        # (this repo's standing discipline -- "missing = stale").
         print("NO-SIGNAL: malformed freshness input ({})".format(exc))
         return EXIT_NO_SIGNAL
 

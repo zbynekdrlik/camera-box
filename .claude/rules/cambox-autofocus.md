@@ -17,6 +17,10 @@ checks it. No autofocus code here.
 - **A new release:** move tag + commit + sha256 (`gh release view <tag> -R zbynekdrlik/autofocus --json assets`),
   commit, then `scripts/cambox-autofocus-deploy.sh --apply --box cam5`. It takes the rig lease of the venue's
   cameras and refuses while strih or stream records or streams.
+- **The open microphones (issue 1725):** `AUTOFOCUS_MICROPHONES` (SNV: cam2, cam3, cam5) hear them from fohmixer's hub. Such a
+  camera needs the key file and the drop-in `fohmixer.conf`; the deploy writes both when it gets `AUTOFOCUS_FOHMIXER_KEY` (through
+  `airuleset.py secret exec`) and `AUTOFOCUS_FOHMIXER` (the address, fohmixer gives it, never in this public repository). Without
+  them it leaves what is there, and verify-device fails a camera that has none (a rebuilt one).
 - **Stop before the swap.** Replacing the running binary leaves the old file deleted but open, and `/` refuses
   to go back to ro (20.12.2026, ~2 min rw). The live program stops the service before its one rw window.
 - **The switch belongs to the operator** (peaking button, its page, dcontroller). The deploy keeps it: the

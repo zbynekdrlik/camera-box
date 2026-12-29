@@ -11,7 +11,7 @@
 #      UNCOMMITTED local secret file, never a repo literal (security-basics.md).
 #   2. No heartbeat signal of any kind -- silence and health were indistinguishable from outside
 #      the box. Fixed below: a heartbeat timestamp is written EVERY pass, regardless of outcome,
-#      so the dev1-side scripts/avsync-heartbeat-alert-watchdog.sh can alert on staleness.
+#      so its age tells a measurement that does not run.
 #   (The THIRD live defect -- an ONSTART-only scheduled task with no repetition/keep-alive -- is
 #   fixed by scripts/avsync-watchdog-install.sh + scripts/avsync-keepalive.ps1, not by this file.)
 #

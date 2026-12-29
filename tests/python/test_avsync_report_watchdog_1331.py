@@ -1,10 +1,6 @@
-"""#1331 -- the dev1 watchdog `report` pass (scripts/avsync-heartbeat-alert-watchdog.sh) that
-REPLACES the raw one-clip forward (maybe_forward_verdict) with the verified-session report.
-
-Runs the real watchdog script under `--dry-run` with the row-fetch STUBBED via
-`AVSYNC_REPORT_FETCH_CMD` (the same env-seam shape the heartbeat host tests use), the heartbeat legs
-neutralized (an unknown host = empty probe = skipped, no network), and asserts the report pass would
-POST a verified-session message and that the OLD `📐 A/V-sync meranie:` forward is gone.
+"""#1331 -- scripts/avsync-report-post.sh posts the owner's lip-sync report of a session: the rows it fetches go
+through the decider, the messages go to Discord, and the state is committed only after they were delivered.
+The fetch is stubbed (`AVSYNC_REPORT_FETCH_CMD`), so no test reads dev2.
 """
 
 import pathlib
@@ -12,7 +8,7 @@ import subprocess
 
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
 _HOME = str(pathlib.Path.home())
-_WATCHDOG = _ROOT / "scripts" / "avsync-heartbeat-alert-watchdog.sh"
+_WATCHDOG = _ROOT / "scripts" / "avsync-report-post.sh"
 
 
 # issue 1441: three confident clips ending now = one live session with a verdict.
@@ -27,12 +23,8 @@ def _run_dry_run(env_extra, tmp_path):
     env = {
         "PATH": "/usr/bin:/bin",
         "HOME": _HOME,
-        # An unknown host => avsync_heartbeat_ssh_prefix_argv returns nothing => empty probe =>
-        # the heartbeat legs are skipped, no ssh/network. The report pass still runs.
-        "AVSYNC_HEARTBEAT_HOST": "none",
         # issue 1441: the watchdog loops every venue; these are SNV-session tests (one venue).
         "AVSYNC_VENUES": "snv",
-        "AVSYNC_HEARTBEAT_STATE_FILE": str(tmp_path / "hb.state"),
         "AVSYNC_REPORT_STATE_FILE": str(tmp_path / "report-state.json"),
         # issue 1441: never read the live rig mode from a test.
         "AVSYNC_PRODUCTION": "yes",
@@ -65,26 +57,10 @@ def test_report_pass_no_rows_is_a_quiet_noop(tmp_path):
     assert "WOULD post" not in proc.stderr
 
 
-def test_maybe_forward_verdict_is_removed_and_report_pass_replaces_it():
-    src = _WATCHDOG.read_text()
-    assert "maybe_forward_verdict" not in src, "the raw one-clip forward must be removed"
-    assert "run_report_pass" in src, "the report pass must replace it"
-    assert "post_discord_verdict" in src, "post_discord_verdict is reused by the report pass"
-
-
-def test_forwardable_lib_helpers_are_removed():
-    # The forward-only lib helpers have no remaining caller once the forward is gone.
-    lib = (_ROOT / "scripts" / "lib" / "avsync-heartbeat.sh").read_text()
-    assert "avsync_heartbeat_is_forwardable_verdict" not in lib
-    assert "avsync_heartbeat_verdict_signature" not in lib
-
-
 # ── #1331 F1/F2: transactional delivery -- commit report state ONLY after Discord delivery ───────
 
 import json as _json
-import os as _os
 import stat as _stat
-
 
 
 def _run_live(tmp_path, curl_http_code, fetch):
@@ -112,9 +88,7 @@ def _run_live(tmp_path, curl_http_code, fetch):
     env = {
         "PATH": f"{binp}:/usr/bin:/bin",
         "HOME": _HOME,
-        "AVSYNC_HEARTBEAT_HOST": "none",
         "AVSYNC_VENUES": "snv",
-        "AVSYNC_HEARTBEAT_STATE_FILE": str(tmp_path / "hb.state"),
         "AVSYNC_REPORT_STATE_FILE": str(tmp_path / "report-state.json"),
         "AVSYNC_DISCORD_ENV": str(disc_env),
         "AVSYNC_REPORT_FETCH_CMD": fetch,

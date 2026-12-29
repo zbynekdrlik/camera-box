@@ -35,6 +35,7 @@ def at(h, m=0, sec=0, day=30, month=11):
 
 
 NOW = at(5, 30)
+GB = 10 ** 9
 NAMES = ["2026-11-15 09-58-00.mkv", "2026-11-18 17-58-00.mkv", "2026-11-22 09-58-00.mkv",
          "2026-11-25 17-58-30.mkv", "2026-11-29 09-58-29.mkv"]
 OLD, KEPT = NAMES[:3], NAMES[3:]
@@ -43,6 +44,7 @@ HARNESS = r'''
 set -euo pipefail
 . "$SCRIPT_UNDER_TEST"
 REAL_COUNT="$(declare -f srk_obs_count)"
+REAL_FREE="$(declare -f srk_free_bytes)"
 SRK_CONF="$T_ROOT/keep.conf"
 srk_now() { printf '%s\n' "$T_NOW"; }
 srk_uptime_s() { printf '7200\n'; }
@@ -51,6 +53,9 @@ srk_obs_count() { printf '1\n'; }
 srk_obs_ws() { echo ws >> "$T_ROOT/ws.log"; printf 'idle\n'; }
 srk_obs_dir() { [ "$1" = "$T_ROOT/_REC" ]; }
 srk_vs() { printf 'off\n'; }
+srk_free_bytes() { echo 0; }        # a full disk, and no plan of events: everything that may go, goes
+srk_next_hours() { return 1; }
+srk_pictures() { printf '3\n'; }
 srk_vs_dir() { [ "$1" = "$T_ROOT/_REC" ]; }
 eval "$T_HOOK"
 srk_main "$@"
@@ -551,10 +556,11 @@ def test_one_run_deletes_at_most_three_and_says_how_many_wait(box):
     for n in MORE:
         put(box.rec, n)
     gone = MORE + OLD                            # seven recordings to delete, oldest first
+    need = "SRK_MIN_FREE_BYTES=900000000000"     # all seven are needed
     for batch, rest in ((gone[:3], 4), (gone[3:6], 1), (gone[6:], 0)):
-        assert "delete=%d\n" % (rest + len(batch)) in box.run("--status").stdout    # every pending one, not the limit
+        assert "delete=%d\n" % (rest + len(batch)) in box.run("--status", hook=need).stdout    # every pending one, not the limit
         before = box.ws_reads()
-        r = box.run("--execute")
+        r = box.run("--execute", hook=need)
         assert r.returncode == 0 and _deletes(r) == batch, (r.stdout, r.stderr)
         assert box.ws_reads() - before == len(batch)        # nothing is asked for what must wait
         assert ("%d recording(s) wait for the next run" % rest in r.stdout) == (rest > 0), r.stdout
@@ -905,10 +911,10 @@ def test_status_reports_the_largest_service_day_with_all_its_parts_and_the_free_
     put(box.rec, "2026-11-25 20-00-00.mkv", size=7 * GIB)
     put(box.rec, "2026-11-25 21-30-00.mkv", size=GIB - 1)
     box.other = sorted(set(os.listdir(box.rec)) - set(NAMES))
-    s = _status(box.run("--status"))
+    s = _status(box.run("--status", hook='eval "$REAL_FREE"'))
     assert s["dir"] == str(box.rec)
     assert s["service_days"] == "5" and s["largest_day"] == str(BIG + 12 * GIB)
-    assert s["plan"] == "ok" and s["delete"] == "4" and s["keep"] == "2"
+    assert s["plan"] == "ok" and s["keep"] == "2"
     st = os.statvfs(box.rec)
     assert abs(int(s["free"]) - st.f_bavail * st.f_frsize) < 2 << 30
     assert box.left() == NAMES and box.ws_reads() == 0
@@ -934,9 +940,6 @@ def test_status_and_report_fail_when_anything_is_unreadable(box, hook, mode):
     assert (r.stdout == "") if mode == "--status" else r.stdout.startswith("STATUS UNKNOWN"), r.stdout
 
 
-GB = 10 ** 9
-
-
 @pytest.mark.parametrize("largest,want", [
     (0, 45 * GB), (13 * GB, 45 * GB), (25 * GB - 1, 45 * GB), (25 * GB, 45 * GB), (25 * GB + 1, 45 * GB + 1), (60 * GB, 80 * GB)])
 def test_the_space_needed_is_the_largest_day_plus_20_gb_and_at_least_45(largest, want):
@@ -945,41 +948,115 @@ def test_the_space_needed_is_the_largest_day_plus_20_gb_and_at_least_45(largest,
     assert r.stdout == "%d\n" % want, r.stderr
 
 
-@pytest.mark.parametrize("names,keep,overdue", [
-    (4, 2, "no"), (5, 2, "yes"), (5, 3, "no"), (2, 2, "no"), (0, 2, "no")])
-def test_more_than_two_days_over_the_keep_count_are_overdue(tmp_path, names, keep, overdue):
-    box = Box(tmp_path, names=NAMES[5 - names:] if names else [])
-    (box.root / "keep.conf").write_text("STRIH_RECORDINGS_KEEP=%d\n" % keep)
-    assert _status(box.run("--status"))["overdue"] == overdue
-
-
 FREE = "srk_free_bytes() { echo %d; }"
+
+
+@pytest.mark.parametrize("names,free,now,overdue", [
+    (5, 0, NOW, "no"), (5, 0, at(11, 59, day=1, month=12), "no"), (5, 0, at(12, 1, day=1, month=12), "yes"),
+    (5, 45 * GB, at(12, 1, day=1, month=12), "no"),                    # there is room, so nothing waits
+    (2, 0, at(12, 1, day=1, month=12), "no"), (0, 0, NOW, "no")])
+def test_deletes_that_wait_two_days_after_the_last_service_are_overdue(tmp_path, names, free, now, overdue):
+    box = Box(tmp_path, names=NAMES[5 - names:] if names else [])
+    assert _status(box.run("--status", hook=FREE % free, now=now))["overdue"] == overdue
+
+
+# --- issue 1726: the recordings stay while there is room ---------------------------------------------------------
+
+HOURS = "; srk_next_hours() { echo %s; }"
+
+
+@pytest.mark.parametrize("free,gone", [
+    (45 * GB, 0), (45 * GB - 1, 1), (34 * GB, 1), (34 * GB - 1, 2), (23 * GB, 2), (23 * GB - 1, 3), (0, 3)])
+def test_only_the_oldest_recordings_that_the_next_service_needs_are_planned(box, free, gone):
+    s = _status(box.run("--status", hook=FREE % free))
+    assert (s["delete"], s["after"]) == (str(gone), str(free + gone * BIG))
+    r = box.run(hook=FREE % free)
+    assert re.findall(r"^  DELETE +\d+ bytes  (.*)$", r.stdout, re.M) == OLD[:gone]
+    kept = [n for n in re.findall(r"^  KEEP +\d+ bytes  (.*)$", r.stdout, re.M)]
+    assert kept == sorted(NAMES[gone:], reverse=True)
+
+
+def test_a_run_stops_as_soon_as_there_is_room(box):
+    """The free space grows with each delete; the last two services stay on a disk that is too small."""
+    grows = 'srk_free_bytes() { echo $(( %d + (5 - $(ls "$1" | grep -c "^2026-11-[12][0-9] [01]")) * 11000000000 )); }'
+    put(box.rec, "2026-11-01 03-00-00.mkv", size=500 << 20)
+    r = box.run("--execute", hook=grows % (30 * GB))
+    assert r.returncode == 0, r.stderr
+    assert box.left() == NAMES[2:], r.stdout
+    assert box.run("--execute", hook=grows % (30 * GB)).returncode == 0 and box.left() == NAMES[2:]
+    assert box.run("--execute", hook=FREE % 0).returncode == 0 and box.left() == KEPT
+    assert box.run("--execute", hook=FREE % 0).returncode == 0 and box.left() == KEPT
+
+
+@pytest.mark.parametrize("hours,need", [
+    ("7", 2384 * GB // 10), ("1", 512 * GB // 10), ("24", 7688 * GB // 10),
+    ("0", 45 * GB), ("25", 45 * GB), ("07", 45 * GB), ("-3", 45 * GB), ("soon", 45 * GB), ("''", 45 * GB)])
+def test_the_planned_hours_of_the_next_service_say_what_it_needs(box, hours, need):
+    assert _status(box.run("--status", hook=FREE % 0 + HOURS % hours))["need"] == str(need)
+
+
+@pytest.mark.parametrize("pictures,need", [("1", 928 * GB // 10), ("2", 1656 * GB // 10), ("0", 45 * GB), ("", 45 * GB)])
+def test_only_what_the_switcher_records_here_counts(box, pictures, need):
+    hook = FREE % 0 + HOURS % 7 + "; srk_pictures() { echo %s; }" % pictures
+    assert _status(box.run("--status", hook=hook))["need"] == str(need)
+    assert _status(box.run("--status", hook=FREE % 0 + HOURS % 7 + "; srk_pictures() { return 1; }"))["need"] == str(45 * GB)
+
+
+@pytest.mark.parametrize("answer,want", [
+    ('{"recordWithProgram": []}', "1\n"), ('{"recordWithProgram": ["cam5", "cam3"]}', "3\n"),
+    ('{"recordWithProgram": "cam5"}', "\n"), ("{}", ""), ("", "")])
+def test_the_recorded_pictures_are_read_from_the_settings(answer, want):
+    r = subprocess.run(["bash", "-c", '. "$1"; curl() { printf "%s" "$ANSWER"; }; srk_pictures', "t", str(SCRIPT)],
+                       env={**os.environ, "ANSWER": answer}, capture_output=True, text=True, timeout=60)
+    assert r.stdout == want
+
+
+def test_the_plan_of_events_is_asked_once_in_a_run(box):
+    ask = '; srk_next_hours() { echo x >> "$T_ROOT/asked"; return 1; }'
+    assert box.run("--execute", hook=FREE % 0 + ask).returncode == 0
+    assert box.left() == KEPT and (box.root / "asked").read_text() == "x\n"
+
+
+@pytest.mark.parametrize("answer,want", [
+    ('{"next": {"start": 1798732800, "end": 1798758000}}', "7\n"), ('{"next": {"start": 0, "end": 5400}}', "2\n"),
+    ('{"next": null}', ""), ("<html>", ""), ("", "")])
+def test_the_hours_are_read_out_of_the_plan_and_rounded_up(answer, want):
+    r = subprocess.run(["bash", "-c", '. "$1"; curl() { printf "%s" "$ANSWER"; }; srk_next_hours', "t", str(SCRIPT)],
+                       env={**os.environ, "ANSWER": answer}, capture_output=True, text=True, timeout=60)
+    assert r.stdout == want and (r.returncode == 0) == bool(want)
+
+
+def test_a_free_space_that_cannot_be_read_deletes_nothing(box):
+    for hook in ("srk_free_bytes() { return 1; }", "srk_free_bytes() { echo lots; }"):
+        assert box.run("--execute", hook=hook).returncode == 1 and box.left() == NAMES
+        assert "CHECK plan: FAIL" in box.run(hook=hook).stdout
 
 
 def test_the_report_shows_every_counted_day_and_is_ok(tmp_path):
     box = Box(tmp_path, names=NAMES[1:])
     put(box.rec, "2026-11-25 20-00-00.mkv", size=7 * GB)                # the same day
     put(box.rec, "2026-11-28 10-00-00.mkv", size=30 * GB)               # a Saturday doesn't count
-    r = box.run("--report", hook=FREE % (45 * GB))
+    r = box.run("--report", hook=FREE % (30 * GB))
     assert r.returncode == 0, (r.stdout, r.stderr)
     lines = r.stdout.splitlines()
     assert re.findall(r"^  service day (.*)$", r.stdout, re.M) == [
         "2026-11-29  11.0 GB", "2026-11-25  18.0 GB", "2026-11-22  11.0 GB", "2026-11-18  11.0 GB"]
-    assert "keep 2" in lines[0] and str(box.rec) in lines[0]
+    assert "keep at least 2" in lines[0] and str(box.rec) in lines[0]
     assert re.findall(r"^  pending delete: (.*)$", r.stdout, re.M) == ["2026-11-18 17-58-00.mkv  11.0 GB", "2026-11-22 09-58-00.mkv  11.0 GB"]
     assert "  2 recording(s) wait for a delete, overdue: no" in lines
-    assert "  free: 45.0 GB, needed for the next service: 45.0 GB" in lines
+    assert ("  free: 30.0 GB, needed for the next service: 45.0 GB (as the largest service day, the plan of events or "
+            "vswitcher does not answer), free after the deletes: 52.0 GB") in lines
     assert lines[-1] == "STATUS OK"
 
 
 def test_the_report_names_every_problem(box):
-    r = box.run("--report", hook=FREE % (45 * GB - 1))
+    r = box.run("--report", hook=FREE % (12 * GB - 1), now=at(12, 1, day=1, month=12))
     assert r.returncode == 1 and r.stdout.count("STATUS") == 1, r.stdout
     last = r.stdout.splitlines()[-1]
     assert last.startswith("STATUS PROBLEM: ") and "overdue" in last and "free space" in last, last
     (box.rec / NAMES[0]).unlink()
     assert box.run("--report", hook=FREE % (45 * GB)).returncode == 0
-    for hook, words in ((FREE % (45 * GB - 1), ["free space"]), ("find() { return 1; }; " + FREE % (99 * GB), ["plan"])):
+    for hook, words in ((FREE % (23 * GB - 1), ["free space"]), ("find() { return 1; }; " + FREE % (99 * GB), ["plan"])):
         r = box.run("--report", hook=hook)
         last = r.stdout.splitlines()[-1]
         assert r.returncode == 1 and last.startswith("STATUS PROBLEM: "), r.stdout
@@ -994,7 +1071,7 @@ def test_status_and_report_only_read_and_are_safe_next_to_a_running_service(box,
         "srk_guard", "srk_obs_ws", "srk_obs_dir", "srk_obs_count", "srk_open_check", "srk_delete", "srk_lock", "flock",
         "srk_uptime_s", "srk_gates", "pgrep"))
     with Holder("write", p):
-        r = box.run(mode, hook=bad + FREE % (99 * GB), now=at(18, 31, 0, 2, 12))
+        r = box.run(mode, hook=bad + FREE % (9 * GB), now=at(18, 31, 0, 2, 12))
     assert not (box.root / "used").exists()
     assert "largest_day=%d" % BIG in r.stdout if mode == "--status" else "STATUS PROBLEM: " in r.stdout, r.stdout
     assert box.rec.exists() and all((box.rec / n).exists() for n in NAMES)
@@ -1035,6 +1112,10 @@ COPIES = {
     # the copy must not read the test machine's own uptime: a CI runner booted < 60 min ago is HELD there,
     # before the OBS check these tests run up to (CI run 47764816645, uptime 3529 s)
     "srk_uptime_s() { srk_boottime; }": "srk_uptime_s() { echo 7200; }",
+    # a full disk, so there is something to delete; no plan of events and no vswitcher
+    "srk_free_bytes() {\n": "srk_free_bytes() { echo 0; }\nsrk_free_bytes_real() {\n",
+    "SRK_PLAN_URL=https://dcontroller.newlevel.media/api/events": "SRK_PLAN_URL=http://127.0.0.1:1/",
+    "SRK_VS_SETTINGS_URL=http://127.0.0.1:8780/api/v1/settings": "SRK_VS_SETTINGS_URL=http://127.0.0.1:1/",
 }
 
 

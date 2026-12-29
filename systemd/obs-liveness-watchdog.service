@@ -1,6 +1,6 @@
 [Unit]
 # broadcast-OBS liveness/wedge watchdog (#391). ONE measure -> decide -> alert pass.
-# SHIPS DISABLED — installed/enabled/live-verified by the supervisor only. See the README.
+# No timer since 28.12.2026 (issue 1642): it stays as the reader's settings for rig-dev-handover-check.sh.
 Description=camera-box broadcast-OBS liveness watchdog (#391) — one measure/decide/alert pass
 Documentation=https://github.com/zbynekdrlik/camera-box
 

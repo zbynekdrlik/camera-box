@@ -318,7 +318,7 @@ fn wol_targets_table_has_both_boxes_with_live_macs() {
         "#1053: strih row (ip + live MAC)"
     );
     assert!(
-        row("stream", &stream_snv(), "00:E0:4C:68:01:85"),
+        row("stream", &stream_snv(), "6C:1F:F7:73:C9:1F"),
         "#1053: stream row (ip + live MAC)"
     );
 }

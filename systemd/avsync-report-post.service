@@ -1,0 +1,10 @@
+[Unit]
+Description=camera-box lip-sync report of a session, one pass (issue 1331)
+Documentation=https://github.com/zbynekdrlik/camera-box
+
+[Service]
+Type=oneshot
+# %h = the installing user's home. Adjust if the checkout lives elsewhere on dev1.
+ExecStart=%h/devel/mediabox/scripts/avsync-report-post.sh
+# Two venues: 8 s for dev2's page each, 8 s for cam2's page once, 10 s for a post.
+TimeoutStartSec=60

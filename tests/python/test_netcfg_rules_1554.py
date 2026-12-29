@@ -172,18 +172,16 @@ def test_a_port_that_drops_the_dscp_and_a_wrong_traffic_class_fail():
 
 
 # ------------------------------------------------------------- rule 7 Dante DHCP
-def test_a_dante_gateway_fails_at_pp_and_is_allowed_at_snv():
-    v = _venue("pp", ("pp_router",))
+def test_the_dante_network_may_hand_out_a_gateway_and_dns_at_both_venues():
+    """Owner, 21.12.2026: Dante at PP is open as at SNV (zbynekdrlik/mikrotik-nlm#37)."""
     raw = _raw("pp", "pp_router").replace(
         "/ip pool add name=pool_dhcp_70 ranges=10.77.7.50-10.77.7.199",
         "/ip pool add name=pool_dhcp_70 ranges=10.77.7.100-10.77.7.199").replace(
-        "network add address=10.77.7.0/24 netmask=24", "network add address=10.77.7.0/24 gateway=10.77.7.1 netmask=24")
-    hard = [m for _, _, m in _hard(_check(v, {"pp_router": raw})[0])]
-    assert hard == ["pp_router: the Dante DHCP network 10.77.7.0/24 hands out a gateway "
-                    "(venue rule: Dante without gateway / DNS)"], hard
-    snv = _venue("snv", ("router_snv",))
-    assert "gateway=10.77.7.1" in _raw("snv", "router_snv")
-    assert _hard(_check(snv, {"router_snv": _raw("snv", "router_snv")})[0]) == []
+        "network add address=10.77.7.0/24 netmask=24",
+        "network add address=10.77.7.0/24 dns-server=10.77.7.1 gateway=10.77.7.1 netmask=24")
+    assert "gateway=10.77.7.1" in raw and "gateway=10.77.7.1" in _raw("snv", "router_snv")
+    assert _hard(_check(_venue("pp", ("pp_router",)), {"pp_router": raw})[0]) == []
+    assert _hard(_check(_venue("snv", ("router_snv",)), {"router_snv": _raw("snv", "router_snv")})[0]) == []
 
 
 def test_no_dante_dhcp_server_fails():

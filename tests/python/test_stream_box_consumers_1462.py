@@ -467,18 +467,6 @@ def test_selfheal_restart_ssh_ignores_the_stale_known_hosts_key(tmp_path):
     assert "systemctl --user restart" in c["remote"]
 
 
-def test_watchdog_restart_ssh_ignores_the_stale_known_hosts_key(tmp_path):
-    rig = _rig(tmp_path)
-    body = (f'set --\n. "%s"\nset +e\nrestart_bundle_state_task stream-snv {STREAM_SNV}\necho "RC=$?"\n'
-            % (SCRIPTS / "bundle-state-alert-watchdog.sh"))
-    p = _drive(tmp_path, rig, body)
-    assert "RC=" in p.stdout, p.stderr
-    (c,) = calls(rig)
-    assert c["target"] == f"newlevel@{STREAM_SNV}"
-    assert "UserKnownHostsFile=/dev/null" in _ssh_opts(c["argv"])
-    assert "systemctl --user restart" in c["remote"], "stream-snv is a linux-genlock box"
-
-
 # --- the two scripts source the lib -----------------------------------------------------------------
 
 def test_both_scripts_source_the_stream_box_lib():

@@ -2,9 +2,12 @@
 paths:
   - "scripts/audio-lag-alert-watchdog.sh"
   - "scripts/audio_lag_decision.py"
-  - "systemd/audio-lag-alert-watchdog.*"
   - "tests/python/test_audio_lag_*.py"
 ---
+
+> **No pager on dev1 any more (issue 1642, 28.12.2026):** the timer `audio-lag-alert-watchdog` is removed and its script stays as the read-only probe of `rig-dev-handover-check.sh`.
+> The box's own status `:8899/api/status` says the fault (`scripts/bundle_state_watch.py`) and dcontroller raises the alarm
+> `obs:<box>`. What follows about passes, confirms and pages is history; the log lines, parsers and limits are in use.
 
 # dev1-side OBS audio-timeline-lag alert watchdog (#1226)
 

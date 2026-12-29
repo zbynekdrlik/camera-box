@@ -9,6 +9,10 @@ paths:
 
 # dev1-side mbc measurement-audio presence alert watchdog (#1310)
 
+**No timer since 28.12.2026 (issue 1642): dcontroller raises this alarm.** The script stays as the reader of the check
+after a production (`scripts/rig-dev-handover-check.sh`, `--dry-run`), and its `.service` stays because that check reads
+the environment from the installed unit. What follows about paging describes the script when it is run by hand.
+
 Closes the between-run detection gap behind the mbc **measurement-audio** chain reading DIGITAL
 SILENCE: the chain (cam2 HDMI monitor speaker plays the QPSK marker → measurement mic → mbc Ableton
 on `10.77.7.232` → Dante Virtual Soundcard → stream OBS ASIO input `mbc`) is the instrument the whole

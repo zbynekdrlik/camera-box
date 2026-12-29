@@ -552,14 +552,14 @@ obs_box_stream_restreamer_host_provision() {
   fi
   armored="$(curl -fsSL "$OBS_BOX_GOOGLE_KEY_URL")" \
     || { echo "obs-box-role: cannot fetch ${OBS_BOX_GOOGLE_KEY_URL}" >&2; return 1; }
-  fprs="$(printf '%s' "$armored" | gpg --show-keys --with-colons 2>/dev/null | awk -F: '$1 == "fpr" {print $10}')"
+  fprs="$(gpg --show-keys --with-colons 2>/dev/null <<<"$armored" | awk -F: '$1 == "fpr" {print $10}')"
   if ! grep -qx "$OBS_BOX_GOOGLE_KEY_FPR" <<<"$fprs"; then
     echo "obs-box-role: the Google signing key's fingerprint is not ${OBS_BOX_GOOGLE_KEY_FPR} -- refused, nothing written" >&2
     return 1
   fi
   install -d -m 0755 "$(dirname "$key")" "$(dirname "$list")" \
     || { echo "obs-box-role: cannot create the apt keyring/source dirs" >&2; return 1; }
-  printf '%s' "$armored" | gpg --dearmor > "${key}.new" && chmod 0644 "${key}.new" && mv -f "${key}.new" "$key" \
+  gpg --dearmor > "${key}.new" <<<"$armored" && chmod 0644 "${key}.new" && mv -f "${key}.new" "$key" \
     || { echo "obs-box-role: cannot write ${key}" >&2; return 1; }
   obs_box_google_chrome_list > "${list}.new" && chmod 0644 "${list}.new" && mv -f "${list}.new" "$list" \
     || { echo "obs-box-role: cannot write ${list}" >&2; return 1; }

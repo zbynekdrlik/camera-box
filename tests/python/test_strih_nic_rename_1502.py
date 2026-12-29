@@ -22,8 +22,8 @@ RENAME = SCRIPTS / "lib" / "strih-nic-rename.sh"
 NICDRV = SCRIPTS / "lib" / "strih-nic-driver.sh"
 PROV = SCRIPTS / "lib" / "strih-provision.sh"
 BOXES = SCRIPTS / "strih-boxes"
-MAC = "00:e0:4c:68:01:85"
-OLDNAME = "enx00e04c680185"
+MAC = "6c:1f:f7:73:c9:1f"
+OLDNAME = "enx6c1ff773c91f"
 LEAKY = ("STRIH_LX_IP", "STRIH_LX_HOST", "STRIH_BOXES_DIR", "OBS_FLEET", "GH_TOKEN", "STRIH_NIC_IFACE",
          "STRIH_NIC_RENAME_LINK", "STRIH_NIC_RENAME_SYSROOT", "STRIH_NIC_RENAME_NM_RETIRED")
 
@@ -114,7 +114,7 @@ def test_the_fact_is_required_and_every_box_loads():
     (MAC + "=a", True),
     (MAC + "=abcdefghij", True),         # 10 characters: <name>.4094 = 15
     (MAC + "=abcdefghijk", False),       # 11: <name>.4094 would be 16
-    ("00:E0:4c:68:01:85=rig0", False),   # upper case
+    ("6C:1f:f7:73:c9:1f=rig0", False),   # upper case
     ("01:e0:4c:68:01:85=rig0", False),   # a multicast MAC
     ("00:00:00:00:00:00=rig0", False),
     ("00:e0:4c:68:01=rig0", False),
@@ -155,7 +155,7 @@ def test_the_link_matches_mac_and_driver_and_names_the_nic():
     lines = r.stdout.splitlines()
     assert lines[0].startswith("# camera-box issue 1502")
     i = lines.index("[Match]")
-    assert lines[i + 1:i + 3] == ["MACAddress=" + MAC, "Driver=r8152"]
+    assert lines[i + 1:i + 3] == ["MACAddress=" + MAC, "Driver=r8152 cdc_ncm"]
     assert lines[lines.index("[Link]") + 1] == "Name=rig0"
 
 

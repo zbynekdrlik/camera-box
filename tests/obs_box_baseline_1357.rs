@@ -505,12 +505,13 @@ fn dejitter_user_units_are_the_units_the_dejitter_masks() {
     let (c, out, _e) = run(KIOSK, &[], "obs_box_dejitter_user_units");
     assert_eq!(c, 0);
     let units: Vec<&str> = out.lines().filter(|l| !l.is_empty()).collect();
-    assert_eq!(units.len(), 9, "{units:?}");
+    assert_eq!(units.len(), 11, "{units:?}");
     for want in [
         "tracker-miner-fs-3.service",
         "tracker-xdg-portal-3.service",
         "evolution-source-registry.service",
         "evolution-alarm-notify.service",
+        "snap.firmware-updater.firmware-notifier.timer",
     ] {
         assert!(
             units.contains(&want),
@@ -518,6 +519,10 @@ fn dejitter_user_units_are_the_units_the_dejitter_masks() {
         );
     }
     let body = baseline_fn("obs_box_dejitter");
+    assert!(
+        body.contains("systemctl mask --now $(obs_box_firmware_units)"),
+        "issue 1441: the firmware check is masked and stopped"
+    );
     assert!(
         body.contains("u_systemctl mask $(obs_box_dejitter_user_units)"),
         "the de-jitter masks exactly the listed units (one source of truth):\n{body}"
@@ -752,6 +757,7 @@ display_gpus=2
 igpu_unit=
 amdgpu_ddx=deinstall ok config-files
 oomd=masked
+fwupd=off
 offhours=1
 process_priority=1
 user_masked=9/9
@@ -984,6 +990,9 @@ fn verdict_fails_each_item_on_its_own_broken_fact() {
             "amdgpu_ddx=install ok installed",
         ),
         ("dejitter", "oomd=masked", "oomd=enabled"),
+        // issue 1441: fwupd opens the USB network card and costs packets (stream-pp, 28.12.2026)
+        ("dejitter", "fwupd=off", "fwupd=on"),
+        ("dejitter", "fwupd=off", "fwupd="),
         ("dejitter", "process_priority=1", "process_priority=0"),
         ("dejitter", "user_masked=9/9", "user_masked=7/9"),
         ("dejitter", "user_masked=9/9", "user_masked=0/0"),

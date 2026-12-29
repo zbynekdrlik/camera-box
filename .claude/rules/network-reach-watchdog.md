@@ -2,7 +2,6 @@
 paths:
   - "scripts/network-reach-alert-watchdog.sh"
   - "scripts/lib/network-reach-health.sh"
-  - "systemd/network-reach-alert-watchdog.*"
 ---
 
 # strih/stream network-UNREACHABLE alert watchdog (#1001)
@@ -58,9 +57,9 @@ losses = the cable or port (`link`). It pages at once, once. A change of ours th
 
 `net_reach_recovery_decision <was_alerted> <now_reachable>` fires ONE "reachable again" ping when a
 box we actually paged for returns (the `alerted_<box>` latch). No OBS-WS password is needed (the
-:4455 check is a bare TCP connect, no handshake), so the `.service` has no `EnvironmentFile`. Install
-on dev1 like the siblings: `systemctl --user enable --now network-reach-alert-watchdog.timer` (units
-in `systemd/`). Runs entirely dev1-side; nothing is deployed to strih/stream.
+:4455 check is a bare TCP connect, no handshake), so the `.service` has no `EnvironmentFile`. It has
+NO timer since 28.12.2026 (issue 1642): dcontroller raises `silent:<box>`; `rig-dev-handover-check.sh` still
+reads it with `--dry-run`. Runs entirely dev1-side; nothing is deployed to strih/stream.
 
 ## resolume — a REPORT-ONLY node (a traveling box, #811)
 

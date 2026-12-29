@@ -12,8 +12,7 @@ Owner ruling (verbatim, ROZHODNUTÉ on #1307, 2026-09-13): *„aj ntp aj ostatne
 produkcia bezat spravne musi notifikovat … nech kazdu minutu chodia notifikacie ze nemaju dante
 clock … byt o tom dokolecka notifikovany"*. So this is a **production-critical** watchdog: while a
 fault persists it **re-pings repeatedly**, not once per incident (see the time-bucketed dedup key
-below). It is the dante-clock sibling of `audio-lag-alert-watchdog` (#1226), `bundle-state-alert-
-watchdog` (#732) and `network-reach-alert-watchdog` (#1001), and is the first member of the
+below). It is the dante-clock sibling of `audio-lag-alert-watchdog` (#1226) and `network-reach-alert-watchdog` (#1001), and is the first member of the
 production-critical class tracked under the umbrella **#1308**.
 
 It reads each dantesync node's **`http://<ip>:8898/status`** directly (dantesync#47's network status

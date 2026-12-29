@@ -3,9 +3,8 @@
 Every dev1 alert watchdog opts out of `set -e`: a pass must survive a failing probe, parse or
 assignment and keep polling on the next timer tick (the family convention, `set -uo pipefail`
 without -e). A sourced lib that runs `set -euo pipefail` at source time turns -e back on in the
-caller, and a later `set -uo pipefail` does NOT clear it -- only `set +e` does. avsync-heartbeat
-(lib/avsync-heartbeat.sh), imag-obs (imag-obs-reachability.sh, imag-obs-restart-storm.sh) and
-obs-session (win-ssh-exec.sh) ran every pass with -e on that way; the issue-1070 latency check was
+caller, and a later `set -uo pipefail` does NOT clear it -- only `set +e` does. imag-obs
+(imag-obs-reachability.sh, imag-obs-restart-storm.sh) and obs-session (win-ssh-exec.sh) ran every pass with -e on that way; the issue-1070 latency check was
 killed by it once (a drift exit read as a failed assignment).
 
 This test sources every watchdog the way its timer runs it and proves that a failing command after

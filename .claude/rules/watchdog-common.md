@@ -51,7 +51,7 @@ recovery one-liner under three names, and the three fetches that only differed b
 - **No watchdog runs its pass with errexit on.** Every lib helper is `set -e` safe, but a pass must
   survive a failing probe or assignment. A sourced lib that runs `set -euo pipefail` at source
   time turns -e back on in the caller, and a later `set -uo pipefail` never clears it — only
-  `set +e` does. avsync-heartbeat, imag-obs and obs-session ran every pass with -e on until issue
+  `set +e` does. imag-obs, obs-session and another one ran every pass with -e on until issue
   1386 (CI caught the issue-1070 latency check dying of it); each now runs `set +e -uo pipefail` right
   after its last source line. `tests/python/test_watchdog_errexit_1386.py` sources every watchdog
   and runs a failing command after the source block. A NEW watchdog `.sh` opens

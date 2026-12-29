@@ -76,9 +76,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/lib/dantesync-fleet.sh
 . "$HERE/lib/dantesync-fleet.sh"
 # issue 1545: "is this venue in a production?" -- the issue-1441 rule the A/V pagers use (SNV = rig
-# EVENT mode off the cam2 painter, else the venue's stream box streams; unknown = a production).
-# shellcheck source=scripts/lib/rig-mode-state.sh
-. "$HERE/lib/rig-mode-state.sh"
+# EVENT mode off cam2's machine page, else the venue's stream box streams; unknown = a production).
 # avsync-venues.sh pulls strih-box-facts.sh into the shellcheck closure (issue 1395: memory); it is
 # linted on its own as an input file.
 # shellcheck source=/dev/null
@@ -181,11 +179,11 @@ REPING_INTERVAL_S="${DANTE_CLOCK_REPING_INTERVAL_S:-600}"
 # issue 1545: a confirmed clock loss (NO_CLOCK / NO_DANTESYNC / DNS_UNRESOLVABLE) in a venue that is
 # in a PRODUCTION also goes out as ONE airuleset `page:dante-clock-<venue>` per venue per pass (the
 # only key class the owner policy lets reach the phone; airuleset caps it at one message per check
-# per 10 min). The production read (a cam2 login for SNV) runs only when such a page is due, once per
-# venue, and is cached this long across passes (a cambox login writes 11 journal lines).
+# per 10 min). The production read (cam2's machine page for SNV) runs only when such a page is due, once per
+# venue, and is cached this long across passes.
 PRODUCTION_TTL_S="${DANTE_CLOCK_PRODUCTION_TTL_S:-300}"
 [[ "$PRODUCTION_TTL_S" =~ ^[0123456789]+$ ]] || PRODUCTION_TTL_S=300
-# The whole production read (cam2 rig-mode ssh, then maybe the stream box OBS-WS) is bounded by this
+# The whole production read (cam2's machine page, then maybe the stream box OBS-WS) is bounded by this
 # (s); a read that does not finish in time is `unknown` (= a page). GNU `timeout 0` means no bound, so
 # only a positive whole number is taken.
 PRODUCTION_TIMEOUT_S="${DANTE_CLOCK_PRODUCTION_TIMEOUT:-25}"
@@ -452,7 +450,7 @@ venue_production() {
   if [ -n "${DANTE_CLOCK_PRODUCTION_CMD:-}" ]; then
     answer="$(timeout "$PRODUCTION_TIMEOUT_S" "$DANTE_CLOCK_PRODUCTION_CMD" "$venue" 2>/dev/null || true)"
   elif [ "$DRY_RUN" -eq 1 ] && [ -z "${AVSYNC_PRODUCTION:-}" ]; then
-    # --dry-run (the handover check's clock item, a hand run) never logs into cam2 or dials OBS-WS:
+    # --dry-run (the handover check's clock item, a hand run) never asks cam2 or dials OBS-WS:
     # it reports what a live pass would do with an unread state (unknown = page), caches nothing.
     log "production at $venue not read in --dry-run (no rig login) -- treated as unknown: a live pass pages unless the venue reads no production"
     printf 'unknown\n'

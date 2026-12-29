@@ -34,7 +34,7 @@ ONLY_STREAM = f"stream-snv|{STREAM_SNV}|linux-genlock|always"
 
 _SCRUB = ("OBS_FLEET", "OBS_FLEET_HOME", "STRIH_IP", "STREAM_IP", "STRIH", "STREAM", "STREAM_BOX", "STRIH_LX_BOX",
           "STREAM_LX_BOX", "STRIH_BOX", "STRIH_HOST", "STREAM_HOST", "MEASUREMENT_AUDIO_WS_HOST",
-          "MEASUREMENT_AUDIO_FETCH_CMD", "GENLOCK_AUDIT_SNAPSHOT_READER_CMD", "AVSYNC_HEARTBEAT_HOST",
+          "MEASUREMENT_AUDIO_FETCH_CMD", "GENLOCK_AUDIT_SNAPSHOT_READER_CMD",
           "STRIH_BOXES_DIR", "E2E_PROGRAM_PATH", "CAMERA_STRIH_JXS_SET",
           "STRIH_PROG_SOURCE", "STREAM_PROG_SOURCE")
 
@@ -160,17 +160,6 @@ def test_the_genlock_audit_snapshot_names_a_missing_strih_row_and_reads_nothing(
     assert not (tmp_path / "read.log").exists(), "the strih log was read with no host"
     assert not out.exists()
     assert "strih-snv" in r.stderr and "STRIH" in r.stderr, r.stderr
-
-
-# --- the avsync heartbeat transport (the retired Windows stream path) -------------------------------------------
-
-def test_the_avsync_stream_prefix_refuses_a_missing_stream_row(tmp_path):
-    r = _bash(tmp_path,
-              '. "$1"; if out="$(avsync_heartbeat_ssh_prefix_argv)"; then echo RC=0; else echo "RC=$?"; fi; '
-              'printf "OUT=%s\\n" "$out"',
-              [SCRIPTS / "lib" / "avsync-heartbeat.sh"], {"OBS_FLEET": ONLY_STRIH})
-    assert "RC=1" in r.stdout and "@" not in r.stdout, (r.stdout, r.stderr)
-    assert "stream-snv" in r.stderr and "STREAM_IP" in r.stderr, r.stderr
 
 
 # --- the two verdict entry points -------------------------------------------------------------------------------

@@ -6,6 +6,8 @@ paths:
 
 # obs-liveness watchdog (#391) — GetStats `activeFps` LIES during a render stall (#935)
 
+No timer since 28.12.2026 (issue 1642): dcontroller raises `silent:<box>`; `rig-dev-handover-check.sh` still reads it.
+
 ## The trap: `activeFps` is the CONFIGURED canvas fps, not the render-loop rate
 
 OBS WebSocket `GetStats.activeFps` returns the configured video/canvas fps — it keeps reporting the

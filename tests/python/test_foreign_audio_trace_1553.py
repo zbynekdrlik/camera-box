@@ -18,7 +18,7 @@ def _inv(*audible, muted=()):
 
 
 def _guard(verdict="FOREIGN", opened=None, present=False, **kw):
-    mbc = adv.mbc_proof_verdict({"ok": True, "age_ms": 5, "hand1_sync_only": opened is None, "open": opened})
+    mbc = adv.mbc_proof_verdict({"app": "smixer", "heard": ["hand1sync", *(opened.split(", ") if opened else [])]})
     text = adv.decide(adv.Reading(True, "mbc only", at=1.0), mbc._replace(at=1.0), 2.0, "mbc").text
     return {"verdict": verdict, "age_s": 1.0, "last_foreign_ts_utc": "2026-12-22T16:34:17Z",
             "cg": {"sources": [{"name": "RESOLUME-SNV (SP-program)", "level_dbfs": -12.6,

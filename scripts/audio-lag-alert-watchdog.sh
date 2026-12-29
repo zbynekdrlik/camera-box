@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # airuleset:script-ok watchdog must survive every per-pass failure and keep polling on the next
-# timer tick -- same convention as scripts/bundle-state-alert-watchdog.sh /
-# network-reach-alert-watchdog.sh (set -uo pipefail, NOT -e).
+# timer tick -- same convention as network-reach-alert-watchdog.sh
+# (set -uo pipefail, NOT -e).
 #
 # scripts/audio-lag-alert-watchdog.sh -- #1226: dev1-side ALERT watchdog for stream/strih OBS's
 # audio pipeline falling behind realtime.

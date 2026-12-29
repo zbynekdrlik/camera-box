@@ -80,7 +80,7 @@ fn avsync_watchdog_ps1_writes_a_heartbeat_every_pass_regardless_of_outcome() {
     );
     assert!(
         body.contains("avsync-watchdog-heartbeat.txt"),
-        "heartbeat must land at the well-known path scripts/avsync-heartbeat-alert-watchdog.sh polls"
+        "heartbeat must land at the well-known path"
     );
     // Heartbeat must be written on BOTH the no-signal branch and the measured branch -- not just
     // the happy path (a heartbeat that only fires on success is not a liveness signal).

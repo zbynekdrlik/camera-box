@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Every repo script a checked-in systemd unit executes directly must be committed EXECUTABLE (issue 1381).
 
-The dev1 `audio-mixer-alert-watchdog.service` runs `ExecStart=%h/devel/mediabox/scripts/
+The dev1 `audio-mixer-alert-watchdog.service` (gone since issue 1642) ran `ExecStart=%h/devel/mediabox/scripts/
 audio-mixer-alert-watchdog.sh` straight from the checkout. The script was committed as mode 100644,
 so systemd failed every pass with `status=203/EXEC` from its install on 28.9.2026 onwards -- the
 production-critical FOH-audio alert never ran once and nothing noticed (260 silent failures in a day).

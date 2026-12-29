@@ -1,7 +1,6 @@
 ---
 paths:
   - "tests/program_render_audit_emit.rs"
-  - "scripts/render_freeze_decision.py"
   - "scripts/bundle_state_genlock.py"
 ---
 
@@ -71,12 +70,8 @@ dev1 watchdog can page on a RECENT freeze (not one that scrolled out of the tail
 contract: `"0"` (render telemetry live, no freeze) is a truthy string and is KEPT — distinct from `""`
 (no `program-render-audit` line at all → dropped → UNKNOWN downstream, never a fabricated 0). Wired
 through `build_bundle_state` + `bundle-state-server.py` so it appears on `:8899/bundle-state.json`;
-pytest `tests/python/test_program_render_lagged_gather_1320.py`. The dev1 render-freeze watchdog that
-pages on this facet + on `relock_bursts>=1` (issue 1318's `summarize_relock_bursts`, ported to the
-gather as `relock_bursts_from_log`) is SHIPPED — `scripts/render-freeze-alert-watchdog.sh` +
-`scripts/render_freeze_decision.py`, production-critical time-bucketed re-ping, ships DISABLED. See
-`.claude/rules/render-freeze-watchdog.md` (RENDER arm's magnitude-floor-vs-relaunch discriminator,
-the `render-freeze` fleet facet, the relock parity mirror).
+pytest `tests/python/test_program_render_lagged_gather_1320.py`. The dev1 pager is gone
+(issue 1642): the box's status says a slow render and a relock storm (`relock_bursts_from_log`).
 
 ## Router entry (moved from CLAUDE.md, issue 1552)
 

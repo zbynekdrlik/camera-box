@@ -5,14 +5,9 @@ paths:
   - "scripts/obs_fleet_table.py"
   - "tests/python/test_strih_windows_remnants_1317.py"
   - "scripts/audio-lag-alert-watchdog.sh"
-  - "scripts/av-step-alert-watchdog.sh"
-  - "scripts/bundle-state-alert-watchdog.sh"
   - "scripts/network-reach-alert-watchdog.sh"
   - "scripts/obs-liveness-watchdog.sh"
   - "scripts/genlock-lock-alert-watchdog.sh"
-  - "scripts/render-freeze-alert-watchdog.sh"
-  - "scripts/audio-mixer-alert-watchdog.sh"
-  - "scripts/obs-handles-alert-watchdog.sh"
   - "scripts/dantesync-clock-alert-watchdog.sh"
   - "scripts/obs-burn-reconcile-watchdog.sh"
   - "scripts/rig-restore-watchdog.sh"
@@ -52,7 +47,6 @@ The full text of this rule is in `.claude/rules-reference/obs-fleet-list.md`, wh
   - 115: strih-snv keeps its own NAME
   - 118: Static-literal consumers naming the box were edited in the same change:
   - 123: Per-facet decision (by each facet's PREMISE — a platform-neutral read joins, a Windows-only one does not):
-  - 145: `obs_fleet_facet_members ndi-portmap` = `strih-snv`: `scripts/ndi-portmap-audit.sh` consumes the member NAME only and refuses any member…
   - 148: The per-box watchdogs that used to dial a literal `strih` now derive from the list too (issue 1317 part 2).
   - 160: rig-restore's UNREADABLE count is roster-relative and FAIL-CLOSED
   - 164: The obs-session watchdog is ENABLED and now pages resolume while home
@@ -202,8 +196,7 @@ lives on ONE fact line and every consumer reads it:
     override without the row, the box tools faked).
 - **The guard** `tests/python/test_fleet_address_literals_1584.py`: every address of the renumber table
   (old AND new) may appear only on its fact line, in `targets.md`, in an artifact generated from the
-  facts (`scripts/ndi-discovery/ndi-config.v1.json`, the `.ps1` `-Ips` default, `bundle_state_video_nodes.py`,
-  `ndi-portmap-baseline.json`), the WoL table rows, or `tests/**`. Markdown + `docs/` are a ratchet: a
+  facts (`scripts/ndi-discovery/ndi-config.v1.json`, the `.ps1` `-Ips` default, `bundle_state_video_nodes.py`), the WoL table rows, or `tests/**`. Markdown + `docs/` are a ratchet: a
   per-file count (`tests/fixtures/fleet_address_literals_1584/doc_baseline.txt`) that may only fall.
   `tests/**` has its own list (`TEST_GUARDED`, the stream-snv prep 15.12.2026): stream-snv's old AND
   new LAN address and strih-snv's current one appear only in a `TEST_ALLOWED` file with its reason (the
@@ -223,7 +216,7 @@ lives on ONE fact line and every consumer reads it:
 - **The stream-snv flip (one PC, like strih-snv's `7150dcbfe0`):** `STRIH_IP` in `stream-snv.env` + its
   `OBS_FLEET` row (the pair the loader pins), then the generated mirrors: `python3 scripts/video_nodes.py
   --write`, the NDI discovery JSON + the `.ps1` `-Ips` default (from `ndi-discovery.sh`), the WoL `stream`
-  row and `targets.md` (`ndi-portmap-baseline.json` lists only strih-snv's sender: it stays). No test
+  row and `targets.md`. No test
   edit: in a scratch tree those 7 files moved and the touched suites passed (python 3120, Rust 572).
   `STRIH_IP` alone is not a flip: the loader refuses the stale `OBS_FLEET` row (175 tests fail on that
   refusal). The WoL `stream` MAC was read on the Windows-era box (2026-08-17); live-read the Linux rig

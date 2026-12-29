@@ -3,9 +3,11 @@
 # (autofocus-linux-amd64, autofocus.service). AUTOFOCUS_CAMERAS = the cameras that carry it, by name,
 # space-separated: a camera not listed here gets nothing and verify-device does not ask for it.
 # AUTOFOCUS_RELAYS = the cameras whose shading relay runs on another machine, `camN=http://HOST:PORT` (issue 1657).
-AUTOFOCUS_RELEASE_TAG=v1.1.1
-AUTOFOCUS_RELEASE_COMMIT=1dbe491238442b91bb8d764dc10a8f1ccc5c66a4
-AUTOFOCUS_LINUX_AMD64_SHA256=9a5511b673901eaa505e6ac625017277384094b5b998ffdf3346f2a23784f5bd
+AUTOFOCUS_RELEASE_TAG=v1.4.0
+AUTOFOCUS_RELEASE_COMMIT=451550db4a5d68d068f88d3f3670a4d5d5b9a4e5
+AUTOFOCUS_LINUX_AMD64_SHA256=95fe595b659ed1f6d66004eb50260d6cd51af175824f4a49b3a50c193bb9b0dc
 AUTOFOCUS_UNIT_SHA256=781aedb34046dfc83ba166b074b2efd8fa65f5e953a4ba5d04533072ed2012d6
 AUTOFOCUS_CAMERAS="cam1 cam2 cam3 cam4 cam5 cam6 cam7"
 AUTOFOCUS_RELAYS="cam1=http://cam1-shading.lan:8771 cam3=http://cam3-shading.lan:8771 cam4=http://cam4-shading.lan:8771"
+# AUTOFOCUS_MICROPHONES = the cameras that hear from fohmixer's hub which microphones are open (issue 1725).
+AUTOFOCUS_MICROPHONES="cam2 cam3 cam5"

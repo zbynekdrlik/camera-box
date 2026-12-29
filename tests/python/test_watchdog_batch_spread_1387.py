@@ -27,7 +27,8 @@ def timer(path):
 def five_minute_timers():
     out = [p for p in sorted((ROOT / "systemd").glob("*.timer"))
            if seconds(timer(p).get("OnUnitActiveSec", "0")) == 300]
-    assert len(out) >= 20, "the batch this guards"
+    # the number falls as dcontroller takes the pagers over (issue 1642); none at all = the glob is wrong
+    assert out, "the batch this guards"
     return out
 
 

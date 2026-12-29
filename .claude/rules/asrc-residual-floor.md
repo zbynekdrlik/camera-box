@@ -1,7 +1,7 @@
 ---
 paths:
   - "scripts/av_step_decision.py"
-  - "scripts/av-step-alert-watchdog.sh"
+  - "scripts/av_step_decision.py"
   - "scripts/dantesync-fleet-upgrade.sh"
   - "scripts/dantesync-version-gate.sh"
 ---

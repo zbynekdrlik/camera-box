@@ -1,0 +1,14 @@
+[Unit]
+Description=Run the camera-box lip-sync report every 5 min (issue 1331)
+Documentation=https://github.com/zbynekdrlik/camera-box
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+# issue 1387: never at one instant with the other 5-minute watchdogs (a batch dropped program frames on strih)
+RandomizedDelaySec=2min
+AccuracySec=20s
+Persistent=false
+
+[Install]
+WantedBy=timers.target

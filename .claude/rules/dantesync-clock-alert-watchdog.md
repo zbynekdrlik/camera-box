@@ -146,11 +146,10 @@ production-critical watchdog class (umbrella **#1308**).
   - **Venue:** `node_venue <role>` = the venue role's venue (`video-pp` → `pp`), else
     `DANTESYNC_FLEET_HOME_VENUE` (snv: cameras, dev1, the SNV OBS boxes, audio, the DNS fault).
   - **Production:** `venue_production` = `avsync_venue_production_live` from
-    `scripts/lib/avsync-production.sh` (the issue-1441 rule: SNV rig EVENT/TEST off the cam2 painter,
+    `scripts/lib/avsync-production.sh` (the issue-1441 rule: SNV rig EVENT/TEST off cam2's machine page,
     else the venue's stream box streams). `yes` and `unknown` page (a broken probe never silences a
     broadcast), `no` logs `page withheld`. Read only when a page is queued, once per venue per pass,
-    cached `DANTE_CLOCK_PRODUCTION_TTL_S` (300 s) in the state file (a cambox login writes 11 journal
-    lines). Test seam `DANTE_CLOCK_PRODUCTION_CMD` (`<cmd> <venue>` → yes|no|unknown).
+    cached `DANTE_CLOCK_PRODUCTION_TTL_S` (300 s) in the state file. Test seam `DANTE_CLOCK_PRODUCTION_CMD` (`<cmd> <venue>` → yes|no|unknown).
   - **The read is bounded as a whole** (`DANTE_CLOCK_PRODUCTION_TIMEOUT`, 25 s; a bash function
     cannot be timed out in-process, so it runs as `timeout N bash <self> --production-read <venue>`);
     a read that does not finish is `unknown` = a page. Two venues add at most 50 s, so the unit's

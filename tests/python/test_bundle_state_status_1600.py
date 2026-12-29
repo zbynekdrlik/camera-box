@@ -37,7 +37,7 @@ class Box:
 
     def __init__(self, tmp_path, node="strih-snv", log=LOG):
         self.dir = tmp_path / "logs"
-        self.dir.mkdir()
+        self.dir.mkdir(parents=True)
         self.file = self.dir / log
         self.now = 0.0
         (tmp_path / "OBS_RELEASE.txt").write_text("tag=v0.4.82\ncommit=abc\n")

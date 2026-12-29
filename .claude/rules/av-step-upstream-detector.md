@@ -1,11 +1,13 @@
 ---
 paths:
   - "scripts/av_step_decision.py"
-  - "scripts/av-step-alert-watchdog.sh"
-  - "systemd/av-step-alert-watchdog.*"
   - "tests/python/test_av_step_*.py"
   - "tests/fixtures/av-step-*/**"
 ---
+
+> **No pager on dev1 any more (issue 1642, 28.12.2026):** the timer `av-step-alert-watchdog` is removed and its script is gone too.
+> The box's own status `:8899/api/status` says the fault (`scripts/bundle_state_watch.py`) and dcontroller raises the alarm
+> `obs:<box>`. What follows about passes, confirms and pages is history; the log lines, parsers and limits are in use.
 
 # Upstream-audio-latency STEP detector (#1267) — the av-sync dock measured-offset early warning
 

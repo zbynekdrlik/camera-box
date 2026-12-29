@@ -433,10 +433,11 @@ UseDomains=no
   changes; nothing for camera-box to change beyond the pin.
   - **State field `color`:** `{lift, gamma, gain, offset: {red, green, blue, luma}, contrast:
     {adjust, pivot}, hue, saturation, lumaMix, active}`. A part the camera does not serve is `null`.
-    **The whole field is `null` or absent** when the camera serves none of it (404/501), over Bluetooth,
-    while the camera is offline, and from an older relay. `active`: `true` = the camera's codec is
-    Blackmagic RAW, so the values show in the picture; `false` = another codec, which stores the
-    values and ignores them; `null` = the codec is not known.
+    **The whole field is `null` or absent** when the camera serves none of it (404/501), over Bluetooth
+    when it reports none of it (before v1.6.0 always), while the camera is offline, and from an older
+    relay. `active`: `true` = the camera's codec is Blackmagic RAW, so the values show in the
+    picture; `false` = another codec, which stores the values and ignores them; `null` = the codec
+    is not known.
   - Read at the read floor after the exposure read is done, never in it, and with the next state
     after a lost camera link or a value that could not be read back. A part that could not be
     read keeps its last value.
@@ -446,11 +447,19 @@ UseDomains=no
     -4..4, gain 0..16, offset -8..8, contrast `adjust` 0..2 and `pivot` 0..1, `hue` -1..1,
     `saturation` 0..2, `lumaMix` 0..1.
     - A value outside them answers 422 and nothing of the request is written, header
-      `x-bkshading-reason: not-in-choices`; so does a colour-only write over Bluetooth.
+      `x-bkshading-reason: not-in-choices`; so does a colour-only write over Bluetooth that names nothing
+      the camera reports.
     - A value the camera reads back differently lists `color` in `notApplied` (reason
       `camera-kept-value`). A camera that refuses or does not answer fails a colour-only write with
       502 as for any key; next to exposure values, which are written, it is `notApplied: color`.
     - It is never listed in `outsideChanges`.
+    - **Over Bluetooth (since v1.6.0, additive):** the parts the camera reported on this link, `null`
+      for the others; `active` from the codec it reports, else `null`. Of a write only the reported
+      parts go out; another one it names is `notApplied: color` (`not-in-choices`), also next to
+      exposure values. A written value shows at once, unconfirmed; the camera's next state dump
+      (within about a minute, a few minutes while colours are written without a pause) corrects it,
+      with no `notApplied`.
+      Writes that wait for the radio are put together, the later value of each part wins.
   - **`POST /api/color/raw-codec`** (no body): switches the camera to a Blackmagic RAW codec it
     lists for its current resolution, sensor area and frame rate (12:1 when offered) and changes nothing else of
     the format. Never a side effect of a colour write: it costs a few HDMI frames. Always 200:
@@ -645,12 +654,52 @@ UseDomains=no
   custom variable `live`, answered as plain text
   (`http://companion.lan:8000/api/custom-variable/live/value`), asked once a second with `GET` and never
   written. Anything but `0` = live: the automatic grader writes nothing to any camera by itself (a person's
-  `POST /api/grade/reassess`, below, opens that for a moment; the exposure ride, off by default, goes on). `0` = it works on
+  `POST /api/grade/reassess`, below, or a change of scene with `sceneLook`, opens that for a moment; the exposure ride, off by default, goes on). `0` = it works on
   all of them, also in program. Without an answer the last value counts, before the first one it is
   live. Without the table it holds cameras that are, or may be, in program or preview.
   **For camera-box:** the strih seed must add this table, else the automatic writes to cameras that are
   not shown also during a service. At the start the log says `venue: asking Companion whether it is live`.
-  Any other key in `[venue]` is refused, also by `--check-config`. An older service ignores the table.
+  Any other key in `[venue]` is refused, also by `--check-config`. A service before 1.4.0 ignores the table.
+- **Service config `[venue] stream_url` (v1.9.1, shading#141, optional, only beside `live_url`).** The status of the
+  venue's restreamer (`http://stream-snv.lan:8910/api/status`, in Poprad `stream-pp.lan`), asked once a second with
+  `GET`; only its `event_live` is read. `live` is a person's key that nothing puts back, so: while an event goes
+  out it is live whatever the key says; when the key says live and nothing has gone out for 30 minutes, it is a forgotten LIVE OFF
+  and not live. Without an answer, or without the field, the key alone counts.
+  **For camera-box's seed:** services 1.4.0 to 1.9.0 refuse the whole config with this key.
+- **Service config `[venue] scene_url` (v1.7.0, shading#136, optional).** The address of Companion's custom
+  variable `scena`, the word of the scene key pressed last, as plain text
+  (`http://companion.lan:8000/api/custom-variable/scena/value`), asked once a second with `GET` and never
+  written: a `POST` to that address changes the whole rig. It changes nothing on any camera, unless `sceneLook` (since
+  v1.8.0, off by default, `PUT /api/grade` below) is on. An unknown word is
+  no error (`other`), without an answer the scene is not known. Without the key nobody asks and the panel shows nothing.
+  **For camera-box's seed:** services 1.4.0 to 1.6.x refuse the whole config with this key ("unknown field"), so
+  add it only together with the pin to 1.7.0, and take it out before going back to an older one.
+- **Service config `[venue] lights_url` (v1.9.0, shading#136, optional).** The address of BlinderKitten's read-only
+  interface for the stage lights (zbynekdrlik/blinderkitten#45; SNV: `http://songs-snv.lan:42010/api/lights`), asked
+  once a second with `GET`. It decides nothing: the lights are shown in the panel and recorded. No answer,
+  a zone with `live: false`, an unknown one, a `null` or another shape is no error, those lights are then not known. At most 64 KB
+  of an answer are read. Without the key nobody asks and the panel shows nothing; it shows them only with `scene_url` too.
+  **For camera-box's seed:** services 1.4.0 to 1.8.x refuse the whole config with this key ("unknown field"), so
+  add it only together with the pin to 1.9.0, and take it out before going back to an older one.
+- **The file `bkshading-situation.jsonl` (v1.7.0, shading#136)** lies beside `bkshading-grade.json`, also where
+  `--grade-file` moves that; with it `bkshading-situation.jsonl.1`, the one before, each at most 32 MB. Nothing to
+  provision, nothing reads it, it can be deleted at any time. One JSON object per line, numbers and fixed
+  words only, no picture and no look's name; only the scene's word is kept as Companion says it (at most 40 letters):
+  - every line: `atMs` (service wall clock, of the look or press it comes from: a write is a moment later), `on` (why there is a line), `scene` (`{word, kind}`, `null` = not known),
+    `live` (as in `GET /api/grade`), `tally` (`{pgm, pvw}`, `null` = no tally), `lights` (v1.9.0, as in
+    `GET /api/grade`, only with `lights_url`);
+  - `on` `start` (with `version`), `scene`, `live`, `tally` without a `camera`: a change at the venue;
+  - `on` `lights` without a `camera` (v1.9.0): since the last line without a camera a zone's strength moved by 0.1, it
+    was lit or went dark (0.05), a lit one has clearly another colour or white, or it became known or unknown. Alone at
+    most one a second;
+  - `on` `look` without a `camera` (v1.8.0): the change of scene began a new look at the colours (`sceneLook`); its writes are
+    `step` lines as for a press;
+  - `on` `status`, `tally`, `decision`, `time` (every 5 s with a face) with a `camera`: `onAir`, `preview`, `mode`,
+    `strength`, `status`, `scope` (`all`, `colours`, `nothing`: what it might move), `advice`, `ride`, `values`
+    (exposure, white balance and corrector, from before the step), `faces` (who found the face: `own`, `autofocus`), `skin`, `target`, `picture`, `changes` (what it decided);
+  - `on` `step`, `applied`, `undone`, `restored`, `matched`, `failed`, `hand`, `ride` (a whole movement of the exposure ride, not its
+    steps: from what the camera had to what was sent last; none when that is the same within 0.0015)
+    with a `camera`: `onAir` and `changes`, what was written, or changed by a hand.
 
 - **The service's own HTTPS, config `[tls]` (v0.2.18, shading#41, optional, additive).** Without
   `[tls]` nothing changes: no HTTPS listener, no ACME client, and `GET /api/cameras` / `/ws` carry
@@ -985,8 +1034,15 @@ UseDomains=no
     switches the grader off before anything else, also when the write of the look is then refused. `stop`
     and `undo` send every value of the look / from before, also those the last reading shows as right; when
     the relay answers `notApplied` they send it once more, then `not-written`.
-  - `GET /api/grade` -> `{cameras: {<id>: {mode, status}}, reassess: {state, possible, undo}}`, only cameras
-    not `off`; `reassess` since v1.4.0.
+  - `GET /api/grade` -> `{cameras: {<id>: {mode, status}}, reassess: {state, possible, undo}, sceneLook, venue?}`, only cameras
+    not `off`; `reassess` since v1.4.0. `venue` since v1.7.0 (shading#136), only with `[venue] scene_url`:
+    `{scene: {word, kind} | null, live: bool | null}`; `scene` `null` = Companion does not answer. `live` is what the lock counts: the last answer (with `stream_url` as said there), `true` before the
+    first one and while the service is off, `null` without `live_url`. An empty
+    `word` = no scene was pressed yet. `kind`: `singing`, `speech`, `film`, `collection`, `pause`, `other`.
+    `lights` since v1.9.0, only with `lights_url`: by zone (`pastor`, `worship`, `backlight`, `backgroundBars`,
+    `backgroundPars`, `beams`) `{strength, colour?, kelvin?, flashing?}`; `strength` 0 to 1 is the mean of 2 s of what the
+    desk sends, `colour` `[r, g, b]` with the brightest part 1 (absent for a white light, and for one that is dark at this moment), `flashing` only when `true`. A zone that is not known is absent,
+    `{}` = none is known.
   - **New in v1.4.0 (shading#130), the exposure ride:** `ride: true` in the `PUT` makes the service follow the
     brightness of the face on that camera within about a second, by default off, only in `auto`. **It is the one
     thing that writes by itself while the venue is live, also in program:** `color.gamma.luma` and the
@@ -1001,12 +1057,26 @@ UseDomains=no
     the press is meant for cameras on air) opens the lock for all cameras on `auto` together: 5 s of
     measuring (up to 15 s until a face is sure), then small steps of `kelvin`, `tint` and `saturation` to the
     common goal, locked again there or 60 s after the press. `POST /api/grade/reassess/undo` ends one that
-    still measures; else, also in the middle of the steps, it writes the three values from before to every
+    has sent no step yet; else, also in the middle of the steps, it writes the three values from before to every
     camera that took part, over whatever a hand set since and also to one switched `off` since. The way back
     ends when nothing is locked any more, when no camera is on `auto` and when the service is switched off. Both answer like `GET /api/grade`, or `nothing-to-do`
     when no camera on `auto` is locked (or nothing to take back), `undo` also `not-written` (ask again).
     `state`: `idle`, `measuring`, `moving`, `done`, `timeout`, `coloured-light`, `no-face`, `undone`, `not-undone`. The way
     back is lost with a restart of the service.
+  - **New in v1.8.0 (shading#136):** `PUT /api/grade {"sceneLook": bool}` -> the same as `GET /api/grade`; kept in
+    `bkshading-grade.json`, `false` at first. When it is on, a change of the scene begins a `reassess` by itself, once
+    per scene, only while the venue is live and the colours are locked (without `live_url` it counts as live, and a
+    camera is locked by the tally): when the `kind` becomes another one, `singing` or `speech`, and has stood for 5 s
+    (one that goes back sooner was no change), as soon as a camera on `auto` stands on a sure face and none says
+    `coloured-light`, at most 3 minutes after the change. The first scene known after a start is no change, and
+    neither is the same kind after Companion was silent, or a change from before the venue is live. One that wrote
+    nothing is tried again within the 3 minutes, 20 s after its end; one that wrote, a person's `POST
+    /api/grade/reassess` (also up to 5 s before the change) and an `undo` use the scene's look up. Another kind, or no
+    answer from Companion, ends the waiting. `reassess/undo` takes it back as after a press. `false` also ends one
+    that a change of scene began, where it is; it can still be taken back.
+  - **Changed in v1.8.0:** a `reassess` that sent no step is no way back and leaves the one from before it.
+  - **Changed in v1.8.0:** a face darker than 0.35 with a saturation over 0.39 and a hue under 127 is `coloured-light` too, in the
+    grader and in the skin helper: only the coloured light of the stage is on it.
   - `GET /api/looks`, `PUT /api/looks/<name> {"camera": <id>}`, `DELETE /api/looks/<name>` ->
     `{looks: [{name, builtin, camera?, savedAtMs?}]}`. `DELETE` with `{"camera": <id>}` moves that camera
     to `film-warm` first; a look another graded camera uses is `in-use`. `film-warm`, `natural` and (since v0.2.49)

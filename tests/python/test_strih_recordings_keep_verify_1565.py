@@ -27,7 +27,8 @@ GB = 10 ** 9
 RAN_OK = {"ActiveState": "inactive", "SubState": "dead", "Result": "success", "ExecMainStatus": "0",
           "ExecMainStartTimestampMonotonic": "123456"}
 STATUS = {"dir": "/srv/_REC", "keep": "2", "service_days": "2", "largest_day": str(25 * GB), "plan": "ok",
-          "delete": "0", "free": str(133 * GB), "need": str(45 * GB), "overdue": "no"}
+          "delete": "0", "free": str(133 * GB), "need": str(45 * GB), "after": str(133 * GB),
+          "overdue": "no"}
 
 SHOW = r'''
 if a[0] == "show" and "FAKE_GRADE" in os.environ:
@@ -329,7 +330,15 @@ def test_an_unreadable_last_run_fails(box):
     ({"delete": ""}, "FAIL"),
 ])
 def test_the_free_space_must_hold_the_next_service(box, change, want):
-    box.status(**dict(STATUS, **change))
+    box.status(**dict(STATUS, **{"after": change.get("free", STATUS["free"]), **change}))
+    state, text = box.grade()["rec-keep-space"]
+    assert state == want, text
+
+
+@pytest.mark.parametrize("after,want", [
+    (str(45 * GB), "NOTE"), ("0%d" % (45 * GB), "NOTE"), (str(45 * GB - 1), "FAIL"), ("", "FAIL"), ("some", "FAIL")])
+def test_room_that_the_next_run_makes_is_a_note(box, after, want):
+    box.status(**dict(STATUS, free=str(9 * GB), delete="3", after=after))
     state, text = box.grade()["rec-keep-space"]
     assert state == want, text
 
@@ -384,7 +393,7 @@ def test_the_real_status_output_is_what_the_grader_reads(box, tmp_path):
     import test_strih_recordings_keep_run_1565 as R
     (tmp_path / "rig").mkdir()
     real = R.Box(tmp_path / "rig")
-    out = real.run("--status").stdout
+    out = real.run("--status", now=R.at(12, 1, day=1, month=12)).stdout       # two days after the last service
     box.status(text=re.sub(r"(?m)^free=.*$", "free=%d" % (45 * GB - 1), out))
     rows = box.grade()
     state, text = rows["rec-keep-space"]

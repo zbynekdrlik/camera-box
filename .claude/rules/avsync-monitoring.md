@@ -4,12 +4,9 @@ paths:
   - "scripts/avsync-vlc-monitor.ps1"
   - "scripts/avsync-keepalive.ps1"
   - "scripts/avsync-watchdog-install.sh"
-  - "scripts/avsync-heartbeat-alert-watchdog.sh"
-  - "scripts/lib/avsync-heartbeat.sh"
-  - "systemd/avsync-heartbeat-alert-watchdog*"
-  - "scripts/avsync-lineup-alert-watchdog.sh"
+  - "scripts/avsync-report-post.sh"
+  - "systemd/avsync-report-post*"
   - "scripts/avsync_lineup.py"
-  - "systemd/avsync-lineup-alert-watchdog*"
   - "scripts/av_sync_apply_guard.py"
   - "scripts/lib/av-sync-apply-guard.sh"
   - "scripts/avsync-measure-dev2.sh"
@@ -79,7 +76,6 @@ The full text of this rule is in `.claude/rules-reference/avsync-monitoring.md`,
     - 419: dev1 heartbeat SOURCE selection:
     - 430: Retiring the stream tasks:
   - 435: GOTCHA (#1331 review) — moving `av_sync_measure.py` to a NEW box makes it PING DISCORD ITSELF
-  - 452: GOTCHA (#1331) — a NEW default `AVSYNC_HEARTBEAT_HOST` breaks the fake-`sshpass` harnesses
   - 465: Verified A/V report for the whole broadcast (issue 1331)
     - 467: The owner's ask (18.9.2026):
     - 473: Why the raw one-clip forward was removed.
@@ -87,7 +83,7 @@ The full text of this rule is in `.claude/rules-reference/avsync-monitoring.md`,
     - 490: The session decider `scripts/avsync_report.py` (pure, the #1199 decider shape).
     - 501: The message kinds (Slovak, phone-readable, each `📐 A/V …`), since issue 1441 (owner 28.10.2026: "nech to nebol spam ale len podstatne…
     - 512: Only a production posts (issue 1441).
-    - 526: **The dev1 `report` pass.** `scripts/avsync-heartbeat-alert-watchdog.sh` gained a `report` pass after the heartbeat legs: fetch the rows…
+    - 526: **The dev1 `report` pass.** now `scripts/avsync-report-post.sh` (issue 1642): fetch the rows…
     - 541: Supervisor redeploy step.
     - 546: **Shared benefit.** The same session decider gives issue 1032 its per-live table of confident SyncNet clips (the cross-check evidence) for…
     - 550: GOTCHA (issue 1331) — removing a bash function from a watchdog ORPHANS its Rust harness tests + helpers → dead_code under CI clippy `-D…
@@ -95,11 +91,8 @@ The full text of this rule is in `.claude/rules-reference/avsync-monitoring.md`,
 - 575: One measurement + one pair of alarms PER VENUE (issue 1441)
   - 582: The venue table -- `scripts/lib/avsync-venues.sh`
   - 608: dev2: one template instance per venue
-  - 632: dev1: both watchdogs loop the venues
-    - 634: `avsync-heartbeat-alert-watchdog.sh` and `avsync-lineup-alert-watchdog.sh` run their pass once per `avsync_watchdog_venues` venue (the…
-    - 636: **AWAY:** a venue whose stream box fails `obs_fleet_poll_now` (a traveling box that is not home) is logged `<venue>: AWAY ... never a…
+  - 632: dev1: the report loops the venues
     - 640: The REPORT pass runs for an AWAY venue too
-    - 643: A table that watches less than it must PAGES
     - 649: The legacy venue falls back to the old single files on dev2:
     - 654: The report state moves once:
     - 657: Env knobs that changed meaning: `STREAM_OBS_WS_HOST` is no longer read (each venue's OBS-WS host comes from the table)…
@@ -133,7 +126,8 @@ The full text of this rule is in `.claude/rules-reference/avsync-monitoring.md`,
 
 - **`GET http://10.77.9.12:9898/api/status`** (issue 1642, `scripts/avsync_status.py`, unit `avsync-status`):
   both venues for dcontroller. `no-signal` stays ok there, because a stopped stream looks the same as a stream
-  that cannot be read; only the dev1 `avsync-lineup` pager, which asks OBS, tells the two apart.
+  that cannot be read. The alarms for a reading over the limit and for a measurement that does not run are
+  dcontroller's (issue 1642, both raised for real in the service of 27.12.2026).
 - **One SyncNet run at a time on dev2:** `run_measure` takes the shared flock
   (`avsync_measure_lock_path`, in the clip dir), waiting up to the 180 s cap for the other venue's run;
   past that the heartbeat carries `ERROR: SyncNet lock busy ...` (never two models on the GPU at once).
@@ -149,64 +143,31 @@ The full text of this rule is in `.claude/rules-reference/avsync-monitoring.md`,
   `avsync-measure-dev2.timer` (disable + unit files removed) and enables one timer per venue
   (`dev2_enable_remote_cmd`). Adding a venue = re-run `--install`.
 
-## dev1: both watchdogs loop the venues
+- **Measured content can be older than the heartbeat:** the freshness gate runs on the grab, before a pass may wait
+  up to 180 s for the other venue's run, so a clip can be ~3.5 min old. The verdict line's own `[stamp]` is the
+  measurement time.
 
-- `avsync-heartbeat-alert-watchdog.sh` and `avsync-lineup-alert-watchdog.sh` run their pass once per
-  `avsync_watchdog_venues` venue (the retired Windows `stream` host = the legacy venue only).
-- **AWAY:** a venue whose stream box fails `obs_fleet_poll_now` (a traveling box that is not home) is
-  logged `<venue>: AWAY ... never a page`; its heartbeat and stream state are not read (the issue-1001
-  doctrine). Its pending confirm/throttle state stays as it is for when the box returns, so the first
-  ALARM pass after the return can act at once. stream-snv is `always`, stream-pp `traveling`.
-- **The REPORT pass runs for an AWAY venue too** (review round 1): it reads only dev2's day logs, and a
-  traveling box shut down right after its broadcast is AWAY by the time the END message is due (600 s
-  without a measured row). Gating it would deliver the END days later, with old times.
-- **A table that watches less than it must PAGES** (`avsync_venue_table_problem`): nothing selected,
-  or (with no `AVSYNC_VENUES` narrowing) no legacy-venue row. The heartbeat watchdog pages it once
-  under the stable key `avsync-venue-table`; the lineup watchdog only logs it. A production-critical
-  alarm never fails open by silently watching nothing.
-  The lineup `--assert` is NO-GO on a table problem (review round 2: never GO on the venues left
-  while one goes unwatched). The table cache is never inherited: sourcing the lib unsets it.
+## dev1: only the report is left (issue 1642)
+
+- `scripts/avsync-report-post.sh` (timer, 5 min) posts the owner's report of a session for every venue of the
+  table and raises NO alarm: a bad reading and a measurement that does not run are dcontroller's alarm
+  "lip-sync". The owner asked for the report (18.9.2026), and dcontroller does not take it: a report of a
+  measurement belongs to who measures. Never delete it together with a watchdog.
+- **It runs for a venue whose box is off too:** it reads only dev2's rows, and a box shut down right after its
+  broadcast is off by the time the END message is due (600 s without a measured row).
+- The table cache is never inherited: sourcing `avsync-venues.sh` unsets it.
 - **dev1 reads dev2 over HTTP, never by login (issue 1599):** `http://10.77.9.12:9898/api/status` gives each venue's
   last pass (`epoch`, `last`), `/rows/<venue>` its day logs of yesterday and today (`scripts/avsync_status.py`). A page
-  that does not answer is no data and never pages; a venue with `epoch: null` is stale and does. A change of the page
+  that does not answer is no data. A change of the page
   goes to dev2 first (`avsync-dev2-install.sh --install`), then to dev1's checkout.
-- **The report state moves once:** the legacy venue seeds its work copy from the pre-issue-1441
-  `AVSYNC_REPORT_STATE_FILE` while `<base>-snv.json` does not exist, and removes the old file only
-  after the per-venue file was committed (`--dry-run` never moves it). No START re-post on the rollout.
-- Env knobs that changed meaning: `STREAM_OBS_WS_HOST` is no longer read (each venue's OBS-WS host
-  comes from the table); `STREAM_IP` (the retired Windows host) defaults to the legacy
-  venue's table host. No dev1 unit or drop-in set any of them (checked 15.10.2026).
-- **Keys:** state `<venue>_<leg>_*`, `<venue>_lineup_*`, `<venue>_offset_*`; report state
-  `<AVSYNC_REPORT_STATE_FILE base>-<venue>.json`; dedup `avsync-<venue>-heartbeat-<leg>` (bucketed),
-  `avsync-<venue>-lineup-liveness`, `avsync-<venue>-offset-stream` (bucketed),
-  `avsync-<venue>-lineup-preflight-nogo`. The SNV keys changed once on the rollout (one fresh card).
-- **Every page and report post names the venue** (`[PP]`, `[SNV] 📐 A/V overené ...`).
-- `--assert` sends ONE Discord test-ping and grades every home venue (`[SNV] GO ...` /
-  `[PP] NO-GO ...`); exit 1 on any NO-GO or when no venue's box is home.
+- The report state is `<AVSYNC_REPORT_STATE_FILE base>-<venue>.json`; every post names its venue (`[PP]`, `[SNV] 📐 A/V overené ...`).
 - The report fetch seam `AVSYNC_REPORT_FETCH_CMD` receives the venue as `$1`.
-
-## Rollout order (supervisor) -- dev2 FIRST, before the merge reaches dev1's checkout
-
-The dev1 units run straight from `~/devel/mediabox`, which fast-forwards at session start. SNV is
-safe in either order (the fallback above). PP is not: with the PP box home, a dev1 that reads
-`avsync-watchdog-heartbeat-pp.txt` before dev2's `@pp` instance wrote it pages PP stale
-(production-critical, re-pinged). So run `scripts/avsync-dev2-install.sh --install` from the lane
-branch (or right at the merge), see one heartbeat per venue on dev2 (~2 min), then let dev1 pick up
-the new watchdogs. A live read-only `--dry-run` with scratch state files (`AVSYNC_*_STATE_FILE`)
-before dev2 was installed showed both venues stale (15.10.2026, before the SNV fallback existed).
-
-**Measured content can be older than the heartbeat.** The freshness gate runs on the grab, BEFORE a
-pass may wait up to the 180 s cap for the other venue's SyncNet run, so the clip a heartbeat reports
-can be ~3.5 min old when both venues measure at once. The verdict line's own `[stamp]` is the
-measurement time.
 
 ## Tests
 
 `tests/python/test_avsync_venues_1441.py` (the table), `test_avsync_measure_venue_1441.py` (the
 measurer per venue, the symlink, the flock, the template, the installer),
-`test_avsync_watchdogs_venues_1441.py` (both watchdogs, a fake dev2 `ssh` answering per venue from the
-remote command, `OBS_FLEET_HOME` pinning which traveling box is home). The Rust behavioral harnesses
-pin `AVSYNC_HEARTBEAT_HOST=stream` (legacy venue only) or the PP box away, so they stay off the network.
+`test_avsync_report_post_1642.py` (the report program over both venues).
 
 # The A/V message = one sentence, the knob is the program VIDEO delay (issue 1591)
 

@@ -2,8 +2,8 @@
 # dev2 lipsync (SyncNet) A/V-sync measurement of ONE venue's stream -- one pass (#1331, issue 1441).
 # The instance name is the venue (avsync-measure-dev2@snv, avsync-measure-dev2@pp): the measurer takes
 # the venue's grab URL from the venue table (scripts/lib/avsync-venues.sh) and writes
-# ~/.camera-box/avsync-watchdog-heartbeat-<venue>.txt, which the dev1 watchdogs read
-# (AVSYNC_HEARTBEAT_HOST=dev2). Runs on dev2 (GPU), never on an encoding stream box.
+# ~/.camera-box/avsync-watchdog-heartbeat-<venue>.txt, which dev2's status page
+# shows (scripts/avsync_status.py). Runs on dev2 (GPU), never on an encoding stream box.
 Description=camera-box dev2 lipsync (SyncNet) measurement of venue %i -- one pass (issue 1441)
 Documentation=https://github.com/zbynekdrlik/camera-box
 

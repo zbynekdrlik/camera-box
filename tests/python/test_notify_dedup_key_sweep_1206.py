@@ -86,7 +86,7 @@ def test_sweep_covers_the_known_alert_watchdogs():
     names = {p.name for p in _iter_notify_scripts()}
     expected = {
         "obs-liveness-watchdog.sh", "network-reach-alert-watchdog.sh",
-        "ndi-portmap-alert-watchdog.sh", "splitter-port-alert-watchdog.sh",
+        "splitter-port-alert-watchdog.sh",
         "rig-status.py", "obs-burn-reconcile-watchdog.sh", "cam-disk-guard.sh",
     }
     missing = expected - names
@@ -149,44 +149,10 @@ _PRODUCTION_CRITICAL_TIME_BUCKETED = {
     "dantesync-clock-alert-watchdog.sh",   # #1307 -- dev1 dante-clock loss / DNS / GM-move paging
     "genlock-lock-alert-watchdog.sh",      # #1299 -- fleet genlock LOCK facet
     "network-reach-alert-watchdog.sh",     # #1001 -- strih/stream unreachable
-    "bundle-state-alert-watchdog.sh",      # #732  -- :8899 bundle-state server down
     "obs-liveness-watchdog.sh",            # #391  -- broadcast-OBS render wedge
     "audio-lag-alert-watchdog.sh",         # #1226 -- OBS audio-timeline lag / band drift
-    "ndi-portmap-alert-watchdog.sh",       # #1181 -- NDI sender port-map moved
-    # issue 1441 (owner 28.10.2026, "len podstatne hlasky"): avsync-heartbeat-alert-watchdog.sh
-    # (#812) left this class -- a dead A/V measurement pages only during a production, ONCE per
-    # incident (a stable key), so a re-added bucket there FAILS the sweep below.
     "imag-obs-alert-watchdog.sh",          # #882  -- imag OBS down / latency-drift / restart-storm
     "measurement-audio-alert-watchdog.sh", # #1310 -- mbc measurement-audio chain reads digital silence
-    "render-freeze-alert-watchdog.sh",     # #1320 -- PROGRAM render freeze / receiver relock storm
-    "stream-output-stuck-alert-watchdog.sh",  # issue 1460 -- stream output stuck during a production
-                                           # (both arms silently desync the on-air A/V -> re-ping)
-    # #1319 -- av-step's file also carries the production-critical absolute A/V-offset BAND arm: its
-    # OUT_OF_BAND page (av-band-$box) time-buckets so it re-pings "dokolečka" while the stream A/V
-    # offset stays outside the E2E-aligned band (owner: A/V-sync measurement is production-critical,
-    # issue 1308). The file's OTHER notify (the #1267 STEP arm, av-step-$box) stays a stable key --
-    # allowlisting the FILE permits the bucketed band line without requiring every line to bucket.
-    "av-step-alert-watchdog.sh",          # #1319 -- absolute A/V-offset BAND arm (OUT_OF_BAND)
-    # #1331 -- avsync-lineup's file also carries the production-critical OFFSET ALARM arm: its on-air
-    # A/V-rozladenie page (avsync-offset-stream) time-buckets via watchdog_notify_key so it re-pings
-    # "dokolečka" while the LIVE stream stays out of the SyncNet-measured band (owner: A/V-sync
-    # measurement is production-critical, issue 1308; the same class as av-step's band arm above). Its
-    # confidence floor is the quality-gated input the re-ping doctrine requires. The file's OTHER
-    # notifies (the liveness arm avsync-lineup-liveness + the preflight-nogo arm) stay STABLE keys --
-    # allowlisting the FILE permits the bucketed offset line without requiring every line to bucket.
-    "avsync-lineup-alert-watchdog.sh",    # #1331 -- offset ALARM arm (on-air A/V rozladenie)
-    # issue 1381 -- an OBS audio mixer off real time (BEHIND / OVERLOADED) or an obs-vban sender
-    # losing audio (VBAN_LOSS) is audible on air (27.9: FOH dropouts for over an hour, noticed by
-    # ear 55 min late). Its inputs are quality-gated: the mixer arm grades one complete dump window
-    # as dumped (a partial start dump reads UNKNOWN; a wall-clock step never rescales the count), and
-    # the VBAN arm counts only loss counters that moved inside the window (late_sends excluded).
-    "audio-mixer-alert-watchdog.sh",      # issue 1381 -- audio mixer off real time / VBAN pacer loss
-    # issue 1406 -- an OBS process leaking handles (5.10.2026: the stream obs64 held 4,066,772,
-    # one registry key per audio tick, ~100 h from the 16.7M per-process cap) dies mid-production
-    # once it hits the cap. Its inputs are quality-gated: growth is graded per pass interval with a
-    # minimum interval (a manual run between passes HOLDs) and a 3-pass confirm, so a one-off step
-    # never pages; a restart re-baselines on the process identity (pid + start time).
-    "obs-handles-alert-watchdog.sh",      # issue 1406 -- OBS handle-count growth / ceiling
 }
 
 # The bucketing markers an inline --dedup-key carries when it time-buckets: the shared bash helper

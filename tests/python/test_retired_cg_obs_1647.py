@@ -149,8 +149,7 @@ def test_the_python_twin_asks_the_same_port(monkeypatch):
     assert seen == [8898, 8898, 4455]
 
 
-@pytest.mark.parametrize("facet", ["bundle-state", "obs-liveness", "genlock-lock", "render-freeze",
-                                   "obs-session", "audio-mixer", "obs-handles"])
+@pytest.mark.parametrize("facet", ["obs-liveness", "genlock-lock", "obs-session"])
 def test_no_watchdog_asks_the_retired_obs(facet):
     r = _fleet(f"obs_fleet_boxes {facet}")
     assert r.returncode == 0 and "strih-snv|" in r.stdout and "resolume-snv" not in r.stdout, r.stdout

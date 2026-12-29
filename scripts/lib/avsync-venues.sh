@@ -271,41 +271,6 @@ avsync_venue_heartbeat_file() {
   printf 'avsync-watchdog-heartbeat-%s.txt' "${1-}"
 }
 
-# avsync_venue_table_problem HOST -> one line naming why the dev1 watchdogs would watch less than they
-# must (nothing selected at all, or -- with no AVSYNC_VENUES narrowing -- the table lost the legacy
-# venue); empty when the table is whole. A production-critical alarm must never fail open by silently
-# watching nothing.
-avsync_venue_table_problem() {
-  local selected
-  selected="$(avsync_watchdog_venues "${1-}")"
-  if [ -z "$selected" ]; then
-    printf 'the venue table selects no venue -- no lipsync measurement is watched at all'
-    return 0
-  fi
-  if [ -z "${AVSYNC_VENUES:-}" ]; then
-    case $'\n'"$(avsync_venue_names)"$'\n' in
-      *$'\n'"${AVSYNC_LEGACY_HEARTBEAT_VENUE}"$'\n'*) return 0 ;;
-    esac
-    printf "the venue table has no '%s' row -- that venue's stream goes unwatched (scripts/lib/avsync-venues.sh)" \
-      "$AVSYNC_LEGACY_HEARTBEAT_VENUE"
-  fi
-  return 0
-}
-
-# avsync_watchdog_venues HOST -> the venues a dev1 watchdog pass reads from heartbeat HOST, one per
-# line: every selected venue (avsync_selected_venues) for the dev2 measurer; only the legacy venue for
-# the retired Windows "stream" host (it only ever measured SNV, on SNV's own stream box).
-avsync_watchdog_venues() {
-  local v
-  for v in $(avsync_selected_venues); do
-    if [ "${1-}" = stream ] && [ "$v" != "$AVSYNC_LEGACY_HEARTBEAT_VENUE" ]; then
-      continue
-    fi
-    printf '%s\n' "$v"
-  done
-  return 0
-}
-
 # avsync_selected_venues -> the venues a dev1 watchdog pass handles, in table order: every table venue,
 # or only those AVSYNC_VENUES (space-separated) names; a name with no row is named on stderr.
 avsync_selected_venues() {

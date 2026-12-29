@@ -17,6 +17,8 @@ the boxes and keeps the glue: `strih-intercom-hub-unit.sh`, `strih-interkom-publ
 
 - **One pin:** `scripts/intercom-release.pin` (tag + tarball sha256). Root `Cargo.toml`'s `intercom-vban`
   git tag must equal it (`tests/intercom_pin_1487.rs`).
+- **A second pin, the 2.x hub beside vswitcher:** `scripts/intercom-vswitcher-release.pin`. It has TWO sums, the hub's and
+  `INTERCOM_PHONE_SHA256`; move both. The hub of the first pin runs only while OBS cuts.
 - **The bundle** `intercom-hub-linux-amd64.tar.gz` carries the binary, the unit, the four TOMLs and (since v1.9.26) the strih role's tray `intercom-tray`, an OPTIONAL member (`STRIH_INTERCOM_OPTIONAL_FILES`: placed when present, never required by the hub install; installed by step 16d, `.claude/rules/strih-session-apps.md` issue 1542).
   `--check-config` makes TOML and binary a pair, so step 13 installs all three from one directory,
   `<tree>/intercom-release/<tag>/` (git-ignored).

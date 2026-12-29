@@ -8,7 +8,7 @@
 # sustained below-floor collapse. The OBS boxes are Windows/Linux appliances with no airuleset
 # checkout / Discord credentials, so the alert MUST come from dev1 (which sits on the rig LAN and
 # hosts every dev1-side alert timer). SAME topology as network-reach-alert-watchdog.service (#1001) /
-# network-reach-alert-watchdog.service (#1001) / imag-obs-alert-watchdog.service (#882). NEVER
+# imag-obs-alert-watchdog.service (#882). NEVER
 # reboots (memory rule imag-no-reboot-root-cause): detect + alert only, agent-driven recovery.
 Description=camera-box Multiview-fps alert (#1083) — one measure/decide/alert pass
 Documentation=https://github.com/zbynekdrlik/camera-box

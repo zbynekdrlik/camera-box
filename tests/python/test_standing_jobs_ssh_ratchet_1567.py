@@ -16,18 +16,14 @@ SOURCED = re.compile(r"^\s*(?:\.|source)\s+[^#\n]*?((?:lib/)?[\w.-]+\.sh)\b", re
 
 # file -> (ssh calls, why the login stays)
 ALLOWED = {
-    "bundle-state-alert-watchdog.sh": (1, "a repair: restarts the :8899 server that does not answer"),
     "cam-disk-guard.sh": (1, "a repair: frees a camera's disk; never an OBS box"),
     "grabber-stuck-alert-watchdog.sh": (1, "a camera's grabber state and its reset; never an OBS box"),
     "imag-obs-alert-watchdog.sh": (3, "the imag notebook, away; its state and the OBS restart"),
     "imag-power-envelope-alert-watchdog.sh": (3, "the imag notebook, away; its power readings"),
-    "measurement-audio-alert-watchdog.sh": (1, "cam2's test/event mode; never an OBS box"),
     "mv-fps-alert-watchdog.sh": (2, "off on the Linux rig; still to move to :8899 before it is turned on"),
     "optical-chain-alert-watchdog.sh": (1, "a camera's grabber and picture; never an OBS box"),
     "rig-restore-watchdog.sh": (1, "a repair: puts a camera back after a dead E2E run"),
     "splitter-port-alert-watchdog.sh": (2, "the cameras' grabber states and cam2's mode; never an OBS box"),
-    "lib/avsync-heartbeat.sh": (1, "the retired Windows stream box only; dev2 is read over HTTP"),
-    "lib/avsync-production.sh": (1, "cam2's test/event mode; never an OBS box"),
     "lib/obs-fleet.sh": (1, "a box's identity where its address changed; the standing readers do not call it"),
     "lib/strih-log-read.sh": (1, "the E2E's log read; the standing readers take :8899"),
 }

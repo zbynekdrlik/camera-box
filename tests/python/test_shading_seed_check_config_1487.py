@@ -78,10 +78,25 @@ def test_the_seed_asks_companion_whether_the_venue_is_live(box, service, tmp_pat
     """issue 1599 (shading#129, v1.4.0): without the table the automatic colours also move during a service.
     companion.lan is the venue's own Companion at both venues (read on both boxes, 27.12.2026)."""
     text = _seed(box, tmp_path)
-    assert tomllib.loads(text)["venue"] == {"live_url": "http://companion.lan:8000/api/custom-variable/live/value"}
+    lights = {"lights_url": "http://songs-snv.lan:42010/api/lights"} if box == "strih-snv" else {}   # shading#136
+    assert tomllib.loads(text)["venue"] == {
+        "live_url": "http://companion.lan:8000/api/custom-variable/live/value",
+        "scene_url": "http://companion.lan:8000/api/custom-variable/scena/value",
+        # shading#141: the restreamer of the venue's own stream box says whether an event goes out
+        "stream_url": "http://%s.lan:8910/api/status" % box.replace("strih", "stream"), **lights}
     f = tmp_path / "typo.toml"
     f.write_text(text.replace("live_url", "live_urls"))
     assert _check(service, f).returncode != 0, "the pinned service must know the table (v1.4.0 on)"
+
+
+@pytest.mark.parametrize("name,role,url,ok", [
+    ("strih-zz", "strih", "none", True), ("strih-zz", "strih", "http://a-b.lan:42010/api/lights", True),
+    ("strih-zz", "strih", "", False), ("strih-zz", "strih", "https://a.lan:1/x", False),
+    ("strih-zz", "strih", 'http://a.lan:1/x"', False), ("stream-zz", "stream", "http://a.lan:1/x", False)])
+def test_the_address_of_the_lights_is_checked(name, role, url, ok):
+    r = subprocess.run(["bash", "-c", '. scripts/lib/strih-box-recordings-facts.sh; _strih_box_lights_ok "$@"', "t", name, role,
+                        url], capture_output=True, text=True, cwd=str(REPO), timeout=30)
+    assert (r.returncode == 0) == ok and ("STRIH_SHADING_LIGHTS_URL" in r.stderr) != ok
 
 
 def test_the_example_config_arms_the_shutter_alert():

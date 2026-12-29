@@ -122,6 +122,9 @@ Dante device `strih-snv-obs` (`strih-obs` until the SNV line of issue 1570) that
   (printed only for a non-zero margin) against the fact: missing or another value = FAIL (restart OBS),
   a line on a `none` box = FAIL; a fact of `0` expects no line too (obs prints none for a zero margin). Term (d) in `audio-clock-map.md`. Tests:
   `tests/python/test_strih_dante_rx_margin_1425.py`.
+- **The work margin (issue 1708, obs#210, obs v1.1.0):** `STRIH_DANTE_RX_WORK_MARGIN_MS` -> `rx_work_margin_ms`, how late
+  OBS may still take a received block: `none` (obs's 15 ms) or 15..42.6. `40` on both stream boxes, `none` on both strihs.
+  An older OBS refuses the key, so on the way back the site file goes first, then the package.
 - **PP (issue 1536, 18.11.2026; the names since issue 1570):** strih-pp `strih-pp-obs` + stream-pp `stream-pp-obs` on their VLAN 70 legs (the
   transmitter is `soundgrid-pp` (named `dsg` until 27.12.2026), the SoundGrid<->Dante bridge), plus strih-pp's hub device `strih-pp-intercom` (slot 2); each box's site file is placed by the supervisor like SNV's.
 - **Site data is never in git (the repo is public):** the per-box untracked

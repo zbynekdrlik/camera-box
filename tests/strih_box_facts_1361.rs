@@ -200,6 +200,8 @@ const FACT_KEYS: &[&str] = &[
     "STRIH_VSWITCHER_HOST",
     // issue 1656: the name of its two Dante receivers without the L / R.
     "STRIH_VSWITCHER_DANTE_LABELS",
+    // issue 1599: the venue's stage lights in the shading panel (shading v1.9.0).
+    "STRIH_SHADING_LIGHTS_URL",
 ];
 
 // ---------------------------------------------------------------------------------------------

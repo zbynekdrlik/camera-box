@@ -25,7 +25,6 @@
       "igmp": "off",
       "dante_subnet": "10.77.7.0/24",
       "dhcp_zone": [100, 200],
-      "dante_dhcp_no_gateway": false,
       "dscp_traffic_class": {"56": "7", "46": "5"}
     },
     "pp": {
@@ -41,7 +40,6 @@
       "igmp": "querier",
       "dante_subnet": "10.77.7.0/24",
       "dhcp_zone": [100, 200],
-      "dante_dhcp_no_gateway": true,
       "dscp_traffic_class": {"56": "7", "46": "6"}
     }
   }

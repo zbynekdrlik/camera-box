@@ -29,10 +29,8 @@ Tier-0 pytest (no cargo).
 """
 import importlib.util
 import json
-import os
 import pathlib
 import re
-import stat
 import subprocess
 import sys
 
@@ -40,7 +38,6 @@ import pytest
 
 import obs_src
 # issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
-from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
 _SCRIPTS = _ROOT / "scripts"
@@ -349,93 +346,3 @@ def test_the_cli_prints_the_buffering_keys():
 # ---------------------------------------------------------------------------------------------
 # the real bash watchdog through the AUDIO_MIXER_FETCH_CMD seam
 # ---------------------------------------------------------------------------------------------
-def _body(now_ms, start_ms=85, source="pre-fotky video", age=6, head=2):
-    return json.dumps({"audio_mixer_ticks": "2813", "audio_mixer_ticks_over": "0",
-                       "audio_mixer_window_ms": "60011", "audio_mixer_tick_ms": "21.3",
-                       "audio_mixer_age_s": "20", "obs_log_head_age_s": str(head),
-                       "audio_buffering_ms": str(now_ms),
-                       "audio_buffering_start_ms": str(start_ms),
-                       "audio_buffering_source": source, "audio_buffering_age_s": str(age)})
-
-
-def _run_watchdog(tmp_path, body, state_file, dry_run=True, notify=None):
-    body_file = tmp_path / "body.json"
-    body_file.write_text(body, encoding="utf-8")
-    fetch = tmp_path / "fetch.sh"
-    fetch.write_text(f"#!/usr/bin/env bash\ncat '{body_file}'\n", encoding="utf-8")
-    fetch.chmod(fetch.stat().st_mode | stat.S_IEXEC)
-    env = dict(os.environ)
-    env.update({
-        "AUDIO_MIXER_FETCH_CMD": str(fetch),
-        "AUDIO_MIXER_BOXES": f"stream|{STREAM_SNV}",
-        "AUDIO_MIXER_ALERT_STATE_FILE": str(state_file),
-        "AIRULESET_NOTIFY": notify or "/nonexistent/airuleset.py",
-    })
-    args = ["bash", str(_SCRIPTS / "audio-mixer-alert-watchdog.sh")]
-    if dry_run:
-        args.append("--dry-run")
-    r = subprocess.run(args, capture_output=True, text=True, env=env, timeout=60)
-    assert r.returncode == 0, r.stderr
-    return r.stderr
-
-
-def test_watchdog_pages_a_raised_buffering_after_two_passes_and_recovers_log_only(tmp_path):
-    state = tmp_path / "state"
-    first = _run_watchdog(tmp_path, _body(170), state)
-    assert "WOULD alert" not in first, first
-    assert "buffering=RAISED" in first, first
-    second = _run_watchdog(tmp_path, _body(170), state)
-    page = [ln for ln in second.splitlines() if "WOULD alert (RAISED)" in ln]
-    assert len(page) == 1 and "alert_now=1" in page[0], second
-    assert "170 ms" in page[0] and "85 ms" in page[0], page[0]
-    assert "pre-fotky video" in page[0] and "reštart" in page[0], page[0]
-    # the MIXER arm is untouched by the buffering arm
-    assert "WOULD alert (BEHIND)" not in second and "WOULD alert (OVERLOADED)" not in second
-    healthy = _run_watchdog(tmp_path, _body(85), state)
-    assert "WOULD alert" not in healthy, healthy
-    recovery = [ln for ln in healthy.splitlines()
-                if "RECOVERY:" in ln and "audio-buffering" in ln]
-    assert len(recovery) == 1, healthy
-    again = _run_watchdog(tmp_path, _body(85), state)
-    assert not [ln for ln in again.splitlines() if "RECOVERY:" in ln], again
-
-
-def test_watchdog_names_an_unknown_source_honestly(tmp_path):
-    state = tmp_path / "state"
-    _run_watchdog(tmp_path, _body(170, source=""), state)
-    log = _run_watchdog(tmp_path, _body(170, source=""), state)
-    page = [ln for ln in log.splitlines() if "WOULD alert (RAISED)" in ln]
-    assert len(page) == 1 and "zdroj nie je v logu" in page[0], log
-
-
-def test_watchdog_stale_between_two_raised_passes_resets_the_confirm(tmp_path):
-    state = tmp_path / "state"
-    for body in (_body(170), _body(170, head=900), _body(170)):
-        log = _run_watchdog(tmp_path, body, state)
-        assert "WOULD alert (RAISED)" not in log, log
-    log = _run_watchdog(tmp_path, _body(170), state)
-    assert "WOULD alert (RAISED)" in log, log
-
-
-def test_watchdog_unknown_holds_without_a_page(tmp_path):
-    state = tmp_path / "state"
-    body = json.dumps({"obs_log_head_age_s": "2"})
-    for _ in range(3):
-        log = _run_watchdog(tmp_path, body, state)
-        assert "WOULD alert" not in log, log
-    assert "buffering=UNKNOWN" in log
-
-
-def test_watchdog_sends_a_time_bucketed_key(tmp_path):
-    calls = tmp_path / "notify-calls.txt"
-    notify = tmp_path / "notify.py"
-    notify.write_text(
-        "import sys\n"
-        f"open({str(calls)!r}, 'a').write(' '.join(sys.argv[1:]) + '\\n')\n",
-        encoding="utf-8")
-    state = tmp_path / "state"
-    for _ in range(2):
-        _run_watchdog(tmp_path, _body(170), state, dry_run=False, notify=str(notify))
-    sent = calls.read_text(encoding="utf-8").splitlines()
-    assert len(sent) == 1, sent
-    assert re.search(r"--dedup-key audio-buffering-stream-\d+$", sent[0]), sent[0]

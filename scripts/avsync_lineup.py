@@ -1,67 +1,24 @@
 #!/usr/bin/env python3
-"""#813 -- the measurement A/V-sync LINE's GO/NO-GO as ONE pure, single-source-of-truth decider.
+"""The PURE readers and deciders for what the lip-sync measurement on dev2 wrote (issues 813, 1331, 1591).
 
-WHY THIS FILE EXISTS: two silent-failure incidents on the measurement line.
-  (1) 2026-07-22 -- the measurement watchdog was dead the whole event and nobody noticed
-      ("neprisla ani jedna hlaska"); silence was indistinguishable from "content can't be measured".
-  (2) 2026-08-17 -- the measurement audio chain went digitally silent (~-91 dB) while the watchdog
-      PROCESS stayed alive (heartbeat FRESH), caught only ~7h later at the #748 E2E preflight.
+avsync_status.py (dev2's status page, which dcontroller alarms from) and avsync_report.py (the report of a
+session) take them from here. No ssh, no OBS, no I/O. Everything fails CLOSED: a missing or unreadable fact is
+not fresh, not present, no alarm. The dev1 pager that called this file is gone since 28.12.2026 (issue 1642).
 
-The existing dev1-side scripts/avsync-heartbeat-alert-watchdog.sh alarms on heartbeat STALENESS
-only, and UNCONDITIONALLY -- so it (a) would NOT have paged today (the heartbeat epoch stayed fresh
-every ~90s) and (b) can't tell a legitimately-off box from a dead watchdog during a live event.
+The audio LEVEL, not the verdict text, tells a silent line from a song without a speaking face: both print
+UNMEASURABLE, but digital silence reads about -91 dB and the marker about -5 dB (17.8.2026).
 
-WHAT THE CONTENT-LIVENESS SIGNAL ACTUALLY IS (the load-bearing correction): the on-box heartbeat is
-written by scripts/avsync-watchdog.ps1 as `measured: db=<X> <last line of av_sync_measure.py>`.
-av_sync_measure.py's OWN verdict text CANNOT distinguish silent audio from a normal band/graphics
-segment -- it prints `[stamp] UNMEASURABLE window (... band/graphics segments are expected to skip)`
-for BOTH (there is no usable face/lips in either case). The ONLY signal that distinguishes the
-2026-08-17 incident (silent audio) from an ordinary no-face segment is the AUDIO LEVEL in dB
-(digital silence ~-91 dB vs a live QPSK marker ~-5 dB -- scripts/lib/audio-presence-preflight.sh).
-So avsync-watchdog.ps1 now prefixes the heartbeat with `db=<max_volume>` (ffmpeg volumedetect on the
-SAME clip it already grabs every ~90s -- NO fourth measurement path), and this decider classifies
-content-liveness on `db >= -60` (audio present) rather than on the SyncNet verdict text. A band
-segment with audio present is VALID (the instrument is alive); silent audio is INVALID (dead line).
-
-Architecture: this module is PURE (no ssh, no OBS-WS, no subprocess, no I/O) -- every function takes
-already-gathered facts and returns a verdict, the "pure decision library" shape of
-scripts/avsync_freshness.py / scripts/event_assert.py / scripts/lib/obs-watchdog-decision.sh.
-Gathering happens in the thin caller scripts/avsync-lineup-alert-watchdog.sh. Everything fails
-CLOSED: a missing/corrupt/ambiguous fact yields the NOT-fresh / NOT-present / NO-GO answer.
-
-Heartbeat vocabulary this decider reads (avsync-watchdog.ps1 + av_sync_measure.py, verified):
-  "no-signal: <reason>"                              -> dead relay / stale-clip (grab failed) (#814)
-  "measured: db=<X> [stamp] AV offset ... A/V sync OK"   -> live, in-sync, audio present  -> VALID
-  "measured: db=<X> [stamp] AV offset ... <sentence>"    -> live, misaligned, audio present -> VALID
-  "measured: db=<X> [stamp] UNMEASURABLE window (...)"   -> band segment: VALID if db>=-60, else the
-                                                           silent-audio DEAD LINE (the 2026-08-17 case)
-  "measured: db=<X> TIMEOUT: ..."                        -> wedged watchdog                -> INVALID
-
-CLI:
-  avsync_lineup.py preflight --facts <json>  -> "GO" / "NO-GO: <reasons>", exit 0 / 1
-  avsync_lineup.py liveness  --facts <json>  -> "action=<OK|ALARM|SUPPRESSED> reason=<...> sig=<...>",
-                                                exit 0 (OK/SUPPRESSED) / 20 (ALARM)
-  avsync_lineup.py offset    --facts <json>  -> same shape; #1331 A/V-offset alarm (page when a
-                                                CONFIDENT SyncNet offset is out of band during a
-                                                LIVE stream), exit 0 (OK/SUPPRESSED) / 20 (ALARM)
+What a record says (avsync-measure-dev2.sh + av_sync_measure.py):
+  "no-signal: <reason>"                                  the clip could not be taken
+  "measured: db=<X> [stamp] AV offset ... <sentence>"    a reading
+  "measured: db=<X> [stamp] UNMEASURABLE window (...)"   no face; valid when db >= -60, else the line is silent
+  "measured: db=<X> TIMEOUT: ..."                        the measurement hangs
 """
 
-import argparse
-import json
-import os
 import re
-import sys
 
-_HERE = os.path.dirname(os.path.abspath(__file__))
-if _HERE not in sys.path:
-    sys.path.insert(0, _HERE)
-from obs_onair_change import read_pin  # noqa: E402
-
-# Default staleness windows.
-#   RUN-TIME (liveness alarm): 20 min -- the ticket's operator-tolerable event window.
-#   PRE-EVENT (preflight assert): 5 min -- right before going live the heartbeat should be very fresh.
+# A record older than this is not fresh: 20 min, what an operator can live with during an event.
 STALE_S_DEFAULT = 1200
-PREFLIGHT_STALE_S_DEFAULT = 300
 
 # Audio-presence floor (dB). At or above this the measurement audio is PRESENT; strictly below it the
 # chain is silent -- mirrors scripts/lib/audio-presence-preflight.sh (digital silence ~-91 dB, a live
@@ -89,11 +46,6 @@ _OFFSET_RE = re.compile(
     r"AV offset\s+[+-]?\d+\s+fr\s+\(\s*([+-]?\d+)\s*ms\s*\)\s+conf\s+(-?\d+(?:\.\d+)?)"
 )
 
-# CLI exit codes.
-EXIT_GO = 0
-EXIT_NO_GO = 1
-EXIT_ALARM = 20
-
 
 # ---------------------------------------------------------------------------
 # Pure sub-deciders.
@@ -103,7 +55,7 @@ EXIT_ALARM = 20
 def heartbeat_fresh(epoch, now, stale_s):
     """PURE: is the heartbeat epoch within [now-stale_s, now]? Fail-CLOSED -- a missing/non-numeric
     epoch/now/stale, a negative age (future stamp -> clock skew/corrupt), or an age past the window
-    all return False. Mirrors scripts/lib/avsync-heartbeat.sh's avsync_heartbeat_is_stale contract."""
+    all return False."""
     try:
         e = int(epoch)
         n = int(now)
@@ -159,20 +111,6 @@ def status_is_wedged(status):
     return bool(status) and "timeout" in str(status).lower()
 
 
-def status_is_healthy_measured(status):
-    """PURE: does the heartbeat represent a VALID measurement reading -- the measurement line is
-    producing a real, present reading? True iff it is a 'measured:' heartbeat (grab succeeded) AND
-    not wedged (no TIMEOUT) AND the measurement AUDIO is present (db >= -60). A band-segment
-    UNMEASURABLE with audio present is VALID (the instrument is alive; SyncNet just had no face to
-    lock); silent audio (db < -60) is INVALID -- the dead-line case. Fail-CLOSED on an unreadable db.
-    """
-    if not is_measured_heartbeat(status):
-        return False
-    if status_is_wedged(status):
-        return False
-    return audio_present(status)
-
-
 def stream_is_live(output_active):
     """PURE: normalize an outputActive fact to True / False / None(unknown). None (unreadable OBS-WS
     probe) is DISTINCT from False so the caller can treat 'OBS unreachable' differently from 'stream
@@ -187,119 +125,6 @@ def stream_is_live(output_active):
     if v in ("false", "0", "no", "inactive", "off"):
         return False
     return None
-
-
-# ---------------------------------------------------------------------------
-# Decision surface 1 -- the pre-event GO/NO-GO of the measurement LINE.
-# ---------------------------------------------------------------------------
-
-
-def preflight_verdict(facts):
-    """PURE: GO iff ALL hold -- the measurement watchdog writes a FRESH heartbeat (process alive),
-    the dev1 forwarder/alert timer is active, a REAL Discord test-ping was delivered (HTTP 200), the
-    stream-state read WORKS (returns a definite True/False, not None -- so the run-time alarm's own
-    stream gate can function; #3), AND, IF the stream is currently publishing (a 'measured:'
-    heartbeat), the last reading is VALID (audio present). A 'no-signal:' heartbeat (stream not yet
-    publishing at assert time) does NOT fail the audio check -- the audio chain can only be proven
-    against a live stream, which is the run-time alarm's job. Returns (go, reasons[]) naming every
-    failing check in plain Slovak."""
-    reasons = []
-    stale_s = facts.get("preflight_stale_s", PREFLIGHT_STALE_S_DEFAULT)
-    status = facts.get("heartbeat_status", "")
-    fwd = facts.get("forwarder_present")
-    http = facts.get("discord_ping_http")
-    live = stream_is_live(facts.get("stream_output_active"))
-
-    if not heartbeat_fresh(facts.get("heartbeat_epoch"), facts.get("now"), stale_s):
-        reasons.append(
-            "meraci watchdog na stream boxe nepise cerstvy heartbeat "
-            "(proces mrtvy alebo starsi nez {}s)".format(stale_s)
-        )
-    if fwd is not True:
-        reasons.append(
-            "dev1 forwarder/alert timer nie je aktivny -- alarmy by sa pocas eventu nedorucili"
-        )
-    if str(http) != "200":
-        reasons.append(
-            "Discord test ping sa nedorucil (HTTP {}, ocakavam 200)".format(
-                http if http is not None else "<ziadny>"
-            )
-        )
-    if live is None:
-        reasons.append(
-            "stav streamu (outputActive) sa neda precitat cez OBS-WS -- run-time alarm by nevedel "
-            "odlisit vypnuty stream od mrtvej linky; over host/heslo OBS WebSocket"
-        )
-    # audio-validity check only when the stream is actually publishing at assert time.
-    if is_measured_heartbeat(status) and not status_is_healthy_measured(status):
-        if status_is_wedged(status):
-            reasons.append("merania su TIMEOUT -- watchdog na stream boxe je zaseknuty")
-        else:
-            reasons.append(
-                "stream vysiela, ale meracia audio linka je TICHA (db {} < {} dB) -- oziv mbc "
-                "retazec PRED eventom".format(
-                    _fmt_db(audio_db_from_status(status)), int(AUDIO_PRESENT_DB)
-                )
-            )
-    return (len(reasons) == 0, reasons)
-
-
-# ---------------------------------------------------------------------------
-# Decision surface 2 -- the run-time liveness alarm BOUND TO STREAM STATE.
-# ---------------------------------------------------------------------------
-
-
-def liveness_alarm(facts):
-    """PURE: returns (action, reason, sig) with action in {"OK", "ALARM", "SUPPRESSED"} and `sig` a
-    COARSE stamp-free signature the caller throttles on (never the volatile heartbeat text, #4).
-
-      - fresh 'measured:' heartbeat (grab succeeded => stream is publishing, regardless of the WS
-        read): audio present + not wedged -> OK; silent audio OR wedged -> ALARM. This is the bar --
-        it catches the 2026-08-17 case (fresh heartbeat, silent audio) WITHOUT depending on the
-        OBS-WS read, which #3 showed is easily mis-configured to fail.
-      - otherwise (a 'no-signal:' heartbeat = grab failed, or a STALE heartbeat = process dead) the
-        stream might be legitimately off, so gate on outputActive:
-          * stream LIVE  -> ALARM (a dead watchdog / broken relay DURING a live event).
-          * stream OFF   -> SUPPRESSED (box off / between events -- silence is expected, never page).
-          * stream UNKNOWN (OBS-WS unreachable) -> SUPPRESSED (INCONCLUSIVE; OBS reachability is
-            owned by the network-reach/obs-liveness watchdogs -- do not double-page).
-
-    An ALARM reason never promises self-recovery -- it says intervention is needed (the honest half
-    of the ticket's "either really restart, or write 'needs a hand'")."""
-    fresh = heartbeat_fresh(facts.get("heartbeat_epoch"), facts.get("now"),
-                            facts.get("stale_s", STALE_S_DEFAULT))
-    status = facts.get("heartbeat_status", "")
-    live = stream_is_live(facts.get("stream_output_active"))
-
-    if fresh and is_measured_heartbeat(status):
-        if status_is_wedged(status):
-            return ("ALARM",
-                    "stream VYSIELA (grab presiel), ale merania su TIMEOUT -- watchdog zaseknuty -- treba zasah",
-                    "wedged")
-        if not audio_present(status):
-            return ("ALARM",
-                    "stream VYSIELA (grab presiel), ale meracia audio linka je TICHA (db {} < {} dB) -- "
-                    "mbc retazec je mrtvy -- treba zasah".format(
-                        _fmt_db(audio_db_from_status(status)), int(AUDIO_PRESENT_DB)),
-                    "no-audio")
-        return ("OK", "stream vysiela a meracia linka dava platne meranie s pritomnym audiom", "ok")
-
-    # not a fresh valid measured reading -> gate on stream state.
-    if live is True:
-        if not fresh:
-            return ("ALARM",
-                    "stream VYSIELA, ale meraci watchdog nepise cerstvy heartbeat > {}s "
-                    "(proces mrtvy) -- treba zasah".format(facts.get("stale_s", STALE_S_DEFAULT)),
-                    "stale")
-        return ("ALARM",
-                "stream VYSIELA, ale merania su NO-SIGNAL (grab/relay padol) -- treba zasah",
-                "no-signal")
-    if live is False:
-        return ("SUPPRESSED", "stream nevysiela (outputActive=false) -- merat netreba, ticho je v poriadku", "off")
-    return ("SUPPRESSED",
-            "stav streamu sa neda precitat (OBS-WS nedostupny) -- INCONCLUSIVE; "
-            "dosiahnutelnost/zivotnost OBS vlastnia network-reach/obs-liveness watchdogy",
-            "unknown")
 
 
 # ---------------------------------------------------------------------------
@@ -336,7 +161,7 @@ def knob_advice(offset_ms, knob_input=None, current_ms=None):
     SyncNet sign: + = audio leads (the picture is late), - = the sound is late. The knob is the stream
     program VIDEO delay (knob_input, e.g. `JXS PGM src`): a larger value shows an older frame, so the
     picture comes later. Sound late by N -> PRIDAT N, picture late by N -> UBRAT N, target = current -
-    offset. Without a current value it gives only the change; a target outside the knob's 3..2000 ms is
+    offset. Without a current value (dev2 never reads it) it gives only the change; a target outside the knob's 3..2000 ms is
     never proposed. Byte-identical in av_sync_measure.py (a standalone file on dev2) and
     avsync_lineup.py (tests/python/test_avsync_message_1591.py)."""
     m = int(round(offset_ms))
@@ -347,7 +172,7 @@ def knob_advice(offset_ms, knob_input=None, current_ms=None):
     knob = "oneskorenia obrazu „{}“".format(knob_input) if knob_input else "oneskorenia obrazu programu"
     change = "{}: na stream OBS treba {} {} ms {}".format(wrong, "UBRAŤ" if m > 0 else "PRIDAŤ", n, knob)
     if current_ms is None:
-        return change + " (terajšiu hodnotu sa nepodarilo prečítať, cieľ preto neuvádzam)."
+        return change + (" z terajšej hodnoty." if m > 0 else " k terajšej hodnote.")
     target = int(current_ms) - m
     if not 3 <= target <= 2000:
         return "{}: terajšia hodnota {} je {} ms a o toľko sa zmeniť nedá, nemeň ju a zavolaj technika.".format(
@@ -433,58 +258,3 @@ def offset_alarm(facts):
     # current delay (and may still run an older text).
     reason = knob_advice(offset_ms, facts.get("knob_input"), facts.get("knob_ms"))
     return ("ALARM", reason, "offset")
-
-
-def _fmt_db(db):
-    return "<necitatelne>" if db is None else "{:g}".format(db)
-
-
-# ---------------------------------------------------------------------------
-# CLI.
-# ---------------------------------------------------------------------------
-
-
-def _load_facts(path):
-    with open(path, encoding="utf-8") as f:
-        return json.load(f)
-
-
-def main(argv=None):
-    ap = argparse.ArgumentParser(description="#813 measurement-line GO/NO-GO + liveness decider")
-    sub = ap.add_subparsers(dest="mode", required=True)
-
-    p_pre = sub.add_parser("preflight", help="pre-event GO/NO-GO of the measurement line")
-    p_pre.add_argument("--facts", required=True, help="path to the gathered-facts JSON")
-
-    p_live = sub.add_parser("liveness", help="run-time liveness alarm bound to stream state")
-    p_live.add_argument("--facts", required=True, help="path to the gathered-facts JSON")
-
-    p_off = sub.add_parser("offset", help="run-time A/V offset alarm bound to stream state (#1331)")
-    p_off.add_argument("--facts", required=True, help="path to the gathered-facts JSON")
-    p_off.add_argument("--knob-input", default=None, help="the stream program video input (issue 1591)")
-    p_off.add_argument("--pins-state", default=None, help="the dev1 OBS pager state (its current delay)")
-    p_off.add_argument("--pins-box", default=None, help="the venue's stream box in that state")
-
-    a = ap.parse_args(argv)
-    facts = _load_facts(a.facts)
-
-    if a.mode == "preflight":
-        go, reasons = preflight_verdict(facts)
-        if go:
-            print("GO")
-            return EXIT_GO
-        print("NO-GO: " + " | ".join(reasons))
-        return EXIT_NO_GO
-
-    if a.mode == "offset":
-        knob_ms, knob_since = read_pin(a.pins_state, a.pins_box, a.knob_input, facts.get("now") or 0)
-        facts.update(knob_input=a.knob_input, knob_ms=knob_ms, knob_since=knob_since)
-        action, reason, sig = offset_alarm(facts)
-    else:
-        action, reason, sig = liveness_alarm(facts)
-    print("action={} reason={} sig={}".format(action, reason, sig))
-    return EXIT_ALARM if action == "ALARM" else EXIT_GO
-
-
-if __name__ == "__main__":
-    sys.exit(main())

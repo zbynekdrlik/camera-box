@@ -19,7 +19,7 @@ import av_step_decision
 import measurement_audio_decision
 import obs_handles_decision
 import stream_output_verdict as sov
-from bundle_state_audio import _AUDIO_STALL_RE, _AUDIO_TS_LAG_RE
+from bundle_state_audio import _AUDIO_MIX_LATE_RE, _AUDIO_STALL_RE, _AUDIO_TS_LAG_RE
 from bundle_state_av_offset import (
     AV_OFFSET_BASELINE_WINDOW_S,
     av_offset_quality_age_from_log,
@@ -31,9 +31,10 @@ from bundle_state_host import linux_obs_handles
 
 LOCK_LOST_S = 60.0        # two status lines (one per 30 s): a camera switched on is locked again by then
 LOCK_LINE_MAX_AGE_S = 180.0
-RELOCK_KEEP_S = 600.0     # render_freeze_decision's freshness of a storm
+RELOCK_KEEP_S = 600.0     # a relock storm older than this is over
 MV_WINDOW_S = 60.0        # a `multiview-audit` line per 5 s
 MV_MIN_LINES = 6
+MIX_HOLE_KEEP_S = 300.0   # a hole is over when it is counted, so it is said this long
 BURN_AGE_S = 25.0         # a rendered burn logs a line per 10 s
 SILENT_S = 60.0
 SAMPLER_MAX_AGE_S = 60.0  # the sampler writes every 2 s
@@ -72,6 +73,7 @@ class Watch:
         self.lock = None              # (t, state, reason, [unlocked inputs])
         self.unlocked_since = None
         self.lags, self.stalls = {}, collections.deque(maxlen=2)
+        self.mixed_late, self.holes = None, collections.deque()  # the last count, (t, how many new)
         self.relocks, self.dock = collections.deque(), collections.deque()
         self.monitors = {}
         self.burn_at = None
@@ -114,6 +116,10 @@ class Watch:
             t = epoch_of(line) if m else None
             if t is not None:
                 self.mix = (t, None if m.group(1) == "none" else float(m.group(1)))
+        elif "audio-telemetry #800 mix:" in line:
+            m, t = _AUDIO_MIX_LATE_RE.search(line), epoch_of(line)
+            if m and t is not None:
+                self._feed_mix_late(t, int(m.group(2)))
         elif "audio-stall #1367" in line:
             m, t = _AUDIO_STALL_RE.search(line), epoch_of(line)
             if m and t is not None:
@@ -131,6 +137,13 @@ class Watch:
             if m and t is not None:
                 rows = self.monitors.setdefault(m.group(1), collections.deque())
                 rows.append((t, float(m.group(2)), float(m.group(3)), float(m.group(4))))
+
+    def _feed_mix_late(self, t, count):
+        """COUNT grows for one audio session; a lower one is a new session, whose own holes count from zero."""
+        before, self.mixed_late = self.mixed_late, count
+        new = 0 if before is None else count - before if count >= before else count
+        if new:
+            self.holes.append((t, new))
 
     @staticmethod
     def _keep(dq, line, epoch_of):
@@ -155,14 +168,14 @@ class Watch:
         self._prune(now)
         if now < settled:
             return []
-        found = [self._lock(now), *self._lag(now), self._mixer(now, settled), self._relock(settled, newest),
-                 self._av_step(newest), self._handles(now), *self._multiview(now, settled),
-                 self._silent(now), self._burn(now), *self._network()]
+        found = [self._lock(now), *self._lag(now), self._mixer(now, settled), self._mix_holes(settled),
+                 self._relock(settled, newest), self._av_step(newest), self._handles(now),
+                 *self._multiview(now, settled), self._silent(now), self._burn(now), *self._network()]
         return [p for p in found if p]
 
     def _prune(self, now):
-        for dq, keep in ((self.relocks, RELOCK_KEEP_S), (self.dock, AV_OFFSET_BASELINE_WINDOW_S),
-                         *((rows, MV_WINDOW_S) for rows in self.monitors.values())):
+        for dq, keep in ((self.relocks, RELOCK_KEEP_S), (self.holes, MIX_HOLE_KEEP_S),
+                         (self.dock, AV_OFFSET_BASELINE_WINDOW_S), *((rows, MV_WINDOW_S) for rows in self.monitors.values())):
             while dq and dq[0][0] < now - keep:
                 dq.popleft()
 
@@ -193,6 +206,10 @@ class Watch:
         if got["verdict"] == "OVERLOADED":
             return "warn", f"OBS nestíha zvuk: {over} oneskorených blokov za poslednú minútu"
         return None
+
+    def _mix_holes(self, settled):
+        n = sum(new for t, new in self.holes if t >= settled)
+        return ("warn", f"Zvuk programu mal výpadok, počet: {n}") if n else None
 
     def _relock(self, settled, newest):
         lines = [line for t, line in self.relocks if t >= settled]

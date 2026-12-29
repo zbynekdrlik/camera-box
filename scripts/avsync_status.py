@@ -12,7 +12,7 @@ them with avsync_lineup's own deciders (the ones the dev1 watchdogs page with):
 
 A clip can only be measured while the stream runs, so a fresh measured line needs no other proof of "live".
 `GET /rows/<venue>` is the venue's day logs of yesterday and today, `<epoch>\\t<status>` per line, for the
-session report of the dev1 watchdog (scripts/avsync-heartbeat-alert-watchdog.sh).
+session report of the dev1 watchdog (scripts/avsync-report-post.sh).
 
 Read-only: it starts nothing, measures nothing and opens no connection.
 """

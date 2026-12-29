@@ -2,11 +2,14 @@
 paths:
   - "scripts/bundle_state_audio_rx.py"
   - "scripts/lib/program-audio-rx.sh"
-  - "scripts/audio-mixer-alert-watchdog.sh"
   - "scripts/audio_mixer_decision.py"
   - "tests/python/test_program_audio_rx_1460.py"
   - "tests/python/test_audio_mix_late_1460.py"
 ---
+
+> **No pager on dev1 any more (issue 1642, 28.12.2026):** the timer `audio-mixer-alert-watchdog` is removed and its script is gone too.
+> The box's own status `:8899/api/status` says the fault (`scripts/bundle_state_watch.py`) and dcontroller raises the alarm
+> `obs:<box>`. What follows about passes, confirms and pages is history; the log lines, parsers and limits are in use.
 
 # Program-audio RECEIVE loss pager (issue 1460, design 6757370365)
 
