@@ -164,8 +164,8 @@ def test_optical_chain_reads_no_strih_without_its_row(tmp_path):
 _BOTH = [(ONLY_STREAM, "strih-snv", "STRIH_HOST"), (ONLY_STRIH, "stream-snv", "STREAM_HOST")]
 
 
-@pytest.mark.parametrize("argv", [["rig-dev-handover-check.sh"], ["rig-busy-gate.sh"], ["av-soak.sh", "--plan"],
-                                  ["av-restart-matrix.sh", "--plan"], ["vban-receiver-bench.sh", "--plan"]])
+@pytest.mark.parametrize("argv", [["rig-dev-handover-check.sh"], ["rig-busy-gate.sh"],
+                                  ["vban-receiver-bench.sh", "--plan"]])
 @pytest.mark.parametrize("fleet, box, var", _BOTH)
 def test_a_two_box_tool_stops_by_name_without_a_row(tmp_path, argv, fleet, box, var):
     lease = tmp_path / "lease"
@@ -195,14 +195,6 @@ def test_lipsync_start_stops_by_name_before_cam2_is_touched(tmp_path):
     assert r.returncode != 0, r.stdout
     assert _named(r.stderr, "stream-snv", "STREAM"), r.stderr
     assert _dialed(tmp_path) == "", "cam2 or the stream box was dialled: " + _dialed(tmp_path)
-
-
-@pytest.mark.parametrize("fleet, box", [(ONLY_STREAM, "strih-snv"), (ONLY_STRIH, "stream-snv")])
-def test_the_e2e_stops_by_name_without_a_program_box_row(tmp_path, fleet, box):
-    r = _run(tmp_path, ["bash", SCRIPTS / "recording-e2e.sh"], {"OBS_FLEET": fleet})
-    assert r.returncode == 2, (r.returncode, r.stderr[-2000:])
-    assert _named(r.stderr, box) and "recording-e2e.sh" in r.stderr, r.stderr[-2000:]
-    assert _dialed(tmp_path) == "", _dialed(tmp_path)
 
 
 # --- the same class outside the 16 (lane review): the relay deploy's live-broadcast guard ---------------------

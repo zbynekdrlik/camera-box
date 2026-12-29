@@ -1,8 +1,5 @@
 ---
 paths:
-  - "scripts/recording-e2e.sh"
-  - "scripts/lib/imag-require-remote-tool.sh"
-  - "scripts/lib/imag-projector-heal.sh"
   - "tests/harness_imag_require_remote_tool_833.rs"
   - "tests/harness_projector_count_756.rs"
 ---

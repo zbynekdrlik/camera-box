@@ -34,29 +34,6 @@ fn lib_script() -> PathBuf {
     p
 }
 
-fn recording_e2e_text() -> String {
-    let p = manifest_dir().join("scripts/recording-e2e.sh");
-    fs::read_to_string(&p).unwrap_or_else(|e| panic!("read {}: {e}", p.display()))
-}
-
-/// Source the shared lib and run `body`, returning stdout. Asserts the harness itself exited 0.
-fn run_sourced(body: &str) -> String {
-    let harness = format!("set -uo pipefail\n. \"$SCRIPT\"\n{body}");
-    let out = Command::new("bash")
-        .arg("-c")
-        .arg(&harness)
-        .env("SCRIPT", lib_script())
-        .output()
-        .expect("failed to run bash harness");
-    assert!(
-        out.status.success(),
-        "sourced harness exited non-zero.\nstdout={:?}\nstderr={:?}",
-        String::from_utf8_lossy(&out.stdout),
-        String::from_utf8_lossy(&out.stderr)
-    );
-    String::from_utf8_lossy(&out.stdout).into_owned()
-}
-
 /// Call `v4l2_neutral_default_ctrl_arg` with a fixture `--list-ctrls` transcript passed via an
 /// env var (never interpolated into the bash -c script text — a fixture with embedded quotes or
 /// `$` must never need bash-escaping by the test itself).
@@ -149,85 +126,6 @@ fn hue_is_never_read_or_emitted_338() {
     );
 }
 
-#[test]
-fn resolve_node_cmd_and_set_default_cmd_are_present_and_distinct() {
-    let resolve = run_sourced("v4l2_neutral_resolve_node_cmd");
-    let apply = run_sourced("v4l2_neutral_set_default_cmd");
-    assert!(
-        resolve.contains("V4L2_NEUTRAL_NODE"),
-        "resolve cmd must set V4L2_NEUTRAL_NODE: {resolve}"
-    );
-    assert!(
-        resolve.contains("/sys/class/video4linux/"),
-        "resolve cmd must consult the kernel's own sysfs index attribute: {resolve}"
-    );
-    assert!(
-        apply.contains("--set-ctrl="),
-        "apply cmd must call v4l2-ctl --set-ctrl: {apply}"
-    );
-    assert!(
-        !apply.contains("saturation=50,contrast=50"),
-        "apply cmd must never hardcode the foreign ShadowCast literal: {apply}"
-    );
-}
-
-#[test]
-fn regression_e2e_script_no_longer_hardcodes_the_foreign_literal_744() {
-    let text = recording_e2e_text();
-    assert!(
-        !text.contains("saturation=50,contrast=50"),
-        "recording-e2e.sh must no longer hardcode saturation=50,contrast=50 — #744 (this literal \
-         darkens 0-255 Elgato cards; each card must get its OWN --list-ctrls default instead)"
-    );
-}
-
-#[test]
-fn regression_e2e_script_sources_the_v4l2_neutral_lib_744() {
-    let text = recording_e2e_text();
-    assert!(
-        text.contains("lib/v4l2-neutral.sh"),
-        "recording-e2e.sh must source scripts/lib/v4l2-neutral.sh (#744)"
-    );
-}
-
-#[test]
-fn regression_e2e_script_wires_the_helper_into_all_three_sites_744() {
-    let text = recording_e2e_text();
-    let apply_calls = text.matches("v4l2_neutral_apply_cmds").count();
-    let resolve_calls = text.matches("v4l2_neutral_resolve_node_cmd").count();
-    let set_default_calls = text.matches("v4l2_neutral_set_default_cmd").count();
-    // [0/8] preflight uses the combined v4l2_neutral_apply_cmds; [2/8] cam1 deploy and [2b/8]
-    // ALL_CAMBOX loop each embed resolve_node_cmd + set_default_cmd separately (so the fuser
-    // busy-wait sitting between them can reuse the SAME resolved $V4L2_NEUTRAL_NODE).
-    assert!(
-        apply_calls >= 1,
-        "expected [0/8] to call v4l2_neutral_apply_cmds at least once, found {apply_calls}"
-    );
-    assert!(
-        resolve_calls >= 2,
-        "expected [2/8] + [2b/8] to each call v4l2_neutral_resolve_node_cmd, found {resolve_calls}"
-    );
-    assert!(
-        set_default_calls >= 2,
-        "expected [2/8] + [2b/8] to each call v4l2_neutral_set_default_cmd, found {set_default_calls}"
-    );
-}
-
-#[test]
-fn regression_e2e_script_no_longer_hardcodes_dev_video0_in_the_three_sites_744() {
-    // The fuser busy-wait + v4l2-ctl calls at [2/8]/[2b/8] must reference the RESOLVED node
-    // ($V4L2_NEUTRAL_NODE), never the bare literal /dev/video0 -- USB nodes renumber (#728).
-    // /dev/video0 may still appear elsewhere in the file (e.g. as v4l2-neutral.sh's own
-    // last-resort fallback default, or in unrelated comments) -- this pins only the specific
-    // fuser busy-wait line that used to hardcode it.
-    let text = recording_e2e_text();
-    assert!(
-        !text.contains("fuser -s /dev/video0"),
-        "the fuser busy-wait must target the resolved $V4L2_NEUTRAL_NODE, not a hardcoded \
-         /dev/video0 (#744, #728 -- USB grabber nodes renumber)"
-    );
-}
-
 // --- live-caught regression (gate run 29265311504, the #746 push's E2E): command substitution
 // UNCONDITIONALLY STRIPS trailing newlines from a function's captured output, so embedding
 // `$(v4l2_neutral_set_default_cmd)` mid-string (as [2/8]/[2b/8] do, followed by more literal
@@ -248,85 +146,6 @@ fn scratch(name: &str) -> TempPath {
         path: dir.path().to_path_buf(),
         _dir: dir,
     }
-}
-
-/// Install a fake `v4l2-ctl` on PATH that appends its argv (space-joined) as one line to
-/// `$ARGV_LOG`, and prints nothing to stdout (so `--list-ctrls` yields an empty capture, the
-/// `if [ -n "$_v4l2_ctrlarg" ]` branch is skipped, and the ONLY real v4l2-ctl invocation that
-/// runs is the final `--get-ctrl=...` line -- the exact one the live bug glued text onto).
-fn install_fake_v4l2_ctl(bin_dir: &std::path::Path) {
-    let script = "#!/usr/bin/env bash\necho \"$@\" >> \"$ARGV_LOG\"\n";
-    fs::write(bin_dir.join("v4l2-ctl"), script).expect("write fake v4l2-ctl");
-    let mut perms = fs::metadata(bin_dir.join("v4l2-ctl"))
-        .unwrap()
-        .permissions();
-    std::os::unix::fs::PermissionsExt::set_mode(&mut perms, 0o755);
-    fs::set_permissions(bin_dir.join("v4l2-ctl"), perms).unwrap();
-}
-
-#[test]
-fn set_default_cmd_embedding_never_glues_the_following_command_746() {
-    let dir = scratch("set-default");
-    install_fake_v4l2_ctl(&dir);
-    let marker = dir.join("marker");
-    fs::write(&marker, "").expect("create marker file");
-    let argv_log = dir.join("argvlog");
-    fs::write(&argv_log, "").expect("create argv log");
-
-    // Reproduces recording-e2e.sh's EXACT [2/8]/[2b/8] embedding shape: a resolved
-    // $V4L2_NEUTRAL_NODE, then `$(v4l2_neutral_set_default_cmd)` embedded mid-string, followed
-    // by a `rm -f <marker>;` on the "next line" via a backslash-newline continuation inside an
-    // outer double-quoted string -- exactly what the harness's own sshpass ssh command strings
-    // look like.
-    let harness = format!(
-        r#"set -uo pipefail
-. "$SCRIPT"
-export PATH="{bin}:$PATH"
-export ARGV_LOG="{argv_log}"
-V4L2_NEUTRAL_NODE=/fake/video0
-CMD="echo start; \
-   $(v4l2_neutral_set_default_cmd) \
-   rm -f {marker}; \
-   echo done"
-eval "$CMD"
-"#,
-        bin = dir.display(),
-        argv_log = argv_log.display(),
-        marker = marker.display(),
-    );
-    let out = Command::new("bash")
-        .arg("-c")
-        .arg(&harness)
-        .env("SCRIPT", lib_script())
-        .output()
-        .expect("failed to run bash harness");
-    assert!(
-        out.status.success(),
-        "harness exited non-zero.\nstdout={:?}\nstderr={:?}",
-        String::from_utf8_lossy(&out.stdout),
-        String::from_utf8_lossy(&out.stderr)
-    );
-    let stdout = String::from_utf8_lossy(&out.stdout);
-    assert!(
-        stdout.contains("start") && stdout.contains("done"),
-        "both echo markers must have run (proves the eval'd script didn't abort): {stdout}"
-    );
-    assert!(
-        !marker.exists(),
-        "the `rm -f <marker>` that follows v4l2_neutral_set_default_cmd's embedding must run as \
-         its OWN command -- if it got glued onto v4l2-ctl's argv instead (the live #746 bug), \
-         the marker file would still exist"
-    );
-    let argv_log_text = fs::read_to_string(&argv_log).expect("read argv log");
-    assert!(
-        !argv_log_text.contains("rm"),
-        "the fake v4l2-ctl must NEVER receive \"rm\" as one of its arguments -- that is the \
-         exact live failure (\"unknown arguments: rm\"): {argv_log_text}"
-    );
-    assert!(
-        argv_log_text.contains("--get-ctrl=saturation,contrast"),
-        "the final get-ctrl readback must still have run cleanly: {argv_log_text}"
-    );
 }
 
 #[test]

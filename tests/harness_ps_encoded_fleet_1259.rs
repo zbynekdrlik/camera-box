@@ -198,35 +198,3 @@ fn mv_fps_alert_probe_mv_log_win_uses_encoded_command_1259() {
         "#1259: mv-fps-alert probe_mv_log(win) payload must decode to the MVFPS_LOGID + tail read. Got: {ps}"
     );
 }
-
-#[test]
-fn mv_fps_preflight_read_cmd_win_uses_encoded_command_1259() {
-    // The win branch of the pure builder prints the whole remote command string.
-    let inv = stdout_of(
-        "scripts/lib/mv-fps-preflight.sh",
-        "mv_fps_preflight_read_cmd win 800",
-    );
-    assert_encoded_not_naive(&inv, "mv-fps-preflight read_cmd(win)");
-    let ps = decode_encoded_payload(&inv);
-    assert!(
-        ps.contains("$f=(gci $env:APPDATA\\obs-studio\\logs\\*.txt")
-            && ps.contains("| sort LastWriteTime")
-            && ps.contains("| select -last 1")
-            && ps.contains("if($f)")
-            && ps.contains("gc $f.FullName -Tail 800"),
-        "#1259: mv-fps-preflight read_cmd(win 800) payload must decode to the tail read (-Tail 800). Got: {ps}"
-    );
-}
-
-#[test]
-fn mv_fps_preflight_read_cmd_linux_is_unchanged_bash_1259() {
-    // The linux branch must stay a plain bash tail (never encoded) — only win crosses cmd.exe.
-    let inv = stdout_of(
-        "scripts/lib/mv-fps-preflight.sh",
-        "mv_fps_preflight_read_cmd linux 800",
-    );
-    assert!(
-        inv.contains("tail -n 800") && !inv.contains("-EncodedCommand"),
-        "#1259: the linux read_cmd branch must remain a plain bash tail (no cmd.exe boundary). Got: {inv}"
-    );
-}

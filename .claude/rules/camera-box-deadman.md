@@ -1,11 +1,9 @@
 ---
 paths:
-  - "scripts/lib/camera-box-deadman.sh"
   - "scripts/lib/camera-box-free-device.sh"
   - "scripts/lib/cam2-painter-deadman.sh"
   - "scripts/deploy-fleet.sh"
   - "tests/harness_deploy_fleet_frame_probe_swap_1351.rs"
-  - "tests/harness_camera_box_deadman_772.rs"
   - "tests/harness_camera_box_free_device_772.rs"
   - "tests/harness_recording_e2e_cam2_painter_deadman_872.rs"
   - "tests/harness_cam2_painter_deadman_run_aware_1246.rs"

@@ -898,42 +898,6 @@ fn watchdog_probes_all_three_cam_boxes() {
     }
 }
 
-// ─── wiring: heartbeat into the rig-touching harnesses ───────────────────────
-
-#[test]
-fn recording_e2e_starts_and_stops_the_heartbeat() {
-    let src = fs::read_to_string(manifest_dir().join("scripts/recording-e2e.sh"))
-        .expect("read recording-e2e.sh");
-    assert!(
-        src.contains("rig-heartbeat.sh"),
-        "#281: recording-e2e.sh must source the heartbeat lib"
-    );
-    assert!(
-        src.contains("rig_heartbeat_start"),
-        "#281: recording-e2e.sh must START a refreshing heartbeat while the rig is in a test state"
-    );
-    assert!(
-        src.contains("rig_heartbeat_stop") || src.contains("rig_heartbeat_clear"),
-        "#281: recording-e2e.sh cleanup() must STOP/clear the heartbeat on exit (trap-protected)"
-    );
-}
-
-// ─── #353: wiring — harness writes/removes the marker, watchdog reads + clears it ────────────
-
-#[test]
-fn recording_e2e_sets_and_clears_the_e2e_marker() {
-    let src = fs::read_to_string(manifest_dir().join("scripts/recording-e2e.sh"))
-        .expect("read recording-e2e.sh");
-    assert!(
-        src.contains("rig_e2e_marker_set"),
-        "#353: recording-e2e.sh must SET the E2E marker on entry (a harness in a test state)"
-    );
-    assert!(
-        src.contains("rig_e2e_marker_clear"),
-        "#353: recording-e2e.sh cleanup() must CLEAR the marker on clean exit (trap-protected)"
-    );
-}
-
 #[test]
 fn watchdog_reads_and_clears_the_e2e_marker() {
     let src = fs::read_to_string(watchdog()).expect("read watchdog");

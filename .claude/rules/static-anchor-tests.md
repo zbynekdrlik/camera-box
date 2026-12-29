@@ -1,6 +1,5 @@
 ---
 paths:
-  - "scripts/recording-e2e.sh"
   - "scripts/rig-mode.sh"
   - "tests/rig_mode.rs"
   - "tests/harness_*.rs"

@@ -39,8 +39,6 @@ def _default_hold_ceiling_s():
 
 PAST_THE_CEILING_S = _default_hold_ceiling_s() + 100
 HEARTBEAT_LIB = os.path.join(REPO, "scripts", "lib", "rig-heartbeat.sh")
-AV_SOAK = os.path.join(REPO, "scripts", "av-soak.sh")
-
 REPO_ID = "zbynekdrlik/mediabox"
 RUN_ID = "36351718907"
 ISO = "%Y-%m-%dT%H:%M:%SZ"
@@ -405,18 +403,9 @@ def test_a_dead_owner_s_lease_is_never_kept_alive(tmp_path, lease):
 # --- the av-soak uses the one helper -------------------------------------------------------------
 
 
-def test_the_av_soak_keeps_its_lease_through_the_one_helper():
-    src = open(AV_SOAK).read()
-    assert 'rig_heartbeat_start av-soak "$RIG_LEASE_REPO_NAME" "$RIG_LEASE_OURS"' in src
-    assert 'rig_lease_refresh_if_mine "$RIG_LEASE_REPO_NAME" "$RIG_LEASE_OURS"' in src
-    assert "rig_lease_heartbeat_touch" not in src, \
-        "a bare heartbeat touch would bump a foreign holder's heartbeat too"
-
-
 # --- review round: the hold ceiling, the gate bridge, a visible start beat -----------------------
 
 RIG_BUSY_GATE = os.path.join(REPO, "scripts", "rig-busy-gate.sh")
-FULL_PATH_WORKFLOW = os.path.join(REPO, ".github", "workflows", "full-path-e2e.yml")
 
 
 def test_past_the_hold_ceiling_the_lease_is_no_longer_beaten(tmp_path, lease):
@@ -446,17 +435,6 @@ def test_an_unanchored_hold_is_refused_never_beaten_forever(tmp_path, lease):
     r = _refresh(tmp_path, lease, REPO_ID, RUN_ID, "900")
     assert r.returncode == 3, r.stdout + r.stderr
     assert (lease / "holder.json").read_bytes() == raw
-
-
-def test_the_default_hold_ceiling_matches_the_full_path_job_timeout():
-    import re
-    lib = (rig_live_1599.release() / "lib" / "rig-lease.sh").read_text()
-    m = re.search(r"RIG_LEASE_MAX_HOLD_SECS:-(\d+)", lib)
-    assert m, "rig-lease.sh names the default hold ceiling"
-    timeouts = [int(t) for t in re.findall(r"^\s+timeout-minutes:\s*(\d+)\s*$",
-                                           open(FULL_PATH_WORKFLOW).read(), re.M)]
-    assert timeouts, "full-path-e2e.yml declares a job timeout"
-    assert int(m.group(1)) == max(timeouts) * 60, (m.group(1), timeouts)
 
 
 def test_the_start_beat_reports_the_lease_identity_once_on_stderr(tmp_path, lease):
@@ -563,11 +541,6 @@ def test_the_keepalive_gives_up_after_repeated_errors(tmp_path, lease):
             os.kill(pid, 15)
 
 
-def test_the_soak_s_error_warning_carries_the_reason():
-    src = open(AV_SOAK).read()
-    assert 'rig_lease_refresh_if_mine "$RIG_LEASE_REPO_NAME" "$RIG_LEASE_OURS" 2>&1' in src
-
-
 def test_the_keepalive_needs_an_identity(tmp_path, lease):
     _write_holder(lease)
     script = '. "$LEASE_LIB"\nrig_lease_keepalive_spawn "" ""\n'
@@ -609,13 +582,3 @@ def test_the_gate_keeps_its_lease_through_the_one_helper():
     spawn = src.index('rig_lease_keepalive_spawn "$RIG_LEASE_REPO" "$RIG_LEASE_RUN_ID"')
     assert proceed < spawn < src.index('report_outcome "OUTCOME=RIG_FREE"'), \
         "the bridge starts only on the success path, where the lease stays held across the exit"
-
-
-def test_the_av_soak_declares_its_hold_ceiling_and_tells_the_abort_reasons_apart():
-    src = open(AV_SOAK).read()
-    assert 'RIG_LEASE_MAX_HOLD_SECS="$LEASE_HOLD_S"' in src
-    assert src.index('RIG_LEASE_MAX_HOLD_SECS="$LEASE_HOLD_S"') \
-        < src.index('rig_heartbeat_start av-soak "$RIG_LEASE_REPO_NAME" "$RIG_LEASE_OURS"'), \
-        "the refresher subshell inherits the ceiling only when it is set before the start"
-    assert "ran past its declared lease window" in src
-    assert "could not refresh the rig lease" in src

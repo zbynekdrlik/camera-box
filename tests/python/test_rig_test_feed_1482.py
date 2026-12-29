@@ -16,9 +16,7 @@ from ro_window_fakes_1407 import make_box  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
 LIB = REPO / "scripts" / "lib" / "rig-test-feed.sh"
-CTS = REPO / "scripts" / "lib" / "camera-test-settings.sh"
 RIG = REPO / "scripts" / "rig-mode.sh"
-E2E = REPO / "scripts" / "recording-e2e.sh"
 APLAY = ("card 0: C4K [CAM LINK 4K], device 0: USB Audio [USB Audio]\n"
          "card 1: HID [USB Audio and HID], device 0: USB Audio [USB Audio]\n"
          "card 2: PCH [HDA Intel PCH], device 3: HDMI 0 [GSV2K6 DEMO]\n")
@@ -114,20 +112,6 @@ def test_the_optical_feed_removes_the_drop_ins(tmp_path):
     assert not Path(direct["RIG_TEST_FEED_INTERCOM_DROPIN"]).exists()
 
 
-def test_the_e2e_enforce_skips_the_test_camera_in_the_direct_feed_only(tmp_path):
-    def run(feed):
-        script = ('set -euo pipefail\n. "$1"\n. "$2"\n'
-                  'camera_test_settings_enforce "$3" 10.0.0.2 10.0.0.4 pw "cam5=10.0.0.9" "cam2=10.0.0.8" && echo RC0')
-        env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path), "RIG_TEST_FEED": feed}
-        # no ssh / camera here: the optical feed reaches the real enforce, which must not print the skip line
-        return subprocess.run(["bash", "-c", script, "h", str(LIB), str(CTS), str(REPO / "scripts")],
-                              capture_output=True, text=True, env=env, timeout=60)
-    d = run("direct")
-    assert d.returncode == 0 and "SKIPPED: RIG_TEST_FEED=direct" in d.stdout and "RC0" in d.stdout
-    o = run("optical")
-    assert "SKIPPED: RIG_TEST_FEED=direct" not in o.stdout + o.stderr
-
-
 def test_rig_mode_wiring():
     s = RIG.read_text()
     assert s.count('. "$RIG_MODE_DIR/lib/rig-test-feed.sh"') == 1
@@ -146,46 +130,6 @@ def test_rig_mode_wiring():
     assert 'if [ "$(rig_test_feed)" = direct ]; then' in res
     ver = s[s.index("verify_marker_device_monitor() {"):s.index("do_test() {")]
     assert "rig_test_feed_jack_present" in ver
-
-
-def test_recording_e2e_follows_the_feed():
-    s = E2E.read_text()
-    assert s.count('. "$HERE/lib/rig-test-feed.sh"') == 1
-    assert s.index('. "$HERE/lib/rig-test-feed.sh"') < s.index("camera_test_settings_enforce ")
-    assert 'AV_SYNC_MARKER_DEVICE="${AV_SYNC_MARKER_DEVICE:-$(rig_test_feed_marker_device)}"' in s
-    assert 'AV_RESTART_MARKER_DEVICE="${AV_RESTART_MARKER_DEVICE:-$(rig_test_feed_marker_device)}"' in s
-
-
-def test_the_burn_unit_gets_the_intercom_off_env_in_the_direct_feed_only():
-    # The E2E's cam2 burn camera-box runs as a transient systemd-run unit, which never reads vcapture.service's
-    # drop-ins: without this env its intercom opens the jack and the QPSK marker fails "Device or resource busy"
-    # (E2E 40222056776 attempt 2, 25.10.2026).
-    assert _lib("rig_test_feed_burn_setenv").stdout == "--setenv=CAMERA_BOX_INTERCOM=off "
-    assert _lib("rig_test_feed_burn_setenv", {"RIG_TEST_FEED": "optical"}).stdout == ""
-    assert _lib("rig_test_feed_burn_setenv", {"RIG_TEST_FEED": "camera"}).returncode == 2
-
-
-def test_recording_e2e_gives_the_cam2_burn_unit_the_intercom_env():
-    s = E2E.read_text()
-    line = [ln for ln in s.splitlines() if ln.strip().startswith('if [ "$_cn" = "cam2" ]; then _cnodisplay_setenv=')]
-    assert len(line) == 1
-    assert "$(rig_test_feed_burn_setenv)" in line[0]
-    assert s.index('. "$HERE/lib/rig-test-feed.sh"') < s.index("$(rig_test_feed_burn_setenv)")
-
-
-def test_the_direct_feed_never_holds_the_av_correction():
-    # Owner 6.11.2026 ("preco proste nie je 0ms"): the hold kept every downstream A/V change (the JPEG XS switch,
-    # the mbc 10 -> 40 ms raise) uncorrected. The correction now runs on the residual against the source constant.
-    s = E2E.read_text()
-    assert "rig_test_feed_av_apply_hold" not in s
-    assert "rig_test_feed_av_apply_hold" not in (REPO / "scripts" / "lib" / "rig-test-feed.sh").read_text()
-
-
-def test_recording_e2e_combines_the_residual_against_the_expected_offset():
-    s = E2E.read_text()
-    call = 'av_sync_combine_offsets.py" --verdict-json "$REPORT_JSON" --expected-ms "$AV_EXPECTED_MS"'
-    assert s.count(call) == 1
-    assert s.index('VERDICT_ARGS+=(--av-expected-ms "$AV_EXPECTED_MS")') < s.index(call)
 
 
 def test_the_av_gate_expects_the_direct_feeds_own_offset():
@@ -217,12 +161,3 @@ def test_an_unknown_layout_gives_no_expected_offset(tmp_path):
     fact.write_text(fact.read_text().replace("STRIH_JXS_PROGRAM_PIN_MS=893", "STRIH_JXS_PROGRAM_PIN_MS=900"))
     r = _lib("rig_test_feed_av_expected_ms", {"RIG_LAYOUT_ROOT": str(root)})
     assert r.returncode != 0 and r.stdout == "" and "neither layout" in r.stderr
-
-
-def test_recording_e2e_expects_the_feeds_av_offset_unless_given():
-    s = E2E.read_text()
-    default = 'AV_EXPECTED_MS="${AV_EXPECTED_MS:-0}"'
-    shift = '[ -z "$AV_EXPECTED_MS_FROM_ENV" ] && AV_EXPECTED_MS="$(rig_test_feed_av_expected_ms)"'
-    assert s.count(shift) == 1
-    assert s.index('AV_EXPECTED_MS_FROM_ENV="${AV_EXPECTED_MS+set}"') < s.index(default) < s.index(shift)
-    assert s.index(shift) < s.index('VERDICT_ARGS+=(--av-expected-ms "$AV_EXPECTED_MS")')

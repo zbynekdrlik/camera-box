@@ -7,7 +7,6 @@ paths:
   - "scripts/lib/strih-snv-deploy.sh"
   - "scripts/lib/genlock-plugin-deploy.sh"
   - "scripts/lib/obs-clean-close-win.sh"
-  - "scripts/lib/mv-reverify-escalate.sh"
 ---
 
 **Line budget (issue 1372):** `tests/deploy_genlock_fleet.rs` pins `deploy-genlock-fleet.sh` under

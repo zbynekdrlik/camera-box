@@ -336,20 +336,6 @@ fn the_gate_pin_drift_row_names_older_or_newer_than_main() {
 }
 
 #[test]
-fn the_auto_align_reads_both_forms_and_upgrades_a_historical_fleet() {
-    let out = run_lib(
-        "scripts/lib/camera-box-parity-align.sh",
-        r#"cambox_align_version_from_output "camera-box 1.8.0"
-           cambox_align_version_from_output "camera-box 1.7.0-dev.830"
-           cambox_align_action 1.8.0 cam2=1.7.0-dev.830 cam3=1.7.0-dev.830
-           cambox_align_action 1.8.0 cam2=1.8.0 cam3=1.8.0
-           cambox_align_action 1.8.1 cam2=1.8.0 cam3=1.7.0-dev.830"#,
-        &[],
-    );
-    assert_eq!(out, "1.8.0\n1.7.0-dev.830\nALIGN\nOK\nMIXED\n");
-}
-
-#[test]
 fn verify_device_accepts_both_forms() {
     let out = run_lib(
         "scripts/verify-device.sh",

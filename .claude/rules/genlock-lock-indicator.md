@@ -1,8 +1,6 @@
 ---
 paths:
   - "tests/genlock_lock_decision_python_1372.rs"
-  - "tests/genlock_phase_baseline_1302.rs"
-  - "tests/genlock_idle_class_1302.rs"
 ---
 
 # In-OBS GENLOCK LOCK indicator (#1298)

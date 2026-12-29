@@ -16,7 +16,6 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import mv_skew_snapshot as mvs  # noqa: E402
-import qr_align_pins as qa  # noqa: E402
 import vstack_src  # noqa: E402
 import youtube_leg_ticks as ylt  # noqa: E402
 
@@ -47,7 +46,6 @@ def test_the_dock_list_is_the_rust_origin_ids_in_order():
 
 def test_every_python_mirror_reserves_each_origin_id():
     for run in _dock_ids():
-        assert run in qa.NODE_BURN_RUN_IDS, run
         assert run in mvs.RESERVED_RUN_IDS, run
     assert ylt.MEASUREMENT_CLIP_RUN_ID in _dock_ids() and set(ylt.CLIP_RUNS) <= set(_dock_ids())
 

@@ -82,8 +82,6 @@ USER_CAMERA_SET="${CAMERA_SET:-}"
 . "$HERE/lib/bkshading-relay-version.sh"  # issue 1452: the box's camera-box + relay versions, read in one ssh call
 # shellcheck source=scripts/lib/shading-release.sh
 . "$HERE/lib/shading-release.sh"  # issue 1487: the pinned shading release, the relay it deploys
-# shellcheck source=scripts/lib/deploy-session-touch.sh
-. "$HERE/lib/deploy-session-touch.sh"  # issue 1553: the deploy's camera restarts = a whole-session video gate touch
 # shellcheck source=scripts/lib/dantesync-fleet.sh
 . "$HERE/lib/dantesync-fleet.sh"  # issue 1413: the venue camera rows; DANTESYNC_FLEET_HOME_VENUE (also obs-fleet.sh)
 # shellcheck source=scripts/lib/remote-logging.sh
@@ -494,7 +492,6 @@ cleanup() {
     fi
     err "DEPLOY NOT CLEAN — issues: ${FAILED[*]}"
   fi
-  deploy_session_touch_close_open   # issue 1553: an interrupted deploy closes its touch range
   [ -n "$DIST" ] && rm -rf "$DIST"
   :
 }
@@ -591,8 +588,6 @@ echo ""
 declare -a FAILED=()
 # issue 1452: the boxes that answered (cam|ip), and one "camN camera-box=X relay=Y" row per box
 declare -a REACHED=() VERSION_ROWS=()
-# issue 1553: the home strih's OBS log range of this deploy's camera restarts (a session-gate touch)
-if [ -z "$VENUE" ]; then deploy_session_touch begin "deploy-fleet-${GITHUB_RUN_ID:-local}-$$"; fi
 for cam in $SET; do
   PENDING_START=""
   if [ -n "$VENUE" ]; then
@@ -750,7 +745,6 @@ if [ -n "$FRAME_PROBE_BIN" ]; then
   deploy_frame_probe_to_painter
   PENDING_START=""
 fi
-deploy_session_touch end "${DEPLOY_SESSION_TOUCH_OPEN:-}"   # issue 1553: the last camera-box / painter restart is done
 
 # --- issue 1452: the pinned bkshading relay, on every box that answered ---------
 relay_phase

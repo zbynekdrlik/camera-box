@@ -20,7 +20,6 @@ mod obs_src;
 use camera_box::av_sync_dock::DOCK_QPSK_THRESHOLD;
 use camera_box::av_sync_dock_channels::{
     ChannelMarkerPicker, ChannelSwitchLog, DOCK_CHANNEL_PICK_MAX_MARKERS,
-    DOCK_CHANNEL_PICK_WINDOW_S,
 };
 use camera_box::qpsk_channel_select::{f32le_to_channels, pick_marker_channel};
 use camera_box::qpsk_marker::{decode_markers_with_stats, marker_signal, signal_len, AudioParams};
@@ -33,7 +32,7 @@ use std::process::Command;
 
 const TABLE: &str = "tests/fixtures/qpsk_channel_pick_parity.tsv";
 const TOOL: &str = "vendor/av-sync-dock/test/channel-pick-parity.cpp";
-const PREFLIGHT_LIB: &str = "scripts/lib/marker-decodability-preflight.sh";
+
 const FIXTURE: &str = "tests/fixtures/mbc-stereo-skew-1367/mbc-stereo-2s.wav";
 
 fn repo(rel: &str) -> PathBuf {
@@ -674,60 +673,4 @@ fn the_cpp_switch_log_matches_rust() {
         })
         .collect();
     assert!((1..want.len()).any(|i| want[i].starts_with("- ") && totals[i] > totals[i - 1]));
-}
-
-#[test]
-fn the_constants_are_single_sourced() {
-    let scratch = Scratch::new("consts");
-    let consts = scratch.run(&["consts"]);
-    let get = |name: &str| -> String {
-        consts
-            .lines()
-            .find_map(|l| l.strip_prefix(&format!("{name} ")))
-            .unwrap_or_else(|| panic!("the tool prints no {name}: {consts}"))
-            .to_string()
-    };
-    let p = AudioParams::rig60();
-    let cl = ClusterParams::default();
-    assert_eq!(get("min_clusters"), DEFAULT_MIN_CLUSTERS.to_string());
-    assert_eq!(get("pick_window_s"), DOCK_CHANNEL_PICK_WINDOW_S.to_string());
-    assert_eq!(
-        get("max_markers"),
-        DOCK_CHANNEL_PICK_MAX_MARKERS.to_string()
-    );
-    assert_eq!(get("step_tol"), cl.step_tol.to_string());
-    assert_eq!(get("gap_ratio").parse::<f64>().ok(), Some(cl.gap_ratio));
-    assert_eq!(
-        get("qpsk_threshold").parse::<f64>().ok(),
-        Some(DOCK_QPSK_THRESHOLD)
-    );
-    assert_eq!(get("sample_rate"), p.sample_rate.to_string());
-    assert_eq!(get("carrier_hz"), p.carrier_hz.to_string());
-    assert_eq!(get("c"), p.c.to_string());
-
-    // The [4b3/8] preflight's shell defaults are the same floor and the same window.
-    let out = Command::new("bash")
-        .arg("-c")
-        .arg(
-            "set -euo pipefail; source \"$1\"; marker_decodability_default_min_clusters; \
-             marker_decodability_default_probe_secs",
-        )
-        .arg("bash")
-        .arg(repo(PREFLIGHT_LIB))
-        .output()
-        .expect("run bash");
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    let shell = String::from_utf8(out.stdout).expect("utf-8");
-    let shell: Vec<&str> = shell.lines().collect();
-    assert_eq!(
-        shell,
-        [
-            DEFAULT_MIN_CLUSTERS.to_string(),
-            DOCK_CHANNEL_PICK_WINDOW_S.to_string()
-        ]
-    );
 }

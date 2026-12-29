@@ -32,9 +32,3 @@ def test_the_gate_declares_its_hold_and_reason_at_every_acquire_attempt():
     assert 'RIG_LEASE_REASON="${RIG_LEASE_REASON:-' in gate
 
 
-def test_the_full_path_gate_step_declares_an_honest_hold_and_a_reason():
-    wf = (ROOT / ".github" / "workflows" / "full-path-e2e.yml").read_text()
-    start = wf.index("- name: Rig-busy gate")
-    step = wf[start:wf.index("run: bash scripts/rig-busy-gate.sh", start)]
-    assert "RIG_LEASE_HOLD_SECS: 5400" in step
-    assert "RIG_LEASE_REASON:" in step

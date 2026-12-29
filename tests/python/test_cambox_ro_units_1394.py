@@ -902,16 +902,14 @@ def test_cli_apply_goes_ahead_on_a_stale_or_broken_lease(tmp_path):
 
 def test_the_rig_held_read_is_one_shared_function():
     # Review round 2 nit 5: the "is the rig driven right now" read (issue-281 heartbeat OR a live
-    # issue-830 lease) lives ONCE in rig-heartbeat.sh; the apply and the burn-reconcile watchdog
-    # both call it.
+    # issue-830 lease) lives ONCE in rig-heartbeat.sh; the apply calls it.
     lib = (LIB / "rig-heartbeat.sh").read_text()
     body = lib[lib.index("rig_held_reason() {"):]
     body = body[:body.index("\n}\n")]
     assert "rig_heartbeat_active" in body and "rig_lease_atom_holder" in body, body
-    for rel in ("scripts/cambox-ro-units-apply.sh", "scripts/obs-burn-reconcile-watchdog.sh"):
-        code = _code((REPO / rel).read_text())
-        assert "rig_held_reason" in code, rel
-        assert "rig_heartbeat_active" not in code and "rig_lease_is_stale" not in code, rel
+    code = _code((REPO / "scripts/cambox-ro-units-apply.sh").read_text())
+    assert "rig_held_reason" in code
+    assert "rig_heartbeat_active" not in code and "rig_lease_is_stale" not in code
 
 
 def test_apply_fails_a_box_whose_netconsole_cannot_arm(tmp_path):

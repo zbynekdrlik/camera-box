@@ -161,37 +161,6 @@ fn rig_mode_stale_ack_sites_use_the_service_probe_not_ping() {
 }
 
 // ---------------------------------------------------------------------------
-// 3. recording-e2e.sh — the imag [0/8] stale-ack mirror uses the service probe.
-// ---------------------------------------------------------------------------
-
-#[test]
-fn recording_e2e_imag_stale_ack_block_uses_the_service_probe_not_ping() {
-    let s = read("scripts/recording-e2e.sh");
-    // Slice the imag-acked branch of the [0/8] reachability loop (from its guard to the `continue`).
-    let start = s
-        .find("cambox_offline_ack_is_acked \"imag\"; then")
-        .expect("1317: the imag-acked reachability branch must exist");
-    let end = start
-        + s[start..]
-            .find("\n    continue")
-            .expect("1317: the imag-acked branch must end with `continue`");
-    let block = &s[start..end];
-    assert!(
-        block.contains("imag_service_reachable \"$_ip\""),
-        "1317: the imag stale-ack decision must use imag_service_reachable, not ping. Got:\n{block}"
-    );
-    assert!(
-        !block.contains("ping"),
-        "1317: no bare ping may remain in the imag stale-ack decision block. Got:\n{block}"
-    );
-    // The stale-ack contract itself is unchanged: a genuinely-back imag still fails loud.
-    assert!(
-        block.contains("cambox_offline_ack_stale_message"),
-        "1317: an acked-but-REACHABLE imag must still fail as a stale ack. Got:\n{block}"
-    );
-}
-
-// ---------------------------------------------------------------------------
 // 4. rig-fleet.txt — imag is acked offline with the owner's 20.9.2026 reason.
 // ---------------------------------------------------------------------------
 

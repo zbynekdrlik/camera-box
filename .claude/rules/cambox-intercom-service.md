@@ -2,7 +2,6 @@
 paths:
   - "scripts/cambox-intercom.sh"
   - "scripts/cambox-intercom-deploy.sh"
-  - "scripts/lib/cambox-intercom-burn.sh"
   - "scripts/lib/cambox-intercom.sh"
   - "scripts/lib/cambox-intercom-switch.sh"
   - "scripts/lib/cambox-intercom-release.sh"

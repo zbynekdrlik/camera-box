@@ -6,27 +6,11 @@
 //! `harness_render_budget_gate.rs`'s own wiring guard for its gate) — so a broken pin set fails
 //! fast, before StartRecord, not after a 25-minute recording.
 
-use std::fs;
 use std::path::Path;
 use std::process::Command;
 
 #[path = "support/capture_tools.rs"]
 mod capture_tools;
-
-fn read(p: &str) -> String {
-    let path = format!("{}/{}", env!("CARGO_MANIFEST_DIR"), p);
-    fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {path}: {e}"))
-}
-
-#[test]
-fn recording_e2e_sh_wires_the_active_floor_gate() {
-    let s = read("scripts/recording-e2e.sh");
-    assert!(
-        s.contains("phase_sync_active_floor_check.py"),
-        "scripts/recording-e2e.sh must invoke the phase-sync-active-floor preflight (#893) so \
-         a broken pin set fails fast, before StartRecord, not after a 25-minute recording."
-    );
-}
 
 #[test]
 fn gate_binary_passes_when_an_active_camera_is_at_the_floor() {

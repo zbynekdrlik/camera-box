@@ -105,32 +105,3 @@ v4l2_neutral_resolve_node_cmd() {
     'V4L2_NEUTRAL_NODE="${V4L2_NEUTRAL_NODE:-/dev/video0}";'
 }
 
-# v4l2_neutral_set_default_cmd -> the REMOTE bash TEXT that reads `$V4L2_NEUTRAL_NODE`'s OWN
-# `--list-ctrls` defaults, applies them (skips --set-ctrl entirely if the card exposes neither
-# control), and reads the result back for the caller's log. ASSUMES `V4L2_NEUTRAL_NODE` is already
-# set (by v4l2_neutral_resolve_node_cmd, embedded immediately before this in the same remote
-# script/ssh session).
-#
-# CRITICAL (see v4l2_neutral_resolve_node_cmd's comment above — the SAME command-substitution
-# newline-stripping trap): the LAST statement ends with an explicit `;` so it can never be glued
-# to whatever literal text follows it at the embedding site.
-v4l2_neutral_set_default_cmd() {
-  printf "_v4l2_ctrlarg=\$(v4l2-ctl -d \"\$V4L2_NEUTRAL_NODE\" --list-ctrls 2>/dev/null | awk '%s')\n" \
-    "$V4L2_NEUTRAL_AWK_PROGRAM"
-  printf '%s\n' \
-    'if [ -n "$_v4l2_ctrlarg" ]; then' \
-    '  v4l2-ctl -d "$V4L2_NEUTRAL_NODE" --set-ctrl="$_v4l2_ctrlarg" 2>/dev/null' \
-    'fi' \
-    'v4l2-ctl -d "$V4L2_NEUTRAL_NODE" --get-ctrl=saturation,contrast 2>/dev/null;'
-}
-
-# v4l2_neutral_apply_cmds -> the FULL standalone remote command (resolve node -> apply its own
-# defaults -> read back), for a call site that owns its whole ssh command (e.g. the [0/8]
-# preflight, which previously ran the hardcoded set+get as its entire ssh argument). Just
-# v4l2_neutral_resolve_node_cmd followed by v4l2_neutral_set_default_cmd; sites that ALSO need the
-# resolved node for something else in between (e.g. [2/8]/[2b/8]'s fuser busy-wait) embed the two
-# pieces separately instead of calling this combined form.
-v4l2_neutral_apply_cmds() {
-  v4l2_neutral_resolve_node_cmd
-  v4l2_neutral_set_default_cmd
-}

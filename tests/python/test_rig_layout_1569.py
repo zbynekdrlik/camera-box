@@ -379,26 +379,6 @@ def test_the_default_measured_set_is_the_home_strihs_cameras(layout):
     assert out == ("[pp]\n" if name == "separate" else "[]\n"), "no other venue has a camera in joint"
 
 
-def test_the_python_mirrors_read_the_same_default(layout):
-    """The five standalone python scripts that self-default CAMERA_ACTIVE_SET read it through
-    camera_active_default, from the same fact file camera-set.sh reads."""
-    name, boxes = layout
-    prog = ("import importlib.util, sys; sys.path.insert(0, 'scripts')\n"
-            "def load(f):\n"
-            "    spec = importlib.util.spec_from_file_location(f.replace('-', '_'), 'scripts/' + f + '.py')\n"
-            "    m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); return m\n"
-            "print(' '.join(sorted({snd.split()[0].lower() for _, snd in load('set-ndi-mapping').active_map()})))\n"
-            "print(' '.join(f'cam{n}' for n in load('latency_pins_snapshot').active_camera_numbers()))\n"
-            "print(' '.join(load('phase_sync_active_floor_check').active_camera_names()))\n"
-            "print(' '.join(sorted(s.split()[1] for s in load('phase_sync_calibrate').active_ndi_sources())))\n"
-            "print(' '.join(sorted(s.split()[1] for s in load('phase_sync_reanchor')._active_sources(None))))\n")
-    r = subprocess.run([sys.executable, "-B", "-c", prog], cwd=REPO, env=_env(boxes), capture_output=True, text=True)
-    assert _ok(r).splitlines() == [DEFAULT_SET[name]] * 5
-    r = subprocess.run([sys.executable, "-B", "-c", prog], cwd=REPO, env=_env(boxes, CAMERA_ACTIVE_SET="cam3"),
-                       capture_output=True, text=True)
-    assert _ok(r).splitlines() == ["cam3"] * 5, "an exported set still wins"
-
-
 @pytest.mark.parametrize("value", [None, "none", "", "2 x", "2 2"])
 def test_no_default_measured_set_is_guessed(joint, value):
     """A missing file, `none`, an empty or malformed list: camera-set.sh leaves the set EMPTY and says why (it is

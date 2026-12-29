@@ -46,10 +46,8 @@ import program_audio_ndi as pan  # noqa: E402
 import program_audio_sampler as pas  # noqa: E402
 import rig_serve_files as rsf  # noqa: E402
 from qpsk_guard_shim_1404 import FixedChain  # noqa: E402
-from youtube_leg_e2e_fakes_1404 import Fakes  # noqa: E402
 
 GUARD = _SCRIPTS / "program_audio_guard.py"
-YLE = _SCRIPTS / "youtube_leg_e2e.py"
 SR = 48000
 SP = "RESOLUME-SNV (SP-program)"
 CGOBS = "RESOLUME-SNV (cg-obs)"
@@ -542,58 +540,6 @@ def test_the_guard_refuses_cg_audio_its_latch_and_an_unheard_source(tmp_path):
 
     _run(tmp_path / "away-loud", _FakeArm(_state(_reading(SP, -5.0), home=False)), seconds=6.0)
     assert _guard(_served_file(tmp_path, tmp_path / "away-loud", "away-loud.json"))[0] == 1
-
-
-def _real_guard_fakes(tmp_path, payload_file):
-    """The YouTube stage fakes, but the guard is the REAL program_audio_guard.py over the file the
-    `current` pointer names (the test switches it between polls)."""
-    fk = Fakes(tmp_path)
-    fk.script("session", "start", 0, {"ok": True, "session_id": "s1", "broadcast_id": "b1"})
-    fk.script("obs", "stream-start", 0, {"ok": True, "publish_utc": 1_790_000_000.0})
-    fk.script("obs", "stream-stop", 0, {"ok": True, "unpublish_utc": 1_790_000_400.0, "was_active": True})
-    fk.script("obs", "record-start", 0, {"ok": True, "record_start_utc": 1_790_000_060.0})
-    fk.script("session", "wait-ready", 0, {"ok": True, "state": "ready"})
-    pointer = tmp_path / "current"
-    pointer.write_text(str(payload_file), encoding="utf-8")
-    wrapper = tmp_path / "real-guard"
-    wrapper.write_text(f'#!/bin/bash\nset -euo pipefail\nexec "{sys.executable}" "{GUARD}" '
-                       f'--url "file://$(cat "{pointer}")"\n', encoding="utf-8")
-    wrapper.chmod(0o755)
-    fk.env["YOUTUBE_LEG_GUARD_CMD"] = str(wrapper)
-    return fk, pointer
-
-
-def _yle(fk, d, *args):
-    return subprocess.run([sys.executable, str(YLE), "--dir", str(d), "--host", STREAM_SNV, "--user",
-                           "newlevel", *args], capture_output=True, text=True, env=fk.env, timeout=120)
-
-
-def test_the_youtube_stage_start_refuses_on_cg_audio(tmp_path):
-    _run(tmp_path / "loud", _FakeArm(_state(_reading(SP, -30.0), _reading(CGOBS))), seconds=6.0)
-    fk, _ptr = _real_guard_fakes(tmp_path / "f", _served_file(tmp_path, tmp_path / "loud", "loud.json"))
-    r = _yle(fk, tmp_path / "yl", "start")
-    assert r.returncode == 1, r.stdout + r.stderr
-    st = json.loads((tmp_path / "yl" / "state.json").read_text())
-    assert st["phase"] == "failed" and "channel guard refused" in st["failure"] and "cg-audio" in st["failure"]
-    assert fk.names() == []  # the fake guard never ran; no session, no StartStream
-
-
-def test_the_youtube_watch_stops_a_live_broadcast_on_cg_audio(tmp_path):
-    _run(tmp_path / "clean", _FakeArm(_state()), seconds=6.0)
-    _run(tmp_path / "loud", _FakeArm(_state(_reading(CGOBS, -22.0), _reading(SP))), seconds=6.0)
-    clean = _served_file(tmp_path, tmp_path / "clean", "clean.json")
-    loud = _served_file(tmp_path, tmp_path / "loud", "loud.json")
-    fk, ptr = _real_guard_fakes(tmp_path / "f", clean)
-    d = tmp_path / "yl"
-    r = _yle(fk, d, "start")
-    assert r.returncode == 0, r.stdout + r.stderr
-    ptr.write_text(str(loud), encoding="utf-8")
-    r = _yle(fk, d, "watch", "--parent", str(os.getpid()), "--poll", "0.05", "--max-s", "20")
-    assert r.returncode == 0, r.stdout + r.stderr
-    st = json.loads((d / "state.json").read_text())
-    assert st["phase"] == "failed" and "cg-audio" in st["failure"]
-    assert st["stream_stopped"] and st["session_stopped"]
-    assert "obs.stream-stop" in fk.names() and "session.stop" in fk.names()
 
 
 def test_the_guard_line_shows_the_samplers_foreign_reason_and_a_spectral_one_stays_unchanged():

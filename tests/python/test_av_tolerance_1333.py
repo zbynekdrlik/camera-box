@@ -26,7 +26,6 @@ if str(_SCRIPTS) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS))
 
 import avsync_lineup as al  # noqa: E402
-import e2e_discord_report as edr  # noqa: E402
 
 OWNER_RULING_TOLERANCE_MS = 30
 
@@ -64,45 +63,3 @@ def test_both_live_thresholds_are_equal_one_tolerance_everywhere():
 # --- the report classifies from the verdict's OWN gate_pass / gate_tolerance_ms ----------------
 
 
-def _av_verdict(tolerance_ms, cam_offset_ms, cam_gate_pass, block_gate_pass):
-    return {
-        "all_cambox_av_sync": {
-            "cam1": {
-                "node": "cam1",
-                "verdict": "measured",
-                "av_offset_ms": cam_offset_ms,
-                "mad_ms": 2.0,
-                "candidates": 900,
-                "cluster_samples": 120,
-                "gate_pass": cam_gate_pass,
-            },
-            "gate_tolerance_ms": tolerance_ms,
-            "gate_pass": block_gate_pass,
-        }
-    }
-
-
-def test_report_shows_historical_90ms_verdict_with_its_own_recorded_pass_never_re_derived():
-    # A historical captured verdict recorded gate_tolerance_ms=90.0 and gate_pass=True for a cam
-    # whose +50ms offset would FAIL the new ±30 gate. The report must show the RECORDED ±90 and
-    # the RECORDED pass glyph, never recompute pass from the tolerance.
-    out = edr._section_av_sync(_av_verdict(90.0, 50.0, True, True))
-    assert "±90.0ms" in out, out
-    assert "±30.0ms" not in out, out
-    # per-camera glyph is the node's recorded gate_pass (✅), not a re-derivation against ±30.
-    assert "✅ cam1" in out, out
-    assert "❌ cam1" not in out, out
-
-
-def test_report_shows_synthetic_30ms_verdict_as_pm30():
-    out = edr._section_av_sync(_av_verdict(30.0, 5.0, True, True))
-    assert "±30.0ms" in out, out
-    assert "±90.0ms" not in out, out
-
-
-def test_report_fail_glyph_comes_from_recorded_gate_pass_false_not_tolerance():
-    # Recorded gate_pass=False even though the cam offset (+2ms) is trivially inside ±30 — the
-    # report must trust the recorded FAIL, proving it never re-derives pass from the tolerance.
-    out = edr._section_av_sync(_av_verdict(30.0, 2.0, False, False))
-    assert "❌ cam1" in out, out
-    assert "±30.0ms" in out, out

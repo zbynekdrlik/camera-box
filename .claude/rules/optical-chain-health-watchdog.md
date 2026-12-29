@@ -2,8 +2,6 @@
 paths:
   - "scripts/optical-chain-alert-watchdog.sh"
   - "scripts/lib/optical-chain-health.sh"
-  - "scripts/lib/optical-chain-preflight.sh"
-  - "scripts/lib/cambox-parallel-restore.sh"
 ---
 
 # Cam2 optical-injection-leg health: dead-painter / optical-black detection, alert, fail-fast (#860)

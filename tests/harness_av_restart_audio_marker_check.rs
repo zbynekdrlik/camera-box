@@ -152,17 +152,6 @@ fn check_cmds_poll_running_state_and_fail_loud_when_silent() {
     assert!(cleanup_pos > fail_pos && exit_pos > cleanup_pos);
 }
 
-/// `recording-e2e.sh` must source the shared helper (mirrors the `#309` single-source guard —
-/// never re-derive the ALSA CARD/DEV parsing independently).
-#[test]
-fn recording_e2e_sources_the_shared_audio_marker_check_lib() {
-    assert!(
-        read("scripts/recording-e2e.sh").contains("audio-marker-check.sh"),
-        "#421: scripts/recording-e2e.sh must source scripts/lib/audio-marker-check.sh (single \
-         source of truth shared with rig-mode.sh's #420 fix)"
-    );
-}
-
 /// `rig-mode.sh` must ALSO source the shared helper post-refactor — the DRY extraction moved the
 /// #420 logic OUT of rig-mode.sh's inline heredoc, not just copy-pasted it into a second file.
 #[test]
@@ -171,51 +160,6 @@ fn rig_mode_sources_the_shared_audio_marker_check_lib() {
         read("scripts/rig-mode.sh").contains("audio-marker-check.sh"),
         "#421: scripts/rig-mode.sh must source scripts/lib/audio-marker-check.sh (DRY-extracted \
          out of its own inline #420 self-check, not duplicated)"
-    );
-}
-
-/// The headline reachability guard: the AV_RESTART_GATE block (which defines and calls
-/// `av_restart_record_and_emit_plan`) must WIRE the shared self-check, and the call must land
-/// AFTER the cam2 painter is launched but BEFORE the gate starts OBS recording — a self-check
-/// that ran after recording already started would be too late to prevent an unmeasured run.
-#[test]
-fn av_restart_painter_calls_the_shared_self_check_before_recording_starts() {
-    let s = read("scripts/recording-e2e.sh");
-    let gate_pos = s
-        .find("AV_RESTART_GATE:-0")
-        .expect("#137 AV_RESTART_GATE block must exist");
-    let start_record_pos = s
-        .find("[5/8] StartRecord")
-        .expect("[5/8] StartRecord step must exist");
-    let block = &s[gate_pos..start_record_pos];
-
-    let launch_pos = block
-        .find("--audio-marker-device $AV_RESTART_MARKER_DEVICE")
-        .expect("#421: expected the existing AV_RESTART_GATE painter launch with --audio-marker");
-    // Search for the actual CALL syntax `$(audio_marker_check_cmds` (a command substitution),
-    // not the bare function name — a prose comment mentioning the helper by name must not
-    // false-satisfy this guard.
-    let check_pos = block.find("$(audio_marker_check_cmds").expect(
-        "#421: av_restart_record_and_emit_plan() must CALL the shared audio_marker_check_cmds \
-         self-check (same risk class as #420 — a dropped/mistyped flag or a busy ALSA device \
-         must abort the AV_RESTART_GATE run, never silently record an unmeasured pair)",
-    );
-    assert!(
-        check_pos > launch_pos,
-        "#421: the self-check must run AFTER the painter launch. Got block:\n{block}"
-    );
-
-    // The self-check call must be inside av_restart_record_and_emit_plan() itself (before the
-    // function's closing brace), i.e. it gates BOTH the 'before' and 'after' recordings — not a
-    // one-off check bolted on only at the call site.
-    let record_start_local = block
-        .find("python3 \"$HERE/obs_phase2.py\" record")
-        .expect("#421: expected the OBS StartRecord call inside av_restart_record_and_emit_plan");
-    assert!(
-        check_pos < record_start_local,
-        "#421: the self-check must run BEFORE the gate starts OBS recording — a check that \
-         fires after recording already started is too late to prevent an unmeasured run. \
-         Got block:\n{block}"
     );
 }
 
@@ -430,39 +374,5 @@ eval "$snippet"
          runs, exiting right after the #420 RUNNING PASS line with zero further output. \
          exit={:?} stdout={stdout:?} stderr={stderr:?}",
         out.status.code()
-    );
-}
-
-/// Both real call sites must pass their known marker-log path as the 4th positional argument, so
-/// the #431 hardening actually applies in production — not merely available-but-unused.
-#[test]
-fn rig_mode_and_recording_e2e_pass_marker_log_to_the_check() {
-    let rig_mode = read("scripts/rig-mode.sh");
-    let check_line = rig_mode
-        .lines()
-        .find(|l| l.contains("$(audio_marker_check_cmds"))
-        .expect("#431: expected the audio_marker_check_cmds call in rig-mode.sh");
-    assert!(
-        check_line.contains("\"$marker_log\""),
-        "#431: rig-mode.sh's call must pass $marker_log as the 4th arg so the emission check has \
-         a real path to poll. Got:\n{check_line}"
-    );
-
-    let recording_e2e = read("scripts/recording-e2e.sh");
-    let block_pos = recording_e2e
-        .find("AV_RESTART_GATE:-0")
-        .expect("#137 AV_RESTART_GATE block must exist");
-    let check_pos = recording_e2e[block_pos..]
-        .find("$(audio_marker_check_cmds")
-        .map(|i| i + block_pos)
-        .expect("#431: expected the audio_marker_check_cmds call in the AV_RESTART_GATE block");
-    let check_line_e2e = recording_e2e[check_pos..]
-        .lines()
-        .next()
-        .unwrap_or_default();
-    assert!(
-        check_line_e2e.contains("av-restart-markers.csv"),
-        "#431: recording-e2e.sh's AV_RESTART_GATE call must pass the painter's own \
-         /tmp/av-restart-markers.csv as the 4th arg. Got:\n{check_line_e2e}"
     );
 }

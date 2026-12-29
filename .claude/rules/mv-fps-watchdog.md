@@ -2,9 +2,7 @@
 paths:
   - "scripts/mv-fps-alert-watchdog.sh"
   - "scripts/lib/mv-fps-health.sh"
-  - "scripts/lib/mv-fps-preflight.sh"
   - "systemd/mv-fps-alert-watchdog.*"
-  - "tests/harness_mv_fps_preflight_1091.rs"
 ---
 
 # MV-fps observability + live alarm (#771 core, #1083 live watchdog)

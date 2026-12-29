@@ -599,21 +599,6 @@ def test_the_rig_test_mode_also_refuses_on_a_cam2_that_still_carries_the_drop_in
     assert r.returncode == 1 and "NEXT" not in r.stdout and "vdisplay" in r.stderr
 
 
-@pytest.mark.parametrize("owned", [False, True])
-@pytest.mark.parametrize("intercom", ["", "CAMERA_BOX_INTERCOM=off"])
-def test_the_e2e_burn_unit_stays_off_vdisplays_hdmi(tmp_path, owned, intercom):
-    lib, box = SCRIPTS / "lib/cambox-intercom-burn.sh", _box(tmp_path)
-    owner = box["root"] / OWNER
-    if owned:
-        owner.parent.mkdir(parents=True)
-        owner.write_text("x")
-    _stub(box, "systemctl", f'#!/bin/bash\ncase " $* " in *" LoadState "*) echo loaded ;; *) echo "{intercom}" ;; esac\n')
-    text = _sh("cambox_intercom_burn_setenv_resolve_cmd", lib=lib, env={"DISPLAY_OWNER_DROPIN": str(owner)}).stdout
-    r = fk.run_text(box, text + 'printf "<%s>" $CAMBOX_INTERCOM_BURN_SETENV', strict="set -euo pipefail")
-    want = ([f"--setenv={intercom}"] if intercom else []) + (["--setenv=CAMERA_BOX_NO_DISPLAY=1"] if owned else [])
-    assert re.findall(r"<(--[^>]*)>", r.stdout) == want, r.stdout + r.stderr
-
-
 # --- the grades ---------------------------------------------------------------------------------------------
 
 def _tree_with(tmp_path, *on):

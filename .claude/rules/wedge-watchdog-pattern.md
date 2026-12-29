@@ -1,6 +1,5 @@
 ---
 paths:
-  - "scripts/lib/camera-box-deadman.sh"
   - "scripts/lib/cam2-painter-deadman.sh"
 ---
 

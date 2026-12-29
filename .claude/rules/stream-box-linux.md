@@ -3,14 +3,9 @@ paths:
   - "scripts/lib/stream-box.sh"
   - "scripts/lib/obs-box-lease-host.sh"
   - "scripts/lib/audio-presence-preflight.sh"
-  - "scripts/lib/marker-decodability-preflight.sh"
-  - "scripts/lib/bundle-state-selfheal.sh"
   - "scripts/lib/shell-quote.sh"
-  - "scripts/lib/stream-lx-verdict.sh"
-  - "scripts/recording-verdict-on-stream-snv.sh"
   - "tests/python/*1462*"
   - "tests/python/*1474*"
-  - "scripts/av-soak.sh"
   - "scripts/lipsync-test-mode.sh"
 ---
 

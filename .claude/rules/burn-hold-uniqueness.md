@@ -1,7 +1,6 @@
 ---
 paths:
   - "scripts/event-forensics-dossier.py"
-  - "scripts/residual_churn_attribution.py"
 ---
 
 # Burn-id contiguity is PRESENCE-ONLY — a repeating/freezing hop needs the separate max-hold term (#870)

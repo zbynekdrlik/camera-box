@@ -1,7 +1,5 @@
 ---
 paths:
-  - "tests/genlock_jxs_state_parity_1387.rs"
-  - "tests/genlock_jxs_indicator_1387.rs"
   - "scripts/lib/strih-jxs-verify.sh"
   - "tests/python/test_strih_jxs_verify_1387.py"
   - "scripts/lib/cambox-jxs-target.sh"
@@ -19,13 +17,6 @@ paths:
   - "tests/python/test_jxs_camera_pick_1387.py"
   - "scripts/lib/program-inputs.sh"
   - "tests/python/test_program_inputs_1387.py"
-  - "scripts/jxs_link_continuity.py"
-  - "scripts/lib/jxs-link-continuity.sh"
-  - "scripts/e2e_report_jxs_link.py"
-  - "tests/python/test_jxs_link_continuity_1387.py"
-  - "tests/python/test_jxs_link_continuity_e2e_1387.py"
-  - "tests/python/test_e2e_report_jxs_link_1387.py"
-  - "tests/python/jxs_link_fakes_1387.py"
 ---
 
 # The cambox JPEG XS link (issue 1387, slices 1, 1b, 2 + 3, and the in-OBS indicator)

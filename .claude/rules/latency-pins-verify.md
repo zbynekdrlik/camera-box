@@ -1,7 +1,6 @@
 ---
 paths:
   - "scripts/latency_pins_verify.py"
-  - "scripts/latency_pins_snapshot.py"
   - "scripts/apply_latency_pins.py"
   - "scripts/imag_latency_enforce.py"
   - "scripts/latency-pins-baseline.json"

@@ -39,7 +39,6 @@ LIB = SCRIPTS / "lib" / "cambox-egress-pacing.sh"
 UNIT = REPO / "systemd" / "cambox-egress-pacing.service"
 SETUP_DEVICE = SCRIPTS / "setup-device.sh"
 VERIFY_DEVICE = SCRIPTS / "verify-device.sh"
-E2E = SCRIPTS / "recording-e2e.sh"
 
 # Real `tc qdisc show dev <if>` output read live from cam7 on 30.9.2026 (the supervisor's read,
 # issue 1242 dispatch): the paced root, and the unpaced default of a fresh boot.
@@ -49,12 +48,6 @@ CAM7_PACED = (
     "refill_delay 40ms timer_slack 10us horizon 10s horizon_drop"
 )
 CAM7_UNPACED = "qdisc pfifo_fast 0: root refcnt 2 bands 3 priomap 1 2 2 2 1 2 0 0 1 1 1 1 1 1 1 1"
-# A plain `fq` with the kernel defaults (no maxrate) -- the qdisc is fq, but nothing is paced.
-FQ_NO_MAXRATE = (
-    "qdisc fq 8001: root refcnt 2 limit 10000p flow_limit 100p buckets 1024 orphan_mask 1023 "
-    "quantum 3028b initial_quantum 15140b low_rate_threshold 550Kbit refill_delay 40ms "
-    "timer_slack 10us horizon 10s horizon_drop"
-)
 # A multi-queue NIC's default: an `mq` root with per-queue children.
 MQ_DEFAULT = (
     "qdisc mq 0: root \n"
@@ -901,51 +894,3 @@ def test_verify_device_ap_names_the_fix_for_a_box_that_only_needs_a_start(tmp_pa
 # =================================================================================================
 # The E2E [0/8] row: report-only, one line per vetted cambox, never aborts
 # =================================================================================================
-
-def _e2e(tmp_path, targets, boxes, pre=""):
-    fk = _fakes(tmp_path)
-    for ip, block in boxes.items():
-        (tmp_path / "ssh" / f"{ip}.txt").write_text(block)
-    return _lib(f'{pre}\ncambox_egress_pacing_e2e_report "$TARGETS" pw\necho "AFTER rc=$?"',
-                env={**fk, "TARGETS": targets})
-
-
-def test_e2e_report_reads_every_target_and_never_aborts(tmp_path):
-    r = _e2e(tmp_path, "cam1=10.0.0.61 cam3=10.0.0.63 cam7=10.0.0.67",
-             {"10.0.0.61": _block(), "10.0.0.63": _block(qdisc=CAM7_UNPACED + "|")})
-    assert "AFTER rc=0" in r.stdout, r.stdout + r.stderr
-    out = r.stdout
-    assert "[0/8]" in out and "report-only" in out
-    assert re.search(r"(?m)^    ok: cam1 .*fq", out), out
-    assert re.search(r"(?m)^    WARNING: cam3 .*pfifo_fast", out), out
-    assert re.search(r"(?m)^    WARNING: cam7 .*UNKNOWN", out), out
-    assert "1 ok, 2 warning" in out
-    # Review round 1: the row names the matching fix (cam3's unit ran, the qdisc changed after),
-    # never a blanket "not permanent".
-    assert re.search(r"(?m)^    WARNING: cam3 .*systemctl restart cambox-egress-pacing", out), out
-    assert "not permanent" not in out, out
-
-
-def test_e2e_report_skips_an_acked_box(tmp_path):
-    pre = 'cambox_offline_ack_is_acked() { [ "$1" = cam5 ]; }'
-    r = _e2e(tmp_path, "cam1=10.0.0.61 cam5=10.0.0.65", {"10.0.0.61": _block()}, pre=pre)
-    assert "AFTER rc=0" in r.stdout
-    assert re.search(r"(?m)^    skip: cam5 ", r.stdout), r.stdout
-    assert not any("10.0.0.65" in a for a in _argv(tmp_path, "sshpass"))
-
-
-def test_e2e_report_with_no_targets_is_one_note(tmp_path):
-    r = _e2e(tmp_path, "", {})
-    assert "AFTER rc=0" in r.stdout and "no cambox" in r.stdout
-
-
-def test_recording_e2e_calls_the_row_once_after_leg_health_before_the_optical_preflight():
-    text = _read(E2E)
-    assert re.search(r'(?m)^\. "\$HERE/lib/cambox-egress-pacing\.sh"', text)
-    call = 'cambox_egress_pacing_e2e_report "$LEG_HEALTH_TARGETS" "$CAM_PW"'
-    assert text.count(call) == 1
-    at = text.find(call)
-    assert text.find("for _lht in $LEG_HEALTH_TARGETS; do") < at
-    assert at < text.find('echo "[0/8] optical head-end blur/shutter preflight')
-    line = text[text.rfind("\n", 0, at) + 1:text.find("\n", at)]
-    assert line.strip() == call, "a plain statement: its report-only output, never an exit"

@@ -8,7 +8,6 @@ paths:
   - "scripts/lib/genlock-windows-pin.sh"
   - "tests/python/test_obs_release_windows_1505.py"
   - "scripts/deploy-genlock-fleet.sh"
-  - "scripts/lib/e2e-linux-bytes.sh"
   - "scripts/lib/version-integrity-vendor-pin.sh"
   - "tests/obs_pin_1487.rs"
   - "tests/python/test_obs_release_1487.py"

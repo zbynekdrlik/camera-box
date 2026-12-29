@@ -203,20 +203,3 @@ strih_log_since_line() {
   _strih_log_read "${1:-}" "${2:-}" "${3:-}" since "${4:-}" "${5:-${STRIH_LOG_READ_TIMEOUT:-20}}"
 }
 
-# issue 1534: the newest log's `name<TAB>bytes` (ident) and the whole-session genlock filter (session).
-strih_log_ident() {
-  _strih_log_read "${1:-}" "${2:-}" "${3:-}" ident "" "${4:-${STRIH_LOG_READ_TIMEOUT:-20}}"
-}
-
-strih_log_session() {
-  _strih_log_read "${1:-}" "${2:-}" "${3:-}" session "" "${4:-${STRIH_LOG_READ_TIMEOUT:-20}}"
-}
-
-# issue 1569: the newest log's first `dante-input start:` / `status:` lines, `grep -n` numbered (Linux only).
-strih_log_dante_head() {
-  _strih_log_read "${1:-}" "${2:-}" "${3:-}" dantehead "" "${4:-${STRIH_LOG_READ_TIMEOUT:-20}}"
-}
-
-strih_log_tail() {
-  _strih_log_read "${1:-}" "${2:-}" "${3:-}" tail "${4:-}" "${5:-${STRIH_LOG_READ_TIMEOUT:-20}}"
-}

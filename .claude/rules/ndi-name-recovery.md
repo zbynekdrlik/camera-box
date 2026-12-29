@@ -1,13 +1,9 @@
 ---
 paths:
-  - "scripts/strih_mv_scenes.py"
   - "scripts/set-ndi-mapping.py"
   - "scripts/obs_phase2.py"
-  - "scripts/lib/ndi-name-selfheal.sh"
-  - "tests/python/test_strih_mv_scenes_reattach_1158.py"
   - "tests/python/test_ndi_mapping_heal_1158.py"
   - "tests/python/test_obs_phase2_reenforce_ndi_name_1158.py"
-  - "tests/harness_ndi_name_selfheal_1158.rs"
   - "tests/python/test_obs_phase2_receiver_liveness_1180.py"
   - "tests/python/test_ndi_mapping_verify_live_1180.py"
 ---

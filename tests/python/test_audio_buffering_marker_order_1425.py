@@ -32,7 +32,6 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
 import test_obs_audio_buffering_1425 as ab  # noqa: E402  (log lines from the SHIPPED C format strings)
-from test_obs_audio_buffering_1425 import rig  # noqa: E402,F401  (the fake-sshpass E2E fixture)
 # issue 1584: the SNV boxes' addresses are read from their facts (the renumber), never typed here.
 from snv_facts_1584 import STRIH_SNV as STRIH  # noqa: E402
 
@@ -178,21 +177,6 @@ def test_item_48_names_a_running_obs_older_than_the_marker(tmp_path):
     r = _bash(body, "0", home, log)
     assert r.returncode == 0, r.stderr
     assert r.stdout.startswith("FAIL (audio-buffering) the running OBS started before"), r.stdout
-
-
-def test_the_e2e_row_names_a_running_obs_older_than_the_marker(rig):
-    home = rig["boxes"] / ab.STRIH_IP
-    logs = home / ".config" / "obs-studio" / "logs"
-    for f in logs.iterdir():
-        f.unlink()
-    log = logs / _log_name(T0)
-    log.write_text(ab.notdet() + "\n")
-    os.utime(log, (T0 + 30, T0 + 30))
-    os.utime(home / MARKER_REL, (T0 + 11, T0 + 11))
-    r = ab._gate(rig)
-    assert r.stdout.strip().endswith("rc=1"), r.stdout + r.stderr
-    assert f"strih-snv ({STRIH}) audio buffering NOT deterministic: the running OBS started before" in r.stderr
-    assert "ok: stream-snv audio buffering FIXED 0 ms" in r.stdout
 
 
 # --- the deploy read-back -------------------------------------------------------------------------------------

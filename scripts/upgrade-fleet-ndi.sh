@@ -32,9 +32,6 @@
 #     FATAL/panic lines, AND the active runtime version must read back as the candidate. Any
 #     verification failure triggers an automatic rollback + restart, then the camera is recorded
 #     as failed (the fleet loop continues to the next camera — one bad box doesn't abort the run)
-#   - optional --e2e-verify additionally runs the existing zero-loss loopback E2E
-#     (scripts/loopback-e2e.sh) per camera after the swap, rolling back on a burn-decode failure
-#     too — heavier, off by default
 #
 # Usage:
 #   scripts/upgrade-fleet-ndi.sh --so-path /path/to/libndi.so.6.3.2 [options]
@@ -49,7 +46,6 @@
 #                       instead of riding on a symlink-layout box's green result)
 #   --force             allow a downgrade (candidate version <= currently-active version)
 #   --dry-run           read + compare versions on every camera, change nothing
-#   --e2e-verify         after a successful swap, also run scripts/loopback-e2e.sh per camera
 #
 # Env:
 #   SSH_PASS        camera root password (default: newlevel)
@@ -342,7 +338,6 @@ SET="${CAMERA_SET:-$CAMERA_ACTIVE_SET}"
 CANARY_OVERRIDE=""
 FORCE=0
 DRY_RUN=0
-E2E_VERIFY=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -351,7 +346,6 @@ while [ $# -gt 0 ]; do
     --canary)    CANARY_OVERRIDE="${2:?--canary needs a camera name}"; shift 2 ;;
     --force)     FORCE=1; shift ;;
     --dry-run)   DRY_RUN=1; shift ;;
-    --e2e-verify) E2E_VERIFY=1; shift ;;
     -h|--help)   usage; exit 0 ;;
     *) echo "upgrade-fleet-ndi: unknown arg '$1'" >&2; exit 2 ;;
   esac
@@ -528,17 +522,6 @@ attention immediately"
     fi
     FAILED+=("$cam(verify-failed-rolled-back)")
     return 1
-  fi
-
-  if [ "$E2E_VERIFY" -eq 1 ]; then
-    info "[$cam] running loopback E2E burn-decode verification..."
-    if ! CAM="$cam" "$HERE/loopback-e2e.sh"; then
-      warn "[$cam] E2E burn-decode FAILED after upgrade — rolling back to $old_base"
-      ssh_box "$ip" "$(ndi_rollback_remote "$NDI_DEST_DIR" "$old_base" "$link_kind")" >/dev/null || true
-      FAILED+=("$cam(e2e-failed-rolled-back)")
-      return 1
-    fi
-    log "[$cam] E2E burn-decode OK on $NEW_VER"
   fi
 
   log "[$cam] upgraded $cur_ver -> $NEW_VER, verified"

@@ -16,7 +16,6 @@ TAG = "v9.9.9"
 COMMIT = "c" * 40
 
 
-
 def _sha(p):
     return hashlib.sha256(Path(p).read_bytes()).hexdigest()
 
@@ -215,8 +214,5 @@ def test_every_deploy_path_takes_the_pinned_release():
 
 
 def test_the_linux_gates_grade_against_the_pin():
-    assert "_e2e_linux_bytes_pinned_manifest" in (REPO / "scripts/lib/e2e-linux-bytes.sh").read_text()
-    assert "manifest_autosource_fetch" not in (REPO / "scripts/lib/e2e-linux-bytes.sh").read_text().split(
-        "e2e_linux_bytes_gather() {", 1)[1]
     assert "the pinned obs release %s" in (REPO / "scripts/lib/version-integrity-vendor-pin.sh").read_text()
     assert "OBS_RELEASE_OBS_STUDIO_VERSION" in (REPO / "scripts/drift-guard.sh").read_text()

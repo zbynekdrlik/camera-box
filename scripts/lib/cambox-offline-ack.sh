@@ -57,14 +57,6 @@ cambox_offline_ack_is_acked() {
   return 1
 }
 
-# cambox_offline_ack_note BOX -> the loud, greppable preflight NOTE line for an acked-offline box
-# (item 1's contract: "prints a prominent NOTE line... so no report can claim full coverage").
-cambox_offline_ack_note() {
-  local box="$1" reason
-  reason="$(cambox_offline_ack_reason "$box")"
-  echo "[preflight] NOTE: ${box} EXCLUDED — operator-acknowledged offline (${reason})"
-}
-
 # cambox_offline_ack_stale_message BOX -> the loud FAIL message when a box named in
 # CAMBOX_OFFLINE_ACK is ACTUALLY REACHABLE (a stale ack that must never silently outlive the
 # outage it was written for -- the ack has to be removed once the box returns, per #758's
@@ -112,42 +104,3 @@ cambox_offline_ack_effective() {
   printf '%s' "$entries"
 }
 
-# cambox_offline_ack_decide STATUS ACKED -> "ok" | "stale" | "exclude" | "fail" — the single
-# source of truth for the preflight decision matrix (STATUS = healthy|unhealthy|unreachable,
-# ACKED = 1|0). Replaces scattered inline if/else in recording-e2e.sh's [0/8] loop:
-#   healthy    + unacked -> ok       (proceed normally, exactly like today)
-#   healthy    + acked   -> stale    (the fleet came back and nobody updated the ack — loud)
-#   unhealthy  + acked   -> exclude  (#827 fix: reachable-but-broken, e.g. cam4 — proceed, named)
-#   unhealthy  + unacked -> fail     (exactly like today)
-#   unreachable+ acked   -> exclude  (exactly like today)
-#   unreachable+ unacked -> fail     (exactly like today)
-#   anything else (unknown STATUS)  -> fail (never silently OK on an unrecognized status)
-cambox_offline_ack_decide() {
-  local status="${1:-}" acked="${2:-0}"
-  case "$status" in
-  healthy)
-    if [ "$acked" = "1" ]; then echo "stale"; else echo "ok"; fi
-    ;;
-  unhealthy | unreachable)
-    if [ "$acked" = "1" ]; then echo "exclude"; else echo "fail"; fi
-    ;;
-  *)
-    echo "fail"
-    ;;
-  esac
-}
-
-# cambox_offline_ack_excluded_json BOXES -> a JSON array `[{"box":"cam4","reason":"..."}, ...]`
-# for embedding into the run's verdict JSON (recording-e2e.sh jq-merges this into $REPORT_JSON as
-# .excluded_cams after the merge writes it) -- so a partial-fleet run can NEVER be read back as
-# "full-fleet clean" from the JSON alone (#827 acceptance). BOXES is a space-separated box-name
-# list (as PREFLIGHT_EXCLUDED_CAMS accumulates it); reasons come from CAMBOX_OFFLINE_ACK via
-# cambox_offline_ack_reason. Requires jq (already a repo dependency, see e2e-discord-report.sh).
-cambox_offline_ack_excluded_json() {
-  local boxes="${1:-}" box reason out="[]"
-  for box in $boxes; do
-    reason="$(cambox_offline_ack_reason "$box")"
-    out="$(printf '%s' "$out" | jq --arg b "$box" --arg r "$reason" '. + [{"box":$b,"reason":$r}]')"
-  done
-  printf '%s' "$out"
-}
