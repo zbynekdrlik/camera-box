@@ -8,7 +8,6 @@ paths:
   - "scripts/dantesync-gate.sh"
   - "scripts/clock-offset-guard.sh"
   - "scripts/*_calibrate.py"
-  - "scripts/recording-e2e.sh"
   - "scripts/rig-mode.sh"
   - "scripts/*-alert-watchdog.sh"
   - "scripts/lib/rig-lease.sh"

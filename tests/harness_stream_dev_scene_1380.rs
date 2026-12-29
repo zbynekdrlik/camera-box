@@ -36,42 +36,6 @@ fn the_lib_declares_the_two_scene_names_once() {
 }
 
 #[test]
-fn recording_e2e_records_the_development_scene_seeded_before_4_8() {
-    let s = read("scripts/recording-e2e.sh");
-    assert!(
-        s.contains(". \"$HERE/lib/stream-dev-scene.sh\""),
-        "recording-e2e.sh must source the stream development-scene lib"
-    );
-    assert!(
-        s.contains(r#"STREAM_PROG_SCENE="${STREAM_PROG_SCENE:-$STREAM_DEV_SCENE_DEFAULT}""#),
-        "the E2E stream program scene must default to the development scene"
-    );
-    assert!(
-        !s.contains(":-PRO}"),
-        "no stream program default may name the production scene PRO"
-    );
-    let seed = s
-        .find("stream_dev_scene_ensure \"$HERE\" \"$STREAM\"")
-        .expect("recording-e2e.sh must seed the development scene on the stream box");
-    let strih_route = s
-        .find("STRIH_OUT=$(python3 \"$HERE/obs_phase2.py\" prod-scene")
-        .expect("the [4/8] strih prod-scene route must still exist");
-    let stream_route = s
-        .find("_stream_prod_scene_args=(prod-scene --host \"$STREAM\"")
-        .expect("the [4/8] stream prod-scene route must still exist");
-    assert!(
-        seed < strih_route && seed < stream_route,
-        "the seeder must run before [4/8] touches any program scene"
-    );
-    let seed_line = &s[seed..seed + s[seed..].find('\n').unwrap()];
-    assert!(
-        seed_line.contains("\"$STREAM_PROG_SCENE\"")
-            && seed_line.contains("\"$STREAM_PRODUCTION_SCENE_DEFAULT\""),
-        "the seeder must nest the production scene in $STREAM_PROG_SCENE: {seed_line}"
-    );
-}
-
-#[test]
 fn rig_mode_programs_only_the_development_scene_on_stream() {
     let s = read("scripts/rig-mode.sh");
     assert!(s.contains(". \"$RIG_MODE_DIR/lib/stream-dev-scene.sh\""));

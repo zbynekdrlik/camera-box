@@ -5,7 +5,6 @@ paths:
   - "tests/measurement_clip_decode_1404.rs"
   - "tests/fixtures/measurement-clip-1404/**"
   - "tests/av_run_pairing_clip_1404.rs"
-  - "tests/av_sync_dock_reserved_origin_1404.rs"
 ---
 
 # The camera-box measurement clip (issue 1404 Task 5 part a)

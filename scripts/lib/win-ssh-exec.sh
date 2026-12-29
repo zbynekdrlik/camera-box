@@ -27,52 +27,6 @@ win_ssh_ps_encoded_command() {
   printf '%s' "$1" | iconv -f UTF-8 -t UTF-16LE | base64 -w0
 }
 
-# onbox_decode_priority_class -- issue 1260. Pure/testable (no network): resolve+validate the
-# on-box `recording-verdict.exe --extract-partial` decode's Windows PriorityClass from
-# $E2E_ONBOX_DECODE_PRIORITY, one shared place both scripts/recording-verdict-on-strih.sh and
-# -on-stream.sh source (they already source this whole file unconditionally at file scope).
-#
-# WHY (issue 1260): the on-strih/on-stream post-E2E decode runs for ~20 minutes, competing 1:1 for
-# CPU with the LIVE `obs64` process on the SAME box -- correlated in the strih OBS
-# `multiview-audit` log with a rendered_fps collapse (supervisor comment 5518052846: 0-3
-# dips/10min idle vs 89-117 dips/10min during exactly the decode windows, program `lagged=0`
-# throughout -- Multiview is the victim, program is not). issue 767 already solved the SAME class
-# for imag-nb (`nice -n 19` in build_onimag_command); this brings the two Windows planners up to
-# that shape via a PowerShell host-process PriorityClass (the &-invoked recording-verdict.exe
-# child inherits it -- Win32 CreateProcess semantics).
-#
-# Default BelowNormal, with NO opt-out -- owner rule: a needed property is default-on, never a
-# forgettable toggle. `${VAR:-BelowNormal}` defaults on BOTH unset and empty (an empty override is
-# silently treated as "not set", never a warning -- only a genuinely non-matching value warns
-# below). An invalid value falls back to BelowNormal too, printing a WARNING naming the rejected
-# value on stderr (fail-safe: never silently swallow a typo'd override, and never let an
-# unrecognized string reach the emitted PowerShell text -- a bad string DOES parse fine as PS
-# syntax, but the string->ProcessPriorityClass CONVERSION fails at RUNTIME on the box; under the
-# default $ErrorActionPreference the assignment statement fails but the following `&`-call still
-# runs, silently AT NORMAL priority -- i.e. an unvalidated typo would silently defeat the whole
-# fix rather than abort anything, which is exactly why this is validated dev1-side first).
-onbox_decode_priority_class() {
-  local v="${E2E_ONBOX_DECODE_PRIORITY:-BelowNormal}"
-  case "$v" in
-    Idle|BelowNormal|Normal) printf '%s' "$v" ;;
-    *)
-      echo "WARNING: E2E_ONBOX_DECODE_PRIORITY=\"$v\" is not one of Idle|BelowNormal|Normal -- using BelowNormal" >&2
-      printf '%s' "BelowNormal"
-      ;;
-  esac
-}
-
-# win_ssh_basename <windows-path> -- the filename component of a WINDOWS path (backslash- or
-# forward-slash-separated). Plain bash `basename` splits ONLY on `/` -- fed a backslash Windows
-# path (e.g. `C:\camera-box\verdict-out\strih-partial-12345.json`), it finds no `/` and returns
-# the WHOLE STRING unchanged (live-verified live-CI bug, #703, 2026-07-11: the pulled-back local
-# destination became the literal nonsense path `$LOCAL_OUT_DIR/C:\camera-box\verdict-out\...`).
-# Pure string function, no network.
-win_ssh_basename() {
-  local p="${1//\\//}" # normalize backslashes to / first (matches win_ssh_scp_source_path)
-  printf '%s' "${p##*/}"
-}
-
 # win_ssh_run <user> <pw> <host> <ps-command-text> -- run a PowerShell command on a Windows
 # box over ssh via -EncodedCommand. BLOCKS until the remote command exits; stdout/stderr
 # stream through ssh in real time. A direct ssh exec has NO idle timeout (unlike the win-*
@@ -86,12 +40,6 @@ win_ssh_run() {
   sshpass -p "$pw" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=10 \
     -o ServerAliveInterval=30 -o ServerAliveCountMax=20 \
     "${user}@${host}" "powershell -NoProfile -NonInteractive -EncodedCommand $enc"
-}
-
-# win_ssh_upload <user> <pw> <host> <local-path> <remote-windows-path>
-win_ssh_upload() {
-  local user="$1" pw="$2" host="$3" local="$4" remote="$5"
-  sshpass -p "$pw" scp -o StrictHostKeyChecking=no -o ConnectTimeout=10 "$local" "${user}@${host}:${remote}"
 }
 
 # win_ssh_scp_source_path <windows-path> -- live-verified fix (2026-07-11, #703 real-CI-run
@@ -117,20 +65,3 @@ win_ssh_download() {
   sshpass -p "$pw" scp -o StrictHostKeyChecking=no -o ConnectTimeout=10 "${user}@${host}:${scp_remote}" "$local"
 }
 
-# win_ssh_download_dir <user> <pw> <host> <remote-windows-dir> <local-dir-parent> -- scp -r a
-# directory FROM a Windows box (the #186 pixel-proof dir). Caller checks existence first via
-# win_ssh_path_exists (best-effort -- absent on a clean run).
-win_ssh_download_dir() {
-  local user="$1" pw="$2" host="$3" remote="$4" local_parent="$5"
-  local scp_remote
-  scp_remote="$(win_ssh_scp_source_path "$remote")"
-  sshpass -p "$pw" scp -o StrictHostKeyChecking=no -o ConnectTimeout=10 -r "${user}@${host}:${scp_remote}" "$local_parent"
-}
-
-# win_ssh_path_exists <user> <pw> <host> <remote-windows-path> -- true (0) iff the path
-# exists on the box (file or dir; cmd.exe `if exist` handles both).
-win_ssh_path_exists() {
-  local user="$1" pw="$2" host="$3" remote="$4"
-  sshpass -p "$pw" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=10 "${user}@${host}" \
-    "if exist \"$remote\" (exit 0) else (exit 1)"
-}

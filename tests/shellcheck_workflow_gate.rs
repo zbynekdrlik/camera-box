@@ -177,12 +177,11 @@ fn shellcheck_pin_is_a_sha256_checked_release_new_enough_for_the_directive_1395(
 /// files is the measured list: a new file needs a measurement, never a copy-paste.
 #[test]
 fn extended_analysis_off_only_in_the_measured_entry_scripts_with_a_reason_1395() {
-    const MEASURED: [&str; 11] = [
+    const MEASURED: [&str; 10] = [
         "scripts/deploy-genlock-fleet.sh",
         "scripts/lib/strih-cambox-log-sink.sh",
         "scripts/lib/strih-provision.sh",
         "scripts/lib/strih-snv-deploy.sh",
-        "scripts/recording-e2e.sh",
         "scripts/rig-mode.sh",
         "scripts/setup-device.sh",
         "scripts/setup-strih.sh",

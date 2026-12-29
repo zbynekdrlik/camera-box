@@ -36,15 +36,6 @@ def test_the_version_gate_still_reads_the_release_part():
     assert r.stdout.strip() == "1.8.31", r
 
 
-def test_the_parity_align_still_reads_the_release_part():
-    r = _bash(
-        'set -euo pipefail; . "$1"; cambox_align_version_from_output "$2"',
-        str(SCRIPTS / "lib" / "camera-box-parity-align.sh"),
-        LINE,
-    )
-    assert r.stdout.strip() == "1.8.31", r
-
-
 def _vd_format(value):
     text = (SCRIPTS / "verify-device.sh").read_text()
     start = text.index("version_is_valid_format() {")

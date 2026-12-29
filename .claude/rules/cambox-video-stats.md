@@ -1,7 +1,6 @@
 ---
 paths:
   - "scripts/capture_loss_decision.py"
-  - "tests/python/test_capture_loss_watchdog_1592.py"
   - "scripts/cadence-alert-watchdog.sh"
 ---
 

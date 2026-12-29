@@ -293,7 +293,7 @@ def snapshot(host: str, password: str, rounds: int, width: int, height: int) -> 
 
     # DRY: reuse the ONE CAMERA_ACTIVE_SET convention (never a literal cam1..7 range,
     # .claude/rules/camera-active-set.md). Local import keeps the pure logic cv2/ws-free.
-    from latency_pins_snapshot import active_camera_numbers
+    from camera_active_default import active_set_from_env
 
     result: dict = {
         "host": host,
@@ -330,7 +330,7 @@ def snapshot(host: str, password: str, rounds: int, width: int, height: int) -> 
 
         all_maps: list = []
         raw: dict = {}
-        for n in active_camera_numbers():
+        for n in [int(c[3:]) for c in active_set_from_env().replace(",", " ").split()]:
             cam = f"cam{n}"
             main_scene = f"Cam {n}"
             mv_scene = f"MV Cam {n}"

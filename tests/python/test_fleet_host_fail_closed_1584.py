@@ -147,34 +147,7 @@ def test_rig_mode_takes_an_explicit_address_when_the_fleet_lacks_the_row(tmp_pat
 
 # --- the report-only genlock audit snapshot ---------------------------------------------------------------------
 
-def test_the_genlock_audit_snapshot_names_a_missing_strih_row_and_reads_nothing(tmp_path):
-    reader = _exe(tmp_path / "reader.sh",
-                  "#!/usr/bin/env bash\nprintf '[%s]\\n' \"$1\" >> \"$READ_LOG\"\n"
-                  "printf \"%s\\n\" \"00:00:01.000: genlock-fifo audit 'NDI cam3': received=10 holds=1\"\n")
-    out = tmp_path / "before.txt"
-    r = _bash(tmp_path, 'set -e; . "$1"; genlock_audit_snapshot_capture before "$2"; echo "RC=$?"',
-              [SCRIPTS / "lib" / "genlock-audit-snapshot.sh", out],
-              {"OBS_FLEET": ONLY_STREAM, "GENLOCK_AUDIT_SNAPSHOT_READER_CMD": str(reader),
-               "READ_LOG": str(tmp_path / "read.log")})
-    assert "RC=0" in r.stdout, (r.stdout, r.stderr)  # report-only: fail-open
-    assert not (tmp_path / "read.log").exists(), "the strih log was read with no host"
-    assert not out.exists()
-    assert "strih-snv" in r.stderr and "STRIH" in r.stderr, r.stderr
-
 
 # --- the two verdict entry points -------------------------------------------------------------------------------
 
-def test_the_stream_verdict_refuses_a_fleet_without_the_stream_box(tmp_path):
-    r = _run(tmp_path, ["bash", SCRIPTS / "recording-verdict-on-stream.sh", "--stream-rec", r"C:\x.mkv"],
-             {"OBS_FLEET": ONLY_STRIH})
-    assert r.returncode != 0 and "stream box:" not in r.stdout, (r.stdout, r.stderr)
-    assert "stream-snv" in r.stderr and "STREAM_BOX" in r.stderr, r.stderr
 
-
-def test_the_strih_snv_verdict_refuses_a_fleet_without_the_strih_box(tmp_path):
-    exe = _exe(tmp_path / "recording-verdict", "#!/bin/sh\nexit 0\n")
-    r = _run(tmp_path, ["bash", SCRIPTS / "recording-verdict-on-strih-snv.sh", "--rec", "/home/newlevel/x.mkv",
-                        "--verdict-bin", exe, "--local-out-dir", tmp_path / "out"], {"OBS_FLEET": ONLY_STREAM})
-    assert r.returncode != 0, (r.stdout, r.stderr)
-    assert _dialed(tmp_path) == "", "the recording was pulled from no host"
-    assert "strih-snv" in r.stderr and "STRIH_LX_BOX" in r.stderr, r.stderr

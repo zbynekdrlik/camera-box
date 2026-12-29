@@ -42,7 +42,6 @@ LIB = ROOT / "scripts" / "lib" / "bkshading-relay-version.sh"
 DECISION = ROOT / "scripts" / "rig_dev_handover_decision.py"
 HANDOVER = ROOT / "scripts" / "rig-dev-handover-check.sh"
 CI = ROOT / ".github" / "workflows" / "ci.yml"
-ALIGN = ROOT / "scripts" / "lib" / "camera-box-parity-align.sh"
 DEPLOY_RELAY = ROOT / "scripts" / "bkshading-deploy-relay.sh"
 
 _OLD_RELAY = b"#!/bin/bash\necho 'bkshading-relay 1.7.0-dev.810'\n"
@@ -306,11 +305,6 @@ def _job(text, name):
     while nxt != -1 and text[nxt + 3] == " ":
         nxt = text.find("\n  ", nxt + 1)
     return text[start:nxt if nxt != -1 else len(text)]
-
-
-def test_the_e2e_parity_align_deploys_camera_box_only():
-    s = ALIGN.read_text()
-    assert '--binary "$bin" --no-relay' in s, "the [0/8] align holds the E2E lease and the relay is paused"
 
 
 # ---- review round 1 ------------------------------------------------------------------------------ #

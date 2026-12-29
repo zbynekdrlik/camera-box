@@ -67,15 +67,3 @@ fn rig_mode_event_routes_burn_off_and_check_through_the_sweep() {
         "#938: the exhaustive sweep-off must be gated to EVENT (OFF) mode; TEST/ON stays pinned"
     );
 }
-
-#[test]
-fn recording_e2e_cleanup_and_normalize_route_through_the_sweep() {
-    let s = read("scripts/recording-e2e.sh");
-    // Count real INVOCATIONS, not the token (which also appears in this PR's comments).
-    let n = s.matches("obs_burn_filter.py\" sweep-off").count();
-    assert!(
-        n >= 2,
-        "#1011: recording-e2e must INVOKE obs_burn_filter.py sweep-off in BOTH cleanup restore AND \
-         [0/8] normalize (got {n})"
-    );
-}

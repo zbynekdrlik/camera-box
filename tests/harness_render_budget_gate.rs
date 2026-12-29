@@ -6,30 +6,11 @@
 //! never be silently dropped — the exact class of miss that let the 2026-07-02
 //! 60→27fps choke ship undetected).
 
-use std::fs;
 use std::path::Path;
 use std::process::Command;
 
 #[path = "support/capture_tools.rs"]
 mod capture_tools;
-
-fn read(p: &str) -> String {
-    let path = format!("{}/{}", env!("CARGO_MANIFEST_DIR"), p);
-    fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {path}: {e}"))
-}
-
-/// recording-e2e.sh MUST invoke the render-budget gate as a pre-record step, while burns
-/// are ON and the Multiview is open — the exact state that choked on 2026-07-02. Guards
-/// against the gate being removed or never wired.
-#[test]
-fn recording_e2e_sh_wires_render_budget_gate() {
-    let s = read("scripts/recording-e2e.sh");
-    assert!(
-        s.contains("render-budget-gate"),
-        "scripts/recording-e2e.sh must invoke the render-budget-gate before StartRecord \
-         (#405 strict render-fps gate — burns-ON + multiview-open state must hold the frame budget)."
-    );
-}
 
 /// The 2026-07-02 choke sample (strih 27fps/36ms burns-on) MUST fail the gate (exit 1),
 /// while a healthy strih(60/11) + stream(30/1.4) pair passes (exit 0). This is the

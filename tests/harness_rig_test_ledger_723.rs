@@ -399,20 +399,6 @@ fn rig_mode_sources_and_uses_the_ledger() {
     );
 }
 
-#[test]
-fn recording_e2e_sources_and_uses_the_ledger() {
-    let text = std::fs::read_to_string(manifest_dir().join("scripts/recording-e2e.sh")).unwrap();
-    assert!(
-        text.contains("lib/rig-test-ledger.sh"),
-        "recording-e2e.sh must source scripts/lib/rig-test-ledger.sh"
-    );
-    assert!(
-        text.contains("rig_test_ledger_register_remote_cmds"),
-        "recording-e2e.sh's own painter launch must register into the ledger too -- any \
-         harness/worker-started painter must be ledger-tracked, not just rig-mode.sh's"
-    );
-}
-
 // ---------------------------------------------------------------------------
 // #850 — Fixture must reap its child on the PANIC path, not only the happy path.
 // ---------------------------------------------------------------------------

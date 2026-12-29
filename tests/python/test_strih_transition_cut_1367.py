@@ -166,18 +166,4 @@ def test_restore_without_a_save_sends_nothing(monkeypatch, tmp_path):
 
 # ---- wiring in recording-e2e.sh ------------------------------------------------------------------
 
-def test_recording_e2e_forces_cut_before_the_first_strih_program_switch_and_restores_in_cleanup():
-    s = (_ROOT / "scripts" / "recording-e2e.sh").read_text()
-    assert '. "$HERE/lib/strih-transition.sh"' in s
-    force = s.find('strih_transition_force_cut "$HERE" "$STRIH"')
-    first_switch = s.find('STRIH_OUT=$(python3 "$HERE/obs_phase2.py" prod-scene --host "$STRIH"')
-    assert force != -1 and first_switch != -1 and force < first_switch
-    cleanup = s[s.find("cleanup() {"):]
-    cleanup = cleanup[:cleanup.find("\n}\n")]
-    assert 'strih_transition_restore "$HERE" "$STRIH"' in cleanup
 
-
-def test_the_lib_exposes_both_functions():
-    lib = (_ROOT / "scripts" / "lib" / "strih-transition.sh").read_text()
-    assert "strih_transition_force_cut()" in lib
-    assert "strih_transition_restore()" in lib

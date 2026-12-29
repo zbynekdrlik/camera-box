@@ -1,6 +1,5 @@
 ---
 paths:
-  - "scripts/recording-e2e.sh"
   - "scripts/rig-busy-gate.sh"
   - "scripts/lib/stray-session-check.sh"
   - "scripts/obs_phase2.py"

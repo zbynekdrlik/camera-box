@@ -114,21 +114,6 @@ fn imag_ip_direct_override_wins_over_imag_host_active() {
 }
 
 #[test]
-fn recording_e2e_sources_the_shared_imag_host_lib() {
-    let s = read("scripts/recording-e2e.sh");
-    assert!(
-        s.contains(". \"$HERE/imag-host.sh\""),
-        "#832: recording-e2e.sh must source scripts/imag-host.sh (the ONE declared imag host) \
-         instead of independently hardcoding IMAG_IP's default."
-    );
-    assert!(
-        !s.contains("IMAG_IP=\"${IMAG_IP:-10.77.9.182}\""),
-        "#832: recording-e2e.sh must no longer independently declare IMAG_IP's default -- it \
-         must derive it from the sourced scripts/imag-host.sh."
-    );
-}
-
-#[test]
 fn rig_mode_sources_the_shared_imag_host_lib() {
     let s = read("scripts/rig-mode.sh");
     assert!(
@@ -140,44 +125,6 @@ fn rig_mode_sources_the_shared_imag_host_lib() {
         !s.contains("IMAG_IP=\"${IMAG_IP:-10.77.9.182}\""),
         "#832: rig-mode.sh must no longer independently declare IMAG_IP's default -- it must \
          derive it from the sourced scripts/imag-host.sh."
-    );
-}
-
-#[test]
-fn preflight_projector_count_failure_names_the_imag_host_checked() {
-    // #832 requirement 4: a projector-count mismatch must name WHICH imag host was checked, so a
-    // future host mismatch reads as "checked the wrong box", not a mysterious projector count.
-    let s = read("scripts/recording-e2e.sh");
-    let fail_line = s
-        .lines()
-        .find(|l| l.contains("projector count is Multiview="))
-        .expect("#832: recording-e2e.sh must have the imag projector-count FAIL line");
-    assert!(
-        fail_line.contains("${IMAG_IP}") || fail_line.contains("$IMAG_IP"),
-        "#832: the projector-count FAIL message must name the imag host it checked (${{IMAG_IP}}). \
-         got: {fail_line}"
-    );
-}
-
-#[test]
-fn recording_e2e_passes_the_resolved_imag_host_to_recording_verdict_on_imag() {
-    // recording-verdict-on-imag.sh has its OWN independent IMAG_BOX default -- without this,
-    // the [8/8c] decode-on-imag step would keep ssh-ing to the OLD incumbent even after
-    // recording-e2e.sh itself correctly resolved the replacement.
-    let s = read("scripts/recording-e2e.sh");
-    // Anchor on the ACTUAL invocation (quoted "$HERE/..." call), not a bare substring match --
-    // a nearby explanatory comment mentioning the same script NAME would otherwise be the first
-    // (wrong) match for a naive `.find("recording-verdict-on-imag.sh")`.
-    let call = s
-        .find("\"$HERE/recording-verdict-on-imag.sh\"")
-        .expect("#832: recording-e2e.sh must call recording-verdict-on-imag.sh");
-    let line_start = s[..call].rfind('\n').map(|i| i + 1).unwrap_or(0);
-    let line = &s[line_start..call];
-    assert!(
-        line.contains("IMAG_BOX=\"$IMAG_IP\""),
-        "#832: recording-e2e.sh must pass IMAG_BOX=\"$IMAG_IP\" to recording-verdict-on-imag.sh \
-         so the [8/8c] decode step targets the SAME resolved imag host as the rest of the run. \
-         line:\n{line}"
     );
 }
 

@@ -2,7 +2,6 @@
 paths:
   - "scripts/imag_scenes.py"
   - "scripts/imag_record_encoder.py"
-  - "scripts/imag_record_stats_capture.py"
 ---
 
 # imag E2E record encoder — VAAPI-tex, its make-it-live mechanism, and the record-render observability (#1143)

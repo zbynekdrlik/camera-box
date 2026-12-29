@@ -5,7 +5,6 @@ paths:
   - "scripts/version-integrity-gate.sh"
   - "scripts/lib/version-integrity-vendor-pin.sh"
   - "scripts/lib/vendor-range.sh"
-  - "scripts/recording-e2e.sh"
   - "scripts/drift-guard.sh"
   - "tests/camera_box_version_gate.rs"
   - "tests/dantesync_version_gate.rs"

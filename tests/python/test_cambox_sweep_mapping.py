@@ -31,12 +31,6 @@ HERE = Path(__file__).parent
 SCRIPTS = HERE.parent.parent / "scripts"
 
 sys.path.insert(0, str(SCRIPTS))
-_switch_schedule_spec = importlib.util.spec_from_file_location(
-    "switch_schedule", SCRIPTS / "switch_schedule.py"
-)
-switch_schedule = importlib.util.module_from_spec(_switch_schedule_spec)
-sys.modules["switch_schedule"] = switch_schedule
-_switch_schedule_spec.loader.exec_module(switch_schedule)
 
 
 def _load_set_ndi_mapping():
@@ -66,77 +60,6 @@ def _scene_to_camera_from_active_map(active_set=None):
     return out
 
 
-def _extract_cambox_sweep_default_expr():
-    """Pull the CAMBOX_SWEEP default EXPRESSION straight out of recording-e2e.sh's
-    `CAMBOX_SWEEP="${CAMBOX_SWEEP:-<expr>}"` line. #827: <expr> is now `$(camera_active_sweep_pairs)`
-    (a live derivation from CAMERA_ACTIVE_SET), never a static literal -- resolved for real below."""
-    src = (SCRIPTS / "recording-e2e.sh").read_text()
-    m = re.search(r'CAMBOX_SWEEP="\$\{CAMBOX_SWEEP:-([^}]*)\}"', src)
-    assert m, "recording-e2e.sh: could not find the CAMBOX_SWEEP default assignment"
-    return m.group(1)
-
-
-def _resolve_cambox_sweep_default(active_set=None):
-    """#827: resolve CAMBOX_SWEEP's default for REAL — source camera-set.sh and let bash evaluate
-    the actual default expression extracted above, exactly as recording-e2e.sh does at runtime."""
-    import os
-
-    expr = _extract_cambox_sweep_default_expr()
-    script = (
-        f'set -euo pipefail\n. "{SCRIPTS}/camera-set.sh"\n'
-        f'printf %s "${{CAMBOX_SWEEP:-{expr}}}"\n'
-    )
-    env = os.environ.copy()
-    if active_set is not None:
-        env["CAMERA_ACTIVE_SET"] = active_set
-    out = subprocess.run(
-        ["bash", "-c", script], capture_output=True, text=True, check=True, env=env
-    )
-    return out.stdout
-
-
-def test_cambox_sweep_default_matches_canonical_active_ndi_mapping():
-    """Every (scene, label) pair the sweep defaults to must match the CURRENT #399/#827 pinned
-    ACTIVE mapping — a scene label pointing at the wrong camera silently mis-attributes that
-    camera's delivered frames to the wrong cambox in the zero-loss verdict."""
-    canonical = _scene_to_camera_from_active_map()
-    sweep_default = _resolve_cambox_sweep_default()
-    for scene, label in switch_schedule.parse_sweep(sweep_default):
-        assert scene in canonical, (
-            f"CAMBOX_SWEEP default references unknown scene {scene!r} "
-            f"(not in set-ndi-mapping.py's active_map())"
-        )
-        assert canonical[scene] == label, (
-            f"CAMBOX_SWEEP default says {scene!r} -> {label!r}, but the canonical #399/#827 "
-            f"active mapping (set-ndi-mapping.py active_map()) says {scene!r} -> "
-            f"{canonical[scene]!r}. The default sweep is now stale against the live NDI-input "
-            "pins — fix it or the switch-schedule will attribute frames to the wrong cambox."
-        )
-
-
-def test_cambox_sweep_default_covers_every_camera_in_the_canonical_active_mapping():
-    """#24/#312/#827: the default sweep must include EVERY camera in the canonical ACTIVE
-    mapping — a camera that drops out of the default (e.g. because it used to be down, or was
-    never wired) must be re-added once it's no longer excluded for a real reason.
-
-    #333 used to exclude CAM2 here (the physical dual-QR painter box) on the theory that "while
-    painting the monitor it does NOT capture/emit its OWN camera NDI" — but #291 (closed
-    2026-06-28) fixed exactly that: cam2's camera-box daemon keeps CAPTURING + EMITTING its own
-    NDI feed throughout a TEST run (only its framebuffer is freed for the separate painter
-    process). #312 corrected the stale exclusion: cam2's OWN chain is now ALSO swept + digitally
-    burn-measured, exactly like every other camera in the fleet."""
-    canonical = _scene_to_camera_from_active_map()
-    expected_cameras = set(canonical.values())
-
-    sweep_default = _resolve_cambox_sweep_default()
-    swept_cameras = {label for _scene, label in switch_schedule.parse_sweep(sweep_default)}
-
-    assert swept_cameras == expected_cameras, (
-        f"CAMBOX_SWEEP default covers {sorted(swept_cameras)}, expected every camera in the "
-        f"canonical active mapping {sorted(expected_cameras)} (#312: cam2 is no longer excluded)"
-    )
-
-
 @pytest.mark.separate_layout  # issue 1569: the default set is strih-snv's cameras
 def test_default_active_set_is_exactly_the_full_seven_camera_fleet_1216():
     """#827: cam5/cam6/cam7 were retired. #947: cam4 retired. #939 (2026-08-13): cam3
@@ -157,24 +80,3 @@ def test_default_active_set_is_exactly_the_full_seven_camera_fleet_1216():
     assert set(canonical.values()) == {"CAM2", "CAM3", "CAM5"}, canonical
 
 
-def test_reactivating_a_retired_camera_flows_through_both_sources_of_truth():
-    """#827 REVERSIBILITY PROOF: widening CAMERA_ACTIVE_SET to include a camera (cam4, whose own
-    #947/issue-1216-completion history proves it is genuinely retirable/restorable) must make
-    BOTH set-ndi-mapping.py's active_map() AND recording-e2e.sh's resolved CAMBOX_SWEEP default
-    cover it -- with ZERO code changes beyond the env var. A comment claiming the reversal works
-    is not proof; this end-to-end resolution is. (As of issue 1216's completion, 2026-08-30, this
-    override is already the DEFAULT too -- the mechanism check stays valid regardless.)"""
-    active = "cam1 cam2 cam3 cam4 cam5 cam6 cam7"
-    canonical = _scene_to_camera_from_active_map(active)
-    assert "Cam 4" in canonical and canonical["Cam 4"] == "CAM4", canonical
-
-    sweep_default = _resolve_cambox_sweep_default(active)
-    swept = dict(switch_schedule.parse_sweep(sweep_default))
-    assert swept.get("Cam 4") == "CAM4", (
-        f"#827/#1216: CAMBOX_SWEEP's resolved default must cover 'Cam 4:CAM4' once cam4 is added "
-        f"back to CAMERA_ACTIVE_SET: {sweep_default!r}"
-    )
-    # And dropping it back out un-reactivates it, just as easily.
-    shrunk = _resolve_cambox_sweep_default("cam1 cam2 cam3 cam5 cam6 cam7")
-    swept_shrunk = dict(switch_schedule.parse_sweep(shrunk))
-    assert "Cam 4" not in swept_shrunk, swept_shrunk

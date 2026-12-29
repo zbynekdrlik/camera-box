@@ -41,7 +41,6 @@ def _load(name, path):
 
 
 PAV = _load("program_audio_vban_1495", SCRIPTS / "program_audio_vban.py")
-CONT = _load("dante_input_continuity_1495", SCRIPTS / "dante_input_continuity.py")
 OBS = _load("obs_phase2_1495", SCRIPTS / "obs_phase2.py")
 
 
@@ -267,31 +266,6 @@ def test_the_cli_parses_the_dante_flag(monkeypatch):
 
 # --- dante_input_continuity.py: the stream mode --------------------------------------------------------------------
 
-def _status(t, delivered, **over):
-    v = dict(clock="media", holdover=0, gm="00aabb", polls=10, re_anchors=0, rx_packets=1, rx_loss=0, rx_gaps=0,
-             rx_late=0, socket_drops=0, blocks=1, underruns=0, overruns=0, delivered_frames=delivered, rx_holes=0,
-             rx_written_late=0, late_blocks=0, rebootstraps=0, max_process_us=40, obs_dropped=0, max_obs_us=30)
-    v.update(over)
-    return "%s: dante-input status: %s" % (t, " ".join("%s=%s" % i for i in v.items()))
-
-
-def _window(after_loss=0):
-    return [_status("10:00:00.000", 1000), "x", "x", _status("10:00:10.000", 2000),
-            _status("10:00:20.000", 3000, rx_loss=after_loss)]
-
-
-def test_the_stream_mode_folds_under_its_own_key(tmp_path):
-    log = tmp_path / "log.txt"
-    log.write_text("\n".join(_window(after_loss=2)) + "\n")
-    block = tmp_path / "block.json"
-    block.write_text('{"verdict": "PASS", "pass": true, "failures": [], "unknown_reasons": []}')
-    rc = CONT.main(["--box", "stream", "--device", "stream-obs", "--log", str(log), "--start-line", "1",
-                    "--end-line", "3", "--fold-into", str(block)])
-    import json
-    b = json.loads(block.read_text())
-    assert rc == 1 and b["verdict"] == "FAIL" and "strih_dante" not in b
-    assert b["stream_dante"]["device"] == "stream-obs" and "stream Dante: rx_loss +2" in b["failures"]
-
 
 @pytest.mark.parametrize("verdict,row", [("silent-channel", "BAD"), ("ok", "OK"), ("quiet", "NOTE")])
 def test_the_dante_grade_reads_the_per_channel_meter_of_mbc(tmp_path, verdict, row):
@@ -310,17 +284,3 @@ def test_the_dante_grade_reads_the_per_channel_meter_of_mbc(tmp_path, verdict, r
     assert "'mbc' is the dante_input source" in r.stdout
 
 
-def test_the_per_point_report_names_the_dante_device_on_a_dante_stream_box():
-    rep = _load("e2e_report_youtube_1495", SCRIPTS / "e2e_report_youtube.py")
-    pa = {"verdict": "PASS", "pass": True, "stream_dante": {"verdict": "PASS", "device": "stream-obs"}}
-    text = rep.points_markdown({"program_audio_continuity": pa})
-    assert "dante_input (stream-obs) PASS" in text and "prijímač obs-vban" not in text
-    text = rep.points_markdown({"program_audio_continuity": {"verdict": "PASS", "pass": True}})
-    assert "prijímač obs-vban PASS" in text
-
-
-def test_the_strih_defaults_are_unchanged(tmp_path, capsys):
-    res = CONT.decide(_window(), 1, 3)
-    assert res["device"] == "strih-obs" and res["verdict"] == "PASS"
-    assert CONT.fold({}, res)["strih_dante"] is res
-    assert CONT.summary_lines(res)[0].startswith("strih Dante program input 'strih-obs': PASS")

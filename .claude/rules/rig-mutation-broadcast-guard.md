@@ -1,10 +1,8 @@
 ---
 paths:
-  - "scripts/recording-e2e.sh"
   - "scripts/lib/stray-session-check.sh"
   - "scripts/obs_phase2.py"
   - "tests/harness_stray_session_check_1271.rs"
-  - "tests/harness_rig_busy_recheck.rs"
   - "scripts/lib/strih-snv-deploy.sh"
   - "tests/deploy_genlock_fleet_strih_lx_exec_1317.rs"
 ---

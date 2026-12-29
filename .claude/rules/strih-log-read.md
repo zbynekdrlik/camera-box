@@ -2,17 +2,9 @@
 paths:
   - "scripts/lib/strih-log-read.sh"
   - "scripts/lib/strih-platform.sh"
-  - "scripts/lib/qr-align.sh"
-  - "scripts/lib/genlock-settle.sh"
-  - "scripts/lib/mv-reverify-escalate.sh"
-  - "scripts/lib/frozen-cam-received.sh"
-  - "scripts/lib/ndi-cadence-heal.sh"
-  - "scripts/lib/mv-fps-preflight.sh"
-  - "scripts/lib/genlock-audit-snapshot.sh"
   - "scripts/mv-fps-alert-watchdog.sh"
   - "scripts/rig-health-audit.py"
   - "tests/harness_strih_log_read_1360.rs"
-  - "tests/harness_strih_log_read_consumers_1360.rs"
   - "tests/python/test_rig_health_audit_strih_lx_1360.py"
 ---
 

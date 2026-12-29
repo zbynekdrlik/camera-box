@@ -69,15 +69,6 @@ def test_files_exist_and_parse():
         assert r.returncode == 0, "bash -n %s: %s" % (p, r.stderr)
 
 
-def test_lib_constants():
-    assert _bash("bkshading_relay_bin_path").strip() == BIN_PATH
-    assert _bash("bkshading_relay_env_path").strip() == ENV_PATH
-    assert _bash("bkshading_relay_unit_name").strip() == UNIT_NAME
-    assert _bash("bkshading_relay_port").strip() == PORT
-    assert _bash("bkshading_relay_apt_package").strip() == APT_PKG
-    assert _bash("bkshading_relay_default_capture_fps").strip() == DEFAULT_FPS
-
-
 def test_capture_fps_from_dropins_last_wins_and_empty_on_none():
     # A systemd Environment= drop-in line — the parser pulls the value after the key.
     rc, v = _bash_arg(

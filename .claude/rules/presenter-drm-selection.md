@@ -1,7 +1,6 @@
 ---
 paths:
   - "systemd/cam2-painter.service"
-  - "scripts/lib/painter-display-mode.sh"
 ---
 
 # DRM card numbering is NOT a stable ABI — never hardcode `/dev/dri/cardN` and trust it forever

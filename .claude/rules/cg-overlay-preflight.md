@@ -1,10 +1,7 @@
 ---
 paths:
-  - "scripts/dsk_overlay_check.py"
-  - "scripts/lib/cg-overlay-preflight.sh"
   - "scripts/lib/obs-downstream-keyer.sh"
   - "scripts/qr_screenshot_check.py"
-  - "tests/python/test_cg_overlay_preflight_1553.py"
 ---
 
 # The [0/8] CG-overlay preflight (issue 1553, 11.12.2026)

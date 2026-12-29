@@ -40,8 +40,6 @@ FACTS_DIR = SCRIPTS / "strih-boxes"
 PROVISION = SCRIPTS / "lib" / "strih-provision.sh"
 RESEND_LIB = SCRIPTS / "lib" / "strih-box-jxs-resend-facts.sh"
 CAMBOX_LIB = SCRIPTS / "lib" / "cambox-jxs-target.sh"
-PROGRAM_INPUTS = SCRIPTS / "lib" / "program-inputs.sh"
-CAMSET = SCRIPTS / "camera-set.sh"
 SETUP = SCRIPTS / "setup-device.sh"
 VERIFY = SCRIPTS / "verify-device.sh"
 VERIFY_STRIH = SCRIPTS / "verify-strih.sh"
@@ -156,14 +154,6 @@ def test_an_unreadable_pin_or_switch_derives_nothing(pin, sw):
     r = _bash('strih_jxs_camera_resend_hold_of "$1" "$2" "$3"', "2:7002", pin, sw, libs=(RESEND_LIB,),
               env={"LC_ALL": "C.UTF-8"})
     assert r.returncode != 0 and r.stdout == "", (pin, sw, r.stdout)
-
-
-def test_the_age_base_is_the_grid_twins():
-    spec = importlib.util.spec_from_file_location("genlock_n2_grid_1553", SCRIPTS / "genlock_n2_grid.py")
-    g = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(g)
-    r = _bash('printf "%s\\n" "$STRIH_JXS_CAMERA_AGE_BASE_MS"', libs=(RESEND_LIB,))
-    assert int(r.stdout) * 1_000_000 == g.AGE_BASE_NS, r.stdout
 
 
 def test_every_strih_box_derives_its_camera_reserve_from_its_own_pin():
@@ -556,26 +546,6 @@ def test_setup_device_resolves_the_reserve_before_any_write_and_writes_it_in_ste
     assert dgram < hold < code.index("\nensure_root_writable\n")
     step7 = s[s.index("# STEP 7: Create systemd service"):s.index("# STEP 8")]
     assert 'cambox_jxs_dropin_install "" "$CAMBOX_JXS_TARGET" "$CAMBOX_JXS_DATAGRAM" "$CAMBOX_JXS_RESEND_HOLD"' in step7
-
-
-def _burn_setenv(tmp_path, env_line):
-    b = tmp_path / "bin"
-    b.mkdir(exist_ok=True)
-    (b / "systemctl").write_text(f"#!/bin/bash\nprintf '%s\\n' {json.dumps(env_line)}\n")
-    (b / "systemctl").chmod(0o755)
-    (b / "hostname").write_text("#!/bin/bash\necho cam3\n")
-    (b / "hostname").chmod(0o755)
-    return _bash('eval "$(cambox_jxs_burn_setenv_resolve_cmd)"; printf "[%s]" "$CAMBOX_JXS_BURN_SETENV"',
-                 libs=(CAMSET, PROGRAM_INPUTS), env={"PATH": f"{b}:{os.environ['PATH']}"})
-
-
-def test_the_burn_unit_resends_like_the_production_unit(tmp_path):
-    r = _burn_setenv(tmp_path, f"CAMERA_BOX_JXS_TARGET={T} {HOLD}=27 {CAP}=64")
-    assert r.stdout.endswith(f"[--setenv=CAMERA_BOX_JXS_TARGET={T} --setenv={HOLD}=27 --setenv={CAP}=64]"), r.stdout
-    assert "the burn unit resends what the strih asks for (hold 27 ms" in r.stdout
-    for line in (f"CAMERA_BOX_JXS_TARGET={T} {HOLD}=0", f"CAMERA_BOX_JXS_TARGET={T} {HOLD}=2x", f"{HOLD}=27"):
-        r = _burn_setenv(tmp_path, line)
-        assert "RESEND" not in r.stdout.rsplit("[", 1)[1], (line, r.stdout)
 
 
 def test_apply_restarts_a_camera_whose_running_program_lacks_the_strih_name_and_only_once(tmp_path):

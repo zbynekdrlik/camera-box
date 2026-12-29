@@ -278,30 +278,9 @@ def _yml_step(path, name_start):
     return text[i:j if j != -1 else len(text)]
 
 
-def test_the_full_path_e2e_gate_declares_snv_video_and_resolume_on_every_recording_run():
-    # issue 1509: every pull_request run records and its program-audio guard fails it on SP-program
-    # audio, so it claims resolume-snv: SongPlayer must stay silent.
-    wf = ROOT / ".github" / "workflows" / "full-path-e2e.yml"
-    step = _yml_step(wf, "Rig-busy gate")
-    assert ("RIG_LEASE_RESOURCES: ${{ github.event_name == 'pull_request' "
-            "&& 'snv-video,resolume-snv' || 'snv-video' }}") in step, step
-
-
 def test_the_fleet_deploy_declares_the_snv_cams():
     step = _yml_step(ROOT / ".github" / "workflows" / "ci.yml", "Take the shared rig lease")
     assert re.search(r"(?m)^\s+RIG_LEASE_RESOURCES: snv-cams$", step), step
-
-
-@pytest.mark.parametrize("script, declared", [
-    ("av-soak.sh", "snv-video"),
-    ("av-restart-matrix.sh", "snv-video"),
-])
-def test_each_holder_script_declares_its_resources_on_its_acquire(script, declared):
-    text = (SCRIPTS / script).read_text()
-    assert re.search(r'(?m)^RIG_LEASE_DECLARED="%s"' % re.escape(declared), text), script
-    calls = [ln for ln in text.splitlines() if "rig_lease_acquire " in ln and not ln.lstrip().startswith("#")
-             and "echo" not in ln and "rig_lease_acquire repo=" not in ln]
-    assert calls and all('RIG_LEASE_RESOURCES="$RIG_LEASE_DECLARED" rig_lease_acquire ' in ln for ln in calls), calls
 
 
 def test_no_script_takes_the_lease_without_a_declaration():
@@ -333,7 +312,7 @@ def test_every_workflow_step_running_the_gate_declares_its_resources():
             step = text[step_start:m.start()]
             found += 1
             assert re.search(r"(?m)^\s+RIG_LEASE_RESOURCES: \S", step), (wf.name, step)
-    assert found >= 2
+    assert found >= 1
 
 
 def test_every_declaration_resolves_against_the_table():

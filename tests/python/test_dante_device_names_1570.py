@@ -333,45 +333,16 @@ def test_dtray_wants_the_new_marker_and_its_check_fails_the_old_device(tmp_path)
 
 
 @pytest.mark.parametrize("box", ["strih-pp", "stream-pp"])
-def test_the_e2e_labels_and_json_carry_the_pp_name(tmp_path, box):
-    """The same render as the SNV goldens: the marks, the gate's lines and the folded block."""
+def test_the_rendered_texts_carry_the_pp_name(tmp_path, box):
+    """The same render as the SNV goldens."""
     r = subprocess.run(["bash", str(FIX / "render.sh"), str(REPO), box, str(tmp_path)], capture_output=True,
                        text=True, env=_env(), cwd=str(REPO), timeout=120)
     assert r.returncode == 0, r.stdout + r.stderr
     role, new = box.split("-")[0], NAMES[box]
-    e2e = r.stdout.split("=== e2e ===\n")[1]
-    assert "('%s_dante', '%s', 'PASS')" % (role, new) in e2e
-    assert "%s Dante program input '%s': PASS" % (role, new) in e2e
     old = role + "-obs"
-    assert old not in e2e.replace(new, ""), e2e
-    if role == "strih":
-        assert "(Dante strih-pp-obs)" in e2e and "('strih_dante', 'strih-pp-obs', 'UNKNOWN')" in e2e
     for part in ("seed-manifest", "dante-input-toml", "dtray", "purge"):
         text = r.stdout.split("=== %s ===\n" % part)[1].split("=== ")[0]
         assert old not in text.replace(new, ""), (part, text)
-
-
-def test_a_strih_whose_facts_do_not_load_is_unknown_in_the_e2e_never_skipped(tmp_path):
-    d = _boxes(tmp_path, "strih-pp", {"STRIH_DANTE_DEVICES": "other-obs=4440:8800:4455"})
-    block = tmp_path / "block.json"
-    block.write_text('{"verdict": "PASS", "pass": true, "failures": [], "unknown_reasons": []}')
-    r = _bash('STRIH="$(obs_fleet_host strih-pp)"\n_program_audio_continuity_strih_gate "$1" "$2"', tmp_path, block,
-              libs=("program-audio-continuity.sh",), env={"STRIH_BOXES_DIR": d})
-    assert r.returncode == 0, r.stderr
-    b = json.loads(block.read_text())
-    assert b["verdict"] == "UNKNOWN" and b["pass"] is False, b
-    assert any("box facts" in x and "strih-pp" in x for x in b["unknown_reasons"]), b
-    assert b["strih_dante"]["device"] == "unknown"
-
-
-def test_the_report_never_invents_a_device_name():
-    spec = importlib.util.spec_from_file_location("e2e_report_youtube_1570", SCRIPTS / "e2e_report_youtube.py")
-    rep = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = rep
-    spec.loader.exec_module(rep)
-    for block, label in (({"device": "stream-pp-obs"}, "stream-pp-obs"), ({"verdict": "PASS"}, "?")):
-        pa = {"verdict": "PASS", "pass": True, "stream_dante": block}
-        assert "dante_input (%s) PASS" % label in rep.points_markdown({"program_audio_continuity": pa})
 
 
 def test_a_glob_in_another_boxs_raw_value_never_reads_as_a_name(tmp_path):

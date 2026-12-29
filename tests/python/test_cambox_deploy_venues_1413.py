@@ -37,7 +37,6 @@ _LIB = _ROOT / "scripts" / "lib" / "dantesync-fleet.sh"
 _DEPLOY = _ROOT / "scripts" / "deploy-fleet.sh"
 _GATE = _ROOT / "scripts" / "camera-box-version-gate.sh"
 _CI = _ROOT / ".github" / "workflows" / "ci.yml"
-_E2E = _ROOT / "scripts" / "recording-e2e.sh"
 _BOXES = _ROOT / "scripts" / "strih-boxes"
 
 # issue 1569: this whole file is about the `separate` rig layout's venue cameras.
@@ -438,8 +437,3 @@ def test_gate_refuses_other_venues_with_frame_probe_only(tmp_path):
     assert dials == [], dials
 
 
-def test_e2e_version_gate_call_reports_the_other_venues():
-    s = _E2E.read_text()
-    call = s.index('"$HERE/camera-box-version-gate.sh" \\\n  --linux "$CAMBOX_VERSION_LINUX"')
-    block = s[call:s.index("\n\n", call)]
-    assert "--other-venues" in block, block

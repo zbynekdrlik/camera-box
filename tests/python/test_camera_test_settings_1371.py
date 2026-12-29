@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""issue 1371 (REST since issue 1452) -- the E2E [0/8] test-camera shutter/ISO enforce.
+"""issue 1371 (REST since issue 1452) -- the test camera's exposure: contract, plan, read-back, and the fake camera the restore tests use.
 
 Owner, 25.9.2026: the test camera's shutter and ISO were wrong, so the test must check AND set
 them itself. Since issue 1452 (shading#6, owner 9.11.2026) the step drives the camera over the
 Blackmagic REST API on its USB-C link (CDC-NCM), the shading v0.2.x contract's endpoints. The step is
 a pure Python decision module (`scripts/camera_test_settings.py`) + a thin sourced bash transport
 (`scripts/lib/camera-test-settings.sh`) + a checked-in baseline (`scripts/camera-test-baseline.json`)
-+ one call in `scripts/recording-e2e.sh`.
++ the restore in `scripts/rig-mode.sh` EVENT (the set itself went with the old release test, issue 1642).
 
 Tier-0 (no cargo, no camera, no rig): the pure module is called directly; the bash lib is driven
 end-to-end with a fake `sshpass` that RUNS the generated remote text under bash with PATH = stubs
@@ -493,28 +493,20 @@ class Rig:
             f.write(text)
         os.chmod(path, os.stat(path).st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
 
-    def run(self, mode="enforce"):
+    def run(self):
         script = os.path.join(self.root, "run.sh")
         with open(script, "w") as f:
-            if mode == "enforce":
-                f.write(
-                    self.shell_opts
-                    + '. "%s/lib/camera-test-settings.sh"\n'
-                    'camera_test_settings_enforce "%s" 10.0.0.2 10.0.0.4 pw "cam1=10.77.9.61" "cam2=10.77.9.62"\n'
-                    'echo "AFTER-ENFORCE rc=0"\n' % (self.here, self.here)
-                )
-            else:
-                # the rig-mode EVENT caller: under set -euo pipefail, the restore must NEVER abort it
-                f.write(
-                    "set -euo pipefail\n"
-                    '. "%s/lib/camera-test-settings.sh"\n'
-                    "rrc=0\n"
-                    'camera_test_settings_restore "%s" 10.0.0.2 10.0.0.4 pw "cam1=10.77.9.61" "cam2=10.77.9.62" || rrc=$?\n'
-                    'echo "AFTER-RESTORE rc=$rrc outcome=${CTS_RESTORE_OUTCOME:-}"\n'
-                    "printf 'EVENT contract ok\\n' >\"%s/discord.txt\"\n"
-                    'camera_test_settings_restore_discord_note "%s/discord.txt"\n'
-                    'echo "AFTER-NOTE"\n' % (self.here, self.here, self.root, self.root)
-                )
+            # the rig-mode EVENT caller: under set -euo pipefail, the restore must NEVER abort it
+            f.write(
+                "set -euo pipefail\n"
+                '. "%s/lib/camera-test-settings.sh"\n'
+                "rrc=0\n"
+                'camera_test_settings_restore "%s" 10.0.0.2 10.0.0.4 pw "cam1=10.77.9.61" "cam2=10.77.9.62" || rrc=$?\n'
+                'echo "AFTER-RESTORE rc=$rrc outcome=${CTS_RESTORE_OUTCOME:-}"\n'
+                "printf 'EVENT contract ok\\n' >\"%s/discord.txt\"\n"
+                'camera_test_settings_restore_discord_note "%s/discord.txt"\n'
+                'echo "AFTER-NOTE"\n' % (self.here, self.here, self.root, self.root)
+            )
         env = dict(os.environ)
         env["HOME"] = self.home
         env.pop("CAMERA_PROD_EXPOSURE_SNAPSHOT", None)
@@ -558,201 +550,8 @@ GOOD = {"iso": 400, "shutterAngle": 18000, "whiteBalance": 5600, "whiteBalanceTi
         "fps": "60"}
 
 
-def _seq(r):
-    return [c.split(" ")[0] for c in r.calls if not c.startswith("PRESENCE")]
-
-
 def test_lib_parses():
     assert subprocess.run(["bash", "-n", LIB]).returncode == 0
-
-
-def test_absent_camera_with_null_baseline_is_a_loud_report_only_unverified():
-    r = Rig({"10.77.9.61": 0, "10.77.9.62": 0}, {}, _all_null()).run()
-    assert r.rc == 0, r.out
-    assert "AFTER-ENFORCE" in r.out
-    assert "UNVERIFIED" in r.out and "::warning" in r.out
-    assert "not on USB" in r.out
-    assert not any(c.startswith(("GET", "SET", "GUARD")) for c in r.calls), r.calls
-
-
-def test_absent_camera_with_pinned_baseline_aborts_by_name():
-    r = Rig({"10.77.9.61": 0, "10.77.9.62": 0}, {}, _pinned()).run()
-    assert r.rc == 1, r.out
-    assert "AFTER-ENFORCE" not in r.out
-    assert "NOT on USB" in r.out and "cam1 (10.77.9.61)" in r.out and "testcam" in r.out
-
-
-def test_unreachable_candidate_is_named_and_still_aborts_when_pinned():
-    r = Rig({"10.77.9.62": 0}, {}, _pinned()).run()
-    assert r.rc == 1, r.out
-    assert "UNREADABLE: cam1 (10.77.9.61)" in r.out
-
-
-def test_acked_absent_camera_is_a_loud_unverified_even_when_pinned():
-    r = Rig({"10.77.9.61": 0, "10.77.9.62": 0}, {}, _pinned(), ack="testcam:usb-unplugged").run()
-    assert r.rc == 0, r.out
-    assert "EXCLUDED" in r.out and "usb-unplugged" in r.out and "UNVERIFIED" in r.out
-
-
-def test_acked_but_present_camera_is_a_stale_ack_abort():
-    r = Rig({"10.77.9.61": 1}, dict(GOOD), _pinned(), ack="testcam:usb-unplugged").run()
-    assert r.rc == 1, r.out
-    assert "STALE ACK" in r.out
-
-
-def test_present_camera_with_null_baseline_refuses_and_prints_the_values_to_pin():
-    r = Rig({"10.77.9.61": 1}, dict(GOOD, iso=800), _all_null()).run()
-    assert r.rc == 1, r.out
-    assert "not pinned" in r.out
-    assert '"iso": 800' in r.out and '"shutterAngle": 18000' in r.out
-    assert not any(c.startswith(("SET", "GUARD")) for c in r.calls), r.calls
-
-
-def test_camera_already_at_baseline_sets_nothing_and_needs_no_guard():
-    r = Rig({"10.77.9.61": 1}, dict(GOOD), _pinned()).run()
-    assert r.rc == 0, r.out
-    assert "already at the baseline" in r.out
-    assert "CTS_CAMERA enx02743ba02a02 172.25.77.161" in r.out
-    assert [c for c in r.calls if c.startswith("GET")] == ["GET 10.77.9.61"]
-    assert not any(c.startswith(("SET", "GUARD")) for c in r.calls), r.calls
-
-
-def test_wrong_shutter_and_iso_are_set_after_the_guard_and_read_back():
-    r = Rig({"10.77.9.61": 1}, dict(GOOD, iso=1600, shutterAngle=36000), _pinned()).run()
-    assert r.rc == 0, r.out
-    assert "set to the baseline and read back" in r.out
-    assert "BEFORE iso 1600" in r.out and "AFTER iso 400" in r.out
-    assert "SHUTTER BEFORE 1/60 s" in r.out and "SHUTTER AFTER 1/120 s" in r.out
-    assert _seq(r) == ["GET", "GUARD", "SET", "SET", "GET"], r.calls
-    assert "SET 10.77.9.61 iso=400" in r.calls and "SET 10.77.9.61 shutterAngle=18000" in r.calls
-    assert r.camera["iso"] == 400 and r.camera["shutterAngle"] == 18000
-
-
-def test_a_camera_that_reports_shutter_speed_is_set_in_speed():
-    r = Rig({"10.77.9.61": 1}, {"iso": 400, "shutterSpeed": 60}, _pinned(), unit="shutterSpeed").run()
-    assert r.rc == 0, r.out
-    assert "SET 10.77.9.61 shutterSpeed=120" in r.calls
-    assert not any("shutterAngle" in c for c in r.calls if c.startswith("SET")), r.calls
-
-
-def test_a_shutter_unit_the_baseline_does_not_pin_aborts_by_name():
-    b = dict(_all_null(), iso=400, shutterAngle=18000)
-    r = Rig({"10.77.9.61": 1}, {"iso": 400, "shutterSpeed": 60}, b, unit="shutterSpeed").run()
-    assert r.rc == 1, r.out
-    assert "shutterSpeed" in r.out and "refusing to guess a conversion" in r.out
-    assert not any(c.startswith(("SET", "GUARD")) for c in r.calls), r.calls
-
-
-def test_the_fps_is_only_read_never_written():
-    r = Rig({"10.77.9.61": 1}, dict(GOOD, iso=1600, fps="50"), _pinned()).run()
-    assert r.rc == 0, r.out
-    assert "SHUTTER BEFORE 1/100 s at 50 fps" in r.out
-    assert not any("frameRate" in c or "fps" in c for c in r.calls if c.startswith("SET")), r.calls
-
-
-def test_camera_on_cam2_is_resolved_there():
-    r = Rig({"10.77.9.61": 0, "10.77.9.62": 1}, dict(GOOD, iso=200), _pinned()).run()
-    assert r.rc == 0, r.out
-    assert "cam2 (10.77.9.62)" in r.out
-    assert "SET 10.77.9.62 iso=400" in r.calls
-
-
-def test_a_set_that_does_not_read_back_aborts():
-    r = Rig({"10.77.9.61": 1}, dict(GOOD, shutterAngle=36000), _pinned(), ignore=("shutterAngle",)).run()
-    assert r.rc == 1, r.out
-    assert "MISMATCH shutterAngle want=18000 got=36000" in r.out
-    assert "did NOT read back" in r.out
-
-
-def test_a_camera_that_does_not_answer_on_its_link_aborts_as_unreadable():
-    r = Rig({"10.77.9.61": 1}, dict(GOOD), _pinned(), read_fail=True).run()
-    assert r.rc == 1, r.out
-    assert "REST read was unreadable" in r.out
-
-
-def test_a_camera_on_usb_without_a_network_link_aborts_naming_the_link_and_web_media_manager():
-    r = Rig({"10.77.9.61": 1}, dict(GOOD), _pinned(), link=False).run()
-    assert r.rc == 1, r.out
-    assert "has no network link" in r.out and "Web media manager" in r.out and "(bb)" in r.out
-    assert not any(c.startswith(("GET", "SET")) for c in r.calls), r.calls
-
-
-def _no_lease_rig(box_addr):
-    """No lease file: `ip -4 -o addr show dev <link>` (a stub) gives the box BOX_ADDR."""
-    rig = Rig({"10.77.9.61": 1}, dict(GOOD), _pinned())
-    os.unlink(os.path.join(rig.leases, "7"))
-    Rig._exe(os.path.join(rig.root, "stubs", "ip"),
-             "#!/bin/sh\necho '7: enx02743ba02a02    inet %s brd 172.25.77.163 scope global'\n" % box_addr)
-    return rig.run()
-
-
-def test_the_camera_address_falls_back_to_the_other_host_of_the_links_30():
-    r = _no_lease_rig("172.25.77.162/30")
-    assert r.rc == 0, r.out
-    assert "CTS_CAMERA enx02743ba02a02 172.25.77.161" in r.out
-
-
-def test_the_30_fallback_also_works_when_the_box_holds_the_first_host():
-    # box .161 -> camera .162; the fake curl only answers .161, so the abort names the address it used
-    r = _no_lease_rig("172.25.77.161/30")
-    assert "CTS_CAMERA enx02743ba02a02 172.25.77.162" in r.out, r.out
-
-
-def test_a_link_without_a_lease_and_without_a_30_address_has_no_camera():
-    r = _no_lease_rig("172.25.77.162/24")
-    assert r.rc == 1, r.out
-    assert "has no network link" in r.out
-
-
-def test_a_relay_still_active_on_the_camera_box_aborts_by_name():
-    # the issue-808 pause is best-effort, so the relay is checked on the box before every session
-    r = Rig({"10.77.9.61": 1}, dict(GOOD, iso=1600), _pinned(), relay_state="active").run()
-    assert r.rc == 1, r.out
-    assert "bkshading-relay is still active on cam1 (10.77.9.61)" in r.out
-    assert not any(c.startswith(("GET", "SET", "GUARD")) for c in r.calls), r.calls
-
-
-def test_a_relay_waiting_to_restart_counts_as_active():
-    for st in ("activating", "deactivating", "reloading"):
-        r = Rig({"10.77.9.61": 1}, dict(GOOD), _pinned(), relay_state=st).run()
-        assert r.rc == 1, (st, r.out)
-        assert "bkshading-relay is still active" in r.out, (st, r.out)
-    for st in ("inactive", "failed", "unknown"):
-        r = Rig({"10.77.9.61": 1}, dict(GOOD), _pinned(), relay_state=st).run()
-        assert r.rc == 0, (st, r.out)
-
-
-def test_a_relay_that_comes_back_between_read_and_set_aborts_the_set():
-    r = Rig({"10.77.9.61": 1}, dict(GOOD, iso=1600), _pinned(), relay_active_after_reads=1).run()
-    assert r.rc == 1, r.out
-    assert "bkshading-relay is still active" in r.out and "the set would race" in r.out
-    assert _seq(r) == ["GET", "GUARD"], r.calls
-
-
-def test_a_box_without_curl_refuses_by_name():
-    r = Rig({"10.77.9.61": 1}, dict(GOOD), _pinned(), no_curl=True).run()
-    assert r.rc == 1, r.out
-    assert "curl is not available on cam1 (10.77.9.61)" in r.out
-    assert not any(c.startswith("GET") for c in r.calls), r.calls
-
-
-def test_a_transport_timeout_is_named_not_reported_as_unreadable_output():
-    r = Rig({"10.77.9.61": 1}, dict(GOOD), _pinned(), ssh_exit=124).run()
-    assert r.rc == 1, r.out
-    assert "transport rc=124 (timed out)" in r.out
-
-
-def test_a_live_broadcast_blocks_the_set():
-    r = Rig({"10.77.9.61": 1}, dict(GOOD, iso=1600), _pinned(), busy=True).run()
-    assert r.rc == 1, r.out
-    assert any(c.startswith("GUARD") for c in r.calls)
-    assert not any(c.startswith("SET") for c in r.calls), r.calls
-
-
-def test_invalid_checked_in_baseline_aborts():
-    r = Rig({"10.77.9.61": 1}, dict(GOOD), dict(_all_null(), bogus=1)).run()
-    assert r.rc == 1, r.out
-    assert "invalid" in r.out
 
 
 def test_a_put_body_is_refused_before_it_reaches_the_box_unless_it_is_one_numeric_field():
@@ -774,21 +573,6 @@ def test_a_put_body_is_refused_before_it_reaches_the_box_unless_it_is_one_numeri
 # the recording-e2e.sh wiring (static: the #675 sourced-helper, one call, placed after the relay
 # pause + its temporary restore trap and before the reachability banner)
 # ---------------------------------------------------------------------------------------------
-def test_recording_e2e_calls_the_step_once_after_the_relay_pause_trap():
-    s = open(E2E, encoding="utf-8").read()
-    src = '. "$HERE/lib/camera-test-settings.sh"'
-    call = 'camera_test_settings_enforce "$HERE" "$STRIH" "$STREAM" "$CAM_PW" "$CAMERA_NAME=$CAM1_IP" "cam2=$PAINTER_IP"'
-    assert s.count(src) == 1
-    assert s.count("camera_test_settings_enforce ") == 1
-    lines = [ln for ln in s.splitlines() if ln.startswith("camera_test_settings_enforce ")]
-    assert lines == [call], "the call must be ONE bare statement at column 0: %r" % lines
-    pause = s.index('bkshading_e2e_pause_stop cam2 "$PAINTER_IP"')
-    trap_close = s.index("' EXIT HUP INT TERM", pause)
-    at = s.index(call)
-    reach = s.index('echo "[0/8] reachability preflight')
-    assert pause < trap_close < s.index(src) < at < reach
-
-
 if __name__ == "__main__":
     fns = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
     for fn in fns:

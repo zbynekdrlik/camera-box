@@ -58,27 +58,3 @@ projector_vsync_verdict() {
   fi
 }
 
-# projector_vsync_report_line OBS_LOG_TEXT -> a single human "<STATUS>  (<detail>)" line built on the
-# verdict (single judgment site). Used by the E2E [0/8] preflight for its one-liner. The verdict
-# details carry no `|`, so the last-field split recovers the detail cleanly.
-projector_vsync_report_line() {
-  local v status detail
-  v="$(projector_vsync_verdict "$1")"
-  status="${v#projector_vsync|}"; status="${status%%|*}"
-  detail="${v##*|}"
-  printf '%s  (%s)\n' "$status" "$detail"
-}
-
-# projector_vsync_gather_remote_snippet -> the REMOTE shell command (a string) a caller runs over its
-# own transport to cat the MOST-RECENT OBS log, whose text projector_vsync_verdict parses. OBS names
-# its logs `YYYY-MM-DD HH-MM-SS.txt` (NOT .log) — the SAME `*.txt` glob every other imag OBS-log
-# reader uses (verify-imag.sh, imag_scenes.py, imag-jitter-monitor.sh, rig-health-audit.py,
-# mv-fps-*). Empty output = no readable log (the verdict then reads UNKNOWN, #833). Used by
-# recording-e2e.sh's [0/8] preflight via $(fn) embedding (the issue-675 pattern).
-projector_vsync_gather_remote_snippet() {
-  # BOUNDED read (issue 1151 / the #1222 discipline): ship ONLY the `projector-vsync:` marker lines,
-  # capped -- the notebook's session log reached 1.2 GB on 14.9.2026 and shipping it whole
-  # segfaulted the harness bash (SIGSEGV, rc 139) before [1/8]. `grep -a` so a stray binary byte
-  # never blanks the read.
-  printf '%s' 'f=$(ls -t "$HOME/.config/obs-studio/logs/"*.txt 2>/dev/null | head -1); [ -n "$f" ] && grep -a "projector-vsync: present-vsync" "$f" | tail -n 50 || true'
-}

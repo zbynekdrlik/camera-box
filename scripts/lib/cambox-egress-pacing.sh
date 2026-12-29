@@ -573,52 +573,6 @@ cambox_egress_pacing_verdict_oneline() {
   return 0
 }
 
-# cambox_egress_pacing_e2e_report TARGETS PASS [USER] -> the E2E [0/8] REPORT-ONLY row. TARGETS is
-# the caller's space-separated `box=ip` list (recording-e2e.sh passes LEG_HEALTH_TARGETS: the source
-# box plus every box the fleet preflight vetted, derived from CAMERA_ACTIVE_SET). Per box: an
-# operator-acked box (the caller's cambox_offline_ack_is_acked, when defined) is skipped; otherwise
-# ONE bounded read-only ssh gather, then `    ok: <box> ...` or a named `    WARNING: <box> ...`
-# line; an unreadable box is a WARNING too. A summary line closes the row. Never exits, never fails
-# the run: always returns 0 under the caller's `set -euo pipefail`.
-cambox_egress_pacing_e2e_report() {
-  local targets="${1:-}" pass="${2:-}" user="${3:-root}" pair box ip block v n_ok=0 n_warn=0
-  local bound="${CAMBOX_EGRESS_PACING_E2E_TIMEOUT_S:-20}" want_script want_unit
-  echo "[0/8] cambox NDI egress pacing -- report-only (issue 1242): fq maxrate ${CAMBOX_EGRESS_PACING_RATE} flow_limit ${CAMBOX_EGRESS_PACING_FLOW_LIMIT} limit ${CAMBOX_EGRESS_PACING_LIMIT} + the JPEG XS line-rate class (issue 1387) on each vetted cambox"
-  if [ -z "$targets" ]; then
-    echo "    NOTE: no cambox targets -- egress pacing not read (report-only)"
-    return 0
-  fi
-  # The install every box must carry, computed once for the whole row.
-  want_script="$(cambox_egress_pacing_expected_script_sha)"
-  want_unit="$(cambox_egress_pacing_expected_unit_sha)"
-  for pair in $targets; do
-    box="${pair%%=*}"
-    ip="${pair#*=}"
-    if command -v cambox_offline_ack_is_acked >/dev/null 2>&1 && cambox_offline_ack_is_acked "$box"; then
-      echo "    skip: $box -- operator-acknowledged offline, egress pacing not read"
-      continue
-    fi
-    block="$(timeout "$bound" sshpass -p "$pass" ssh -o StrictHostKeyChecking=no \
-      -o UserKnownHostsFile=/dev/null -o ConnectTimeout=8 "$user@$ip" \
-      "$(cambox_egress_pacing_gather_remote_snippet)" 2>/dev/null)" || block=""
-    if [ -z "$block" ]; then
-      echo "    WARNING: $box ($ip) egress pacing UNKNOWN -- could not read the box over ssh (report-only, issue 1242)"
-      n_warn=$((n_warn + 1))
-      continue
-    fi
-    v="$(cambox_egress_pacing_provision_verdict "$block" "$want_script" "$want_unit")"
-    if [ "$v" = "ok" ]; then
-      echo "    ok: $box ($ip) -- $(cambox_egress_pacing_verdict "$(cambox_egress_pacing_block_field "$block" PACING_QDISC)" "$(cambox_egress_pacing_block_field "$block" PACING_FILTER)" | sed 's/^OK //') on $(cambox_egress_pacing_block_field "$block" PACING_IFACE), ${CAMBOX_EGRESS_PACING_SERVICE_NAME}.service installed + enabled"
-      n_ok=$((n_ok + 1))
-    else
-      echo "    WARNING: $box ($ip) egress pacing: $(cambox_egress_pacing_verdict_oneline "$v") -- report-only, the run continues (issue 1242)"
-      n_warn=$((n_warn + 1))
-    fi
-  done
-  echo "    egress pacing: $n_ok ok, $n_warn warning (report-only, issue 1242)"
-  return 0
-}
-
 # cambox_egress_pacing_apply_program -> the REMOTE program (root, `ssh ... bash -s`) that brings a live,
 # already-provisioned cambox to this lib's tree WITHOUT a setup-device re-run (issue 1387: every box
 # provisioned before it carries the old root-fq boot script, which (ap) names as stale). Everything

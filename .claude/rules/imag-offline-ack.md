@@ -1,12 +1,9 @@
 ---
 paths:
-  - "scripts/recording-e2e.sh"
   - "scripts/rig-mode.sh"
   - "scripts/lib/imag-offline-ack.sh"
-  - "scripts/lib/imag-leg-marker.sh"
   - "scripts/lib/cambox-offline-ack.sh"
   - "rig-fleet.txt"
-  - "tests/harness_imag_offline_ack_1013.rs"
   - "tests/harness_imag_offline_ack_probe_1317.rs"
   - "tests/harness_rig_mode_imag_offline_leg_1171.rs"
   - "tests/rig_mode.rs"

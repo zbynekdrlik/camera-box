@@ -16,8 +16,6 @@ BASE = REPO / "scripts" / "lib" / "obs-box-baseline.sh"
 VERIFY = REPO / "scripts" / "lib" / "obs-box-baseline-verify.sh"
 BENCH = REPO / "scripts" / "background-load-bench.sh"
 DECISION = REPO / "scripts" / "background_load_decision.py"
-DECODE = REPO / "scripts" / "recording-verdict-on-strih-snv.sh"
-PIXELS = REPO / "scripts" / "lib" / "missing-slot-pixels.sh"
 
 
 def bash(script, env=None, stdin=None):
@@ -350,35 +348,6 @@ def test_real_gather_reads_a_running_restic_and_the_live_obs_mask(tmp_path):
         f"obs_box_background_grade '{f['bg_online']}' 2,3 loaded 0-1 1 1 1 1 1 1 '{f['bg_procs']}' 1 2-3 '' 0-1 '' enabled"
     )
     assert r.returncode == 1 and "outside-the-slice" in r.stdout
-
-
-def test_decode_launch_uses_the_runner_when_the_box_has_it(tmp_path):
-    src = DECODE.read_text()
-    start = src.index("strih_lx_lowprio_prefix() {")
-    end = src.index("\n}\n", start) + 3
-    fn = src[start:end]
-    runner = tmp_path / "run"
-    runner.write_text("#!/bin/bash\n")
-    runner.chmod(0o755)
-    (tmp_path / "devices/cpu_atom").mkdir(parents=True)
-    (tmp_path / "devices/cpu_atom/cpus").write_text("12-15\n")
-    fake = tmp_path / "bin"
-    fake.mkdir()
-    sudo = fake / "sudo"
-    sudo.write_text("#!/bin/bash\nexit 0\n")
-    sudo.chmod(0o755)
-    env = {"PATH": f"{fake}:{os.environ['PATH']}"}
-    assert bash(fn + f"strih_lx_lowprio_prefix {tmp_path} {runner}", env).stdout == f"sudo -n {runner}"
-    assert bash(fn + f"strih_lx_lowprio_prefix {tmp_path} /nonexistent", env).stdout == "nice -n 19 taskset -c 12-15"
-    sudo.write_text("#!/bin/bash\nexit 1\n")
-    assert bash(fn + f"strih_lx_lowprio_prefix {tmp_path} {runner}", env).stdout == "nice -n 19 taskset -c 12-15"
-
-
-def test_the_remote_snippet_picks_the_runner_last_and_both_copies_agree():
-    snippet = '''R=/usr/local/sbin/obs-box-background-run; if [ -x "$R" ] && sudo -n -l "$R" >/dev/null 2>&1; then LP="sudo -n $R"; fi;'''
-    assert snippet in DECODE.read_text()
-    assert snippet in PIXELS.read_text()
-    assert lib("obs_box_background_run_path").stdout.strip() == "/usr/local/sbin/obs-box-background-run"
 
 
 def audit(*lagged):

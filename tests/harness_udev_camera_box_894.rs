@@ -335,50 +335,6 @@ fn power_control_is_on_accepts_only_exactly_on() {
 // (E) burn-unit health -- recording-e2e.sh's post-StopRecord run-integrity assertion
 // -------------------------------------------------------------------------------------------
 
-fn burn_unit_state_from(output: &str) -> String {
-    let harness =
-        "set -uo pipefail\n. \"$SCRIPT\"\nudev_camera_box_burn_unit_state_from_output \"$OUT\""
-            .to_string();
-    let out = Command::new("bash")
-        .arg("-c")
-        .arg(&harness)
-        .env("SCRIPT", lib_script())
-        .env("OUT", output)
-        .output()
-        .expect("run parser");
-    assert!(out.status.success());
-    String::from_utf8_lossy(&out.stdout).trim().to_string()
-}
-
-#[test]
-fn burn_unit_state_parser_extracts_the_state() {
-    assert_eq!(burn_unit_state_from("BURN_UNIT_STATE=failed\n"), "failed");
-    assert_eq!(burn_unit_state_from("BURN_UNIT_STATE=active\n"), "active");
-}
-
-#[test]
-fn burn_unit_is_healthy_accepts_only_active() {
-    assert!(predicate("udev_camera_box_burn_unit_is_healthy", "active"));
-    assert!(!predicate("udev_camera_box_burn_unit_is_healthy", "failed"));
-    assert!(!predicate(
-        "udev_camera_box_burn_unit_is_healthy",
-        "inactive"
-    ));
-    assert!(!predicate("udev_camera_box_burn_unit_is_healthy", ""));
-}
-
-#[test]
-fn burn_unit_integrity_message_is_loud_and_never_confused_with_a_frozen_camera() {
-    let harness = "set -uo pipefail\n. \"$SCRIPT\"\nudev_camera_box_burn_unit_integrity_message \
-                   CAM1 camera-box-burn-123.service failed"
-        .to_string();
-    let out = run_sourced(&harness.replace("set -uo pipefail\n. \"$SCRIPT\"\n", ""));
-    assert!(out.contains("RUN-INTEGRITY FAILURE"), "{out}");
-    assert!(out.contains("NOT a frozen camera"), "{out}");
-    assert!(out.contains("camera-box-burn-123.service"), "{out}");
-    assert!(out.contains("failed"), "{out}");
-}
-
 // -------------------------------------------------------------------------------------------
 // Wiring -- both provisioning writers + verify-device.sh + recording-e2e.sh actually use this lib.
 // -------------------------------------------------------------------------------------------
@@ -445,21 +401,5 @@ fn verify_device_has_a_w_check_for_the_gated_rule_and_live_power_control() {
     assert!(
         w_pos < q_pos,
         "(w) must be inserted BEFORE (q), never after (provisioning-scripts.md)"
-    );
-}
-
-#[test]
-fn recording_e2e_gives_burn_units_unlimited_restart_and_asserts_their_health() {
-    let s = read("scripts/recording-e2e.sh");
-    assert!(
-        s.contains("--property=StartLimitIntervalSec=0"),
-        "burn-mode systemd-run units must disable the start-limit burst so a transient device-\
-         steal race can be retried indefinitely instead of permanently failing (#894)"
-    );
-    assert!(
-        s.contains("udev_camera_box_burn_unit_integrity_message")
-            || s.contains("udev_camera_box_burn_unit_is_healthy"),
-        "the harness must assert burn-unit health itself, per #894's own \
-         'the harness knows the unit's state and can assert it'"
     );
 }

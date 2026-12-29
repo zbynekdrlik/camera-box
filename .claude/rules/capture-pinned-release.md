@@ -2,9 +2,6 @@
 paths:
   - "scripts/capture-release.pin"
   - "scripts/lib/capture-release.sh"
-  - "tests/python/test_capture_release_1599.py"
-  - "scripts/lib/camera-box-parity-align.sh"
-  - "scripts/lib/frame-probe-parity-align.sh"
   - ".github/workflows/ci.yml"
   - ".github/workflows/release.yml"
 ---

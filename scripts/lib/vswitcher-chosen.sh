@@ -13,13 +13,3 @@ vswitcher_chosen() {
     'systemctl --user is-enabled vswitcher.target 2>/dev/null' 2>/dev/null)" = enabled ]
 }
 
-vswitcher_e2e_take_over() {
-  local here="$1" probe="${USE_PREBUILT_PROBE_DIR:-${PROBE_BIN_DIR:-target/release}}"
-  [ "${E2E_EXECUTE_VERDICT:-0}" = 1 ] || return 0
-  vswitcher_chosen "$2" "$3" "$4" || return 0
-  echo "=== issue 1656: vswitcher cuts on the strih: this release test goes on as vswitcher-e2e.sh ==="
-  [ -n "${USE_PREBUILT_PROBE_DIR:-}" ] || capture_release_fetch "$here/.." probe "$probe" || exit 1
-  export RUN_ID OUTDIR CAM_PW STRIH_USER STRIH_PW STREAM_USER STREAM_PW E2E_EXECUTE_VERDICT PROBE_BIN_DIR="$probe"
-  export VSWITCHER_E2E_LEASE="${RIG_LEASE_RUN_ID:-${GITHUB_RUN_ID:-}}"
-  exec bash "$here/vswitcher-e2e.sh"
-}

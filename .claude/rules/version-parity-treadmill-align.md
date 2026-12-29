@@ -1,15 +1,10 @@
 ---
 paths:
-  - "scripts/lib/camera-box-parity-align.sh"
-  - "scripts/lib/frame-probe-parity-align.sh"
   - "scripts/camera-box-version-gate.sh"
   - "scripts/deploy-fleet.sh"
-  - "tests/harness_camera_box_parity_align_1202.rs"
   - "tests/frame_probe_parity_align_1138.rs"
   - "tests/camera_box_version_gate.rs"
   - "tests/frame_probe_deploy_1138.rs"
-  - "scripts/lib/build-id.sh"
-  - "tests/python/test_align_build_id_1593.py"
 ---
 
 # camera-box version-parity treadmill + the pre-[0/8] auto-align (issue 1202)

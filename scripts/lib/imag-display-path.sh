@@ -412,37 +412,3 @@ fi
 REMOTE
 }
 
-# imag_display_path_preflight_assert HOST [USER] -> the E2E `[0/8]` fail-fast (#780 item 6). Gathers
-# the display-path state over ssh, runs the shared verdict, and returns 1 (printing the drifted
-# facets to stderr) iff any facet DRIFTs — so a 40-min run refuses to start on a known display-path
-# config drift. UNKNOWN facets (an SSH hiccup; the [0/8] reachability preflight already gates
-# genuine unreachability) are warned but do NOT fail the run. Thin ssh glue (NOT unit-tested — same
-# convention as gather_and_check_imag / optical_chain_preflight_assert; the JUDGMENT is the pure
-# verdict above).
-imag_display_path_preflight_assert() {
-  local host="${1:?imag_display_path_preflight_assert: HOST required}" user="${2:-newlevel}"
-  local target="${user}@${host}"
-  local -x SSHPASS="${IMAG_PW:-newlevel}"   # issue 1599: the shared password, no personal key
-  local ssh_cmd=(timeout 15 sshpass -e ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=10 -- "$target")
-  local gather verdict facet status detail fails="" unknowns="" nl
-  nl=$'\n'
-  gather="$("${ssh_cmd[@]}" "$(imag_display_path_gather_remote_snippet)" 2>/dev/null || true)"
-  verdict="$(imag_display_path_verdict "$gather")"
-  while IFS='|' read -r facet status detail; do
-    [ -n "$facet" ] || continue
-    case "$status" in
-      DRIFT)   fails="${fails:+$fails$nl}  - ${facet}: ${detail}" ;;
-      UNKNOWN) unknowns="${unknowns:+$unknowns, }${facet}" ;;
-    esac
-  done <<< "$verdict"
-  if [ -n "$fails" ]; then
-    printf 'ERROR: imag display-path DRIFT on %s — refusing to start the run (projection lag/tearing config):\n%s\n' \
-      "$host" "$fails" >&2
-    return 1
-  fi
-  if [ -n "$unknowns" ]; then
-    printf 'WARN: imag display-path facets UNKNOWN on %s (not read; not a proven drift): %s\n' "$host" "$unknowns" >&2
-  fi
-  printf 'imag display-path preflight OK on %s (picom off, HDMI primary / drm-output coherent, extended layout, iGPU pinned, tap conf)\n' "$host"
-  return 0
-}

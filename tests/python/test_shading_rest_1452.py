@@ -25,7 +25,6 @@ sys.path.insert(0, HERE)
 REPO = os.path.normpath(os.path.join(HERE, "..", ".."))
 LIB = os.path.join(REPO, "scripts", "lib", "shading-release.sh")
 LINK = os.path.join(REPO, "scripts", "lib", "bkshading-camera-link.sh")
-PREFLIGHT = os.path.join(REPO, "scripts", "lib", "bkshading-preflight.sh")
 DEPLOY_RELAY = os.path.join(REPO, "scripts", "bkshading-deploy-relay.sh")
 VERIFY = os.path.join(REPO, "scripts", "verify-device.sh")
 SETUP = os.path.join(REPO, "scripts", "setup-device.sh")
@@ -345,20 +344,6 @@ def test_setup_device_installs_the_link_file():
 
 
 # ---- 3. the preflight's focus line from a REST relay -------------------------------------------- #
-
-@pytest.mark.parametrize("body,want", [
-    ('{"params":{"focusNorm":0.4213,"focusDistance":null}}', "0.421"),
-    ('{"params":{"focusNorm":0}}', "0"),
-    ('{"params":{"focusNorm":true}}', ""),
-    ('{"params":{"focusNorm":1.5}}', ""),
-    ('{"params":{}}', ""),
-    ("garbage", ""),
-])
-def test_the_preflight_reads_the_rest_relays_focus_norm(body, want):
-    r = _bash('. "$1"; bkshading_preflight_state_focus_norm "$2"', PREFLIGHT, body)
-    assert r.returncode == 0 and r.stdout.strip() == want, (body, r.stdout, r.stderr)
-    m = _bash('. "$1"; bkshading_preflight_focus_norm_message cam3 10.0.0.3 "Pocket 6K" 0.42', PREFLIGHT).stdout
-    assert "focusNorm=0.42" in m and "WARNING" not in m and "does NOT prove manual-focus MODE" in m
 
 
 def test_setup_strih_scopes_the_service_pin_to_its_two_calls():

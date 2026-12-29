@@ -57,27 +57,6 @@ def test_the_cli_has_no_absent_opt_in_any_more():
     assert r.returncode == 2 and "unrecognized arguments: --absent-ok" in r.stderr, (r.stdout, r.stderr)
 
 
-def test_the_e2e_gate_fails_a_404_box_at_once_never_a_note():
-    srv = _Serve404()
-    script = ('set -euo pipefail\n. "$1"\nshift\n'
-              'if event_stream_output_gate "$1" strih 127.0.0.1 stream 127.0.0.1; then echo RC=0; '
-              'else echo "RC=$?"; fi\n')
-    # a long settle: a 404 read as UNKNOWN would re-read for 60 s; a FAIL is final at once
-    env = dict(os.environ, EVENT_STREAM_OUTPUT_PORT=srv.port, EVENT_STREAM_OUTPUT_TIMEOUT="20",
-               EVENT_STREAM_OUTPUT_SETTLE_S="60", EVENT_STREAM_OUTPUT_POLL_S="20")
-    t0 = time.monotonic()
-    try:
-        r = subprocess.run(["bash", "-c", script, "harness", str(LIB), str(SCRIPTS)],
-                           capture_output=True, text=True, timeout=120, env=env)
-    finally:
-        srv.close()
-    took = time.monotonic() - t0
-    assert "RC=1" in r.stdout, (r.stdout, r.stderr)
-    assert "strih: stream output FAIL" in r.stdout and "stream: stream output FAIL" in r.stdout, r.stdout
-    assert "NOTE" not in r.stdout and "ABSENT" not in r.stdout, r.stdout
-    assert "re-read" not in r.stdout and took < 15, (took, r.stdout)
-
-
 def test_the_lib_carries_no_absent_opt_in():
     s = LIB.read_text()
     assert "ABSENT_OK" not in s and "absent-ok" not in s and "ABSENT*" not in s

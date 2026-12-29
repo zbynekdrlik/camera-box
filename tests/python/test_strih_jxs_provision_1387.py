@@ -118,15 +118,6 @@ def test_every_fact_file_loads():
         assert r.returncode == 0, (box, r.stderr)
 
 
-def test_the_camera_pin_is_the_owners_one_frame_reserve_at_a_133_ms_grid_age():
-    # ROZHODNUTE 6546700019 (pin_for_frames(3, 1, 33.3 ms) = 36, the 100 ms grid age) plus the owner's one more
-    # frame (issue 1569 comment 7350166274, 2.12.2026): pin_for_frames(3, 2, 33.3 ms) = 70, present_age_ms(70) = 133.3
-    g = _load("genlock_n2_grid", SCRIPTS / "genlock_n2_grid.py")
-    si = g.source_interval_ns(g.canvas_interval_from_fps(30), 1)
-    pin = int(_fact("strih-snv", "STRIH_JXS_CAMERA_PIN_MS"))
-    assert g.pin_for_frames(3, 2, si) == pin and round(g.present_age_ms(pin, si), 1) == 133.3
-
-
 def test_the_pin_range_is_the_jxs_source_clamp():
     src = SRC_DECIDE.read_text()
     lo = re.search(r"#define CB_JXS_LATENCY_MS_MIN (\d+)", src).group(1)

@@ -1,6 +1,5 @@
 ---
 paths:
-  - "tests/genlock_render_tick_pin_1357.rs"
   - "scripts/lib/obs-box-baseline.sh"
   - "scripts/lib/obs-box-baseline-verify.sh"
 ---

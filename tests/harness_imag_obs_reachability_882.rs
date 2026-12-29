@@ -28,13 +28,6 @@ fn lib_script() -> PathBuf {
     p
 }
 
-fn read(rel: &str) -> String {
-    let p = manifest_dir().join(rel);
-    fs::read_to_string(&p).unwrap_or_else(|e| panic!("read {}: {e}", p.display()))
-}
-
-const RECORDING_E2E: &str = "scripts/recording-e2e.sh";
-
 /// A fake `pgrep` stub dir: `found = true` means `pgrep -x obs` exits 0 (obs "running"),
 /// `found = false` means it exits 1 (obs "absent") — mirrors fake_bin_dir in the sibling #833
 /// harness, but the stub always signals a fixed pass/fail rather than checking a real name.
@@ -206,44 +199,4 @@ fn no_message_ever_hardcodes_a_wrong_connector_name() {
              (this box has eDP-1/HDMI-1) -- got {msg:?} for probe {probe:?}"
         );
     }
-}
-
-// ================================================================================================
-// Wiring into recording-e2e.sh's [0/8] preflight: the reachability probe must run BEFORE the
-// open-projectors call, and the old hardcoded DP-0/HDMI-0 fallback text must be gone.
-// ================================================================================================
-
-#[test]
-fn recording_e2e_sources_the_reachability_lib() {
-    let body = read(RECORDING_E2E);
-    assert!(
-        body.contains("lib/imag-obs-reachability.sh"),
-        "recording-e2e.sh must source scripts/lib/imag-obs-reachability.sh"
-    );
-}
-
-#[test]
-fn recording_e2e_no_longer_hardcodes_the_wrong_dp0_hdmi0_connectors() {
-    let body = read(RECORDING_E2E);
-    assert!(
-        !body.contains("DP-0/HDMI-0"),
-        "the WRONG hardcoded 'DP-0/HDMI-0' fallback text must be gone -- this box has eDP-1/HDMI-1, \
-         and the real connectors are read live, never hardcoded (#882)"
-    );
-}
-
-#[test]
-fn recording_e2e_reachability_probe_runs_before_open_projectors() {
-    let body = read(RECORDING_E2E);
-    let probe_pos = body
-        .find("imag_obs_reachability_probe_cmd")
-        .expect("the reachability probe call must be present in the [0/8] preflight");
-    let open_pos = body
-        .find("open-projectors")
-        .expect("the open-projectors call must still be present");
-    assert!(
-        probe_pos < open_pos,
-        "the reachability probe must run BEFORE open-projectors is attempted (#882) -- \
-         probe_pos={probe_pos} open_pos={open_pos}"
-    );
 }

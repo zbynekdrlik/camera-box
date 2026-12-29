@@ -2,13 +2,8 @@
 paths:
   - "scripts/camera-set.sh"
   - "scripts/camera_active_default.py"
-  - "scripts/recording-e2e.sh"
   - "scripts/rig-mode.sh"
   - "scripts/set-ndi-mapping.py"
-  - "scripts/latency_pins_snapshot.py"
-  - "scripts/phase_sync_active_floor_check.py"
-  - "scripts/phase_sync_calibrate.py"
-  - "scripts/phase_sync_reanchor.py"
   - "rig-fleet.txt"
 ---
 

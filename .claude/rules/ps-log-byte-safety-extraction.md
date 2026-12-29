@@ -1,11 +1,7 @@
 ---
 paths:
   - "scripts/lib/mv-fps-health.sh"
-  - "scripts/lib/mv-fps-preflight.sh"
   - "scripts/mv-fps-alert-watchdog.sh"
-  - "scripts/lib/mv-reverify-escalate.sh"
-  - "scripts/lib/frozen-input-health.sh"
-  - "scripts/ndi_halving_decision.py"
 ---
 
 # Byte-safe extraction from a PS-fetched OBS-log tail (issue 1258 / issue 1262)

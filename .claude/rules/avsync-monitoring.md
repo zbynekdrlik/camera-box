@@ -7,8 +7,6 @@ paths:
   - "scripts/avsync-report-post.sh"
   - "systemd/avsync-report-post*"
   - "scripts/avsync_lineup.py"
-  - "scripts/av_sync_apply_guard.py"
-  - "scripts/lib/av-sync-apply-guard.sh"
   - "scripts/avsync-measure-dev2.sh"
   - "scripts/lib/avsync-measure.sh"
   - "scripts/avsync-dev2-install.sh"

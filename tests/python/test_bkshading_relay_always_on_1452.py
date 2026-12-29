@@ -94,22 +94,6 @@ def test_event_mode_unchanged_for_both(tmp_path):
     assert log.read_text().splitlines() == ["192.0.2.63 enable+start", "192.0.2.62 enable+start"]
 
 
-def test_e2e_pause_leaves_a_rest_box_running_and_clears_an_old_marker(tmp_path):
-    d, log = _fake_sshpass(tmp_path)
-    r = _bash(f'set -euo pipefail; . "{LIB}/bkshading-e2e-pause.sh"; '
-              'v="$(bkshading_e2e_pause_stop cam5 192.0.2.65 pw)"; echo "WAS=$v"',
-              env={"PATH": d + ":" + os.environ["PATH"]})
-    assert r.returncode == 0, r.stderr
-    assert "WAS=0" in r.stdout, r.stdout
-    assert "left running (REST relay v0.2.x" in r.stderr, r.stderr
-    # review finding: a marker an earlier (cancelled) run left still owes a start -- one call that
-    # clears it and starts the relay, never a stop
-    assert log.read_text().splitlines() == ["192.0.2.65 other"], log.read_text()
-    cmd = (tmp_path / "ssh.cmd").read_text()
-    assert "rm -f /run/bkshading-e2e-paused" in cmd and "systemctl start bkshading-relay.service" in cmd, cmd
-    assert "systemctl stop" not in cmd, cmd
-
-
 def _fake_systemctl(tmp_path, state):
     d = tmp_path / "sbin"
     d.mkdir()
@@ -172,15 +156,6 @@ def test_test_mode_start_program_names_test_in_its_close_hint():
     test_txt, event_txt = r.stdout.split("==\n")
     assert "re-run rig-mode.sh test." in test_txt and "re-run rig-mode.sh event" not in test_txt, test_txt
     assert "re-run rig-mode.sh event." in event_txt, event_txt
-
-
-def test_e2e_pause_still_stops_a_gphoto2_box(tmp_path):
-    d, log = _fake_sshpass(tmp_path)
-    r = _bash(f'set -euo pipefail; . "{LIB}/bkshading-e2e-pause.sh"; '
-              'v="$(bkshading_e2e_pause_stop cam2 192.0.2.62 pw)"; echo "WAS=$v"',
-              env={"PATH": d + ":" + os.environ["PATH"]})
-    assert r.returncode == 0, r.stderr
-    assert log.read_text().splitlines() == ["192.0.2.62 other"], log.read_text()
 
 
 def test_expected_enable_state_is_enabled_for_a_rest_box_in_test_mode():

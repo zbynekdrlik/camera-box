@@ -227,53 +227,13 @@ def test_cli_snapshot_path_honours_the_env_and_home():
 
 
 # --- the E2E side: the snapshot is taken before the FIRST set of a development period -----------
-def test_the_first_set_snapshots_the_owners_exposure_before_changing_it():
-    r = Rig({"10.77.9.61": 1}, dict(GOOD, iso=800, shutterAngle=36000), _pinned()).run()
-    assert r.rc == 0, r.out
-    doc = json.loads(r.snapshot)
-    assert doc["values"] == {"iso": 800, "shutterAngle": 36000}
-    assert doc["box"] == "cam1" and doc["context"] == {"fps": "60"}
-    assert r.snapshot_at_set is True, "the snapshot must be on disk BEFORE the camera is changed"
-    assert "SNAPSHOT saved" in r.out
-
-
-def test_a_pending_snapshot_is_never_overwritten_by_a_later_run():
-    r = Rig({"10.77.9.61": 1}, dict(GOOD, iso=1600), _pinned(), snapshot=PROD).run()
-    assert r.rc == 0, r.out
-    assert json.loads(r.snapshot) == PROD
-    assert "SNAPSHOT kept" in r.out
-
-
-def test_a_camera_already_at_the_baseline_takes_no_snapshot():
-    r = Rig({"10.77.9.61": 1}, dict(GOOD), _pinned()).run()
-    assert r.rc == 0, r.out
-    assert r.snapshot is None
-
-
-def test_a_set_blocked_by_a_live_broadcast_takes_no_snapshot():
-    r = Rig({"10.77.9.61": 1}, dict(GOOD, iso=1600), _pinned(), busy=True).run()
-    assert r.rc == 1, r.out
-    assert r.snapshot is None
-
-
-def test_an_unwritable_snapshot_aborts_before_the_set():
-    # ~/.camera-box is a FILE, so the snapshot cannot be written: the owner's exposure would be lost
-    r = Rig({"10.77.9.61": 1}, dict(GOOD, iso=1600), _pinned())
-    with open(r.snap_dir, "w") as f:
-        f.write("not a dir")
-    r.run()
-    assert r.rc == 1, r.out
-    assert "production exposure" in r.out
-    assert not any(c.startswith("SET") for c in r.calls), r.calls
-
-
 # --- the EVENT side: restore, read back, consume ------------------------------------------------
 def _restore(camera, snapshot=PROD, **kw):
-    return Rig({"10.77.9.61": 1}, camera, _pinned(), snapshot=snapshot, **kw).run(mode="restore")
+    return Rig({"10.77.9.61": 1}, camera, _pinned(), snapshot=snapshot, **kw).run()
 
 
 def test_restore_without_a_snapshot_is_a_quiet_no_op():
-    r = Rig({"10.77.9.61": 1}, dict(GOOD), _pinned()).run(mode="restore")
+    r = Rig({"10.77.9.61": 1}, dict(GOOD), _pinned()).run()
     assert r.rc == 0, r.out
     assert "AFTER-RESTORE rc=0 outcome=none" in r.out and "AFTER-NOTE" in r.out
     assert "nothing to restore" in r.out
@@ -322,7 +282,7 @@ def test_restore_when_the_camera_already_has_the_production_values_sets_nothing(
 
 
 def test_restore_with_the_camera_absent_is_loud_and_keeps_the_snapshot():
-    r = Rig({"10.77.9.61": 0, "10.77.9.62": 0}, dict(GOOD), _pinned(), snapshot=PROD).run(mode="restore")
+    r = Rig({"10.77.9.61": 0, "10.77.9.62": 0}, dict(GOOD), _pinned(), snapshot=PROD).run()
     assert r.rc == 0, r.out  # the EVENT caller itself never aborts
     assert "outcome=failed" in r.out and "AFTER-NOTE" in r.out
     assert "NOT restored" in r.out and "cam1 (10.77.9.61)" in r.out
@@ -396,19 +356,9 @@ def test_a_successful_restore_clears_an_earlier_failure_marker():
     r = Rig({"10.77.9.61": 1}, dict(GOOD, iso=400, shutterAngle=18000), _pinned(), snapshot=PROD)
     with open(os.path.join(r.snap_dir, "camera-prod-exposure.restore-failed.json"), "w") as f:
         json.dump({"utc": "2026-09-26T16:00:00Z", "reason": "camera absent"}, f)
-    r.run(mode="restore")
+    r.run()
     assert "outcome=restored" in r.out, r.out
     assert r.restore_failed is None
-
-
-def test_the_snapshot_abort_does_not_depend_on_the_callers_pipefail():
-    # review round 1: `python3 ... | prefix || rc=$?` only saw the python rc under pipefail
-    r = Rig({"10.77.9.61": 1}, dict(GOOD, iso=1600), _pinned(), pipefail=False)
-    with open(r.snap_dir, "w") as f:
-        f.write("not a dir")
-    r.run()
-    assert r.rc == 1, r.out
-    assert not any(c.startswith("SET") for c in r.calls), r.calls
 
 
 def test_build_snapshot_refuses_a_box_or_time_it_could_not_read_back():
@@ -467,36 +417,6 @@ def test_the_discord_note_never_fails_without_a_message_file():
          'camera_test_settings_restore_discord_note /nonexistent/dir/msg.txt\necho NOTE-OK\n' % here)
     r = subprocess.run(["bash", "-c", "set -euo pipefail\n" + h], capture_output=True, text=True)
     assert r.returncode == 0 and "NOTE-OK" in r.stdout, r.stderr
-
-
-def test_an_invalid_pending_snapshot_is_never_counted_as_kept():
-    # review round 2: "No record = no set" -- an unreadable snapshot is no record
-    r = Rig({"10.77.9.61": 1}, dict(GOOD, iso=1600), _pinned(), snapshot="{broken").run()
-    assert r.rc == 1, r.out
-    assert not any(c.startswith("SET") for c in r.calls), r.calls
-    assert r.snapshot == "{broken"
-
-
-def test_a_pending_snapshot_gains_a_newly_pinned_key_but_never_changes_a_kept_one():
-    # the baseline pins whiteBalance mid-period: the owner's is still on the camera, so it is added;
-    # the kept iso/shutter (the owner's, from before the first set) are never touched
-    r = Rig({"10.77.9.61": 1}, dict(GOOD, iso=1600, whiteBalance=3200), _pinned(whiteBalance=5600),
-            snapshot=PROD).run()
-    assert r.rc == 0, r.out
-    doc = json.loads(r.snapshot)
-    assert doc["values"] == {"iso": 800, "shutterAngle": 36000, "whiteBalance": 3200}
-    assert doc["box"] == PROD["box"] and doc["taken_utc"] == PROD["taken_utc"]
-    assert r.snapshot_at_set is True
-
-
-def test_a_new_snapshot_drops_a_stale_restore_failed_marker():
-    r = Rig({"10.77.9.61": 1}, dict(GOOD, iso=1600), _pinned())
-    os.makedirs(r.snap_dir)
-    with open(os.path.join(r.snap_dir, "camera-prod-exposure.restore-failed.json"), "w") as f:
-        json.dump({"utc": "2026-09-20T10:00:00Z", "reason": "old"}, f)
-    r.run()
-    assert r.rc == 0, r.out
-    assert r.snapshot is not None and r.restore_failed is None
 
 
 def test_the_restore_guard_gets_rig_modes_obs_password():
