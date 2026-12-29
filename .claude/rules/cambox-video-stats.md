@@ -1,8 +1,6 @@
 ---
 paths:
-  - "scripts/capture_loss_decision.py"
-  - "tests/python/test_capture_loss_watchdog_1592.py"
-  - "scripts/cadence-alert-watchdog.sh"
+  - "scripts/bundle_state_video_nodes.py"
 ---
 
 # The cambox video counters endpoint `:8896/video.json` (issue 1540 slice 2)
@@ -63,11 +61,10 @@ served only loss counters, so nothing outside the box could tell. Top-level keys
 - **The EVENT check** (`.claude/rules/rig-pin-conformance.md`): the `(input)` row, read with curl INSIDE
   the gate's one ssh per box (`video=` line of `rig_pin_read_cmd`).
 - **dcontroller** pages a camera that loses pictures at its input (both venues); our own pager went on
-  27.12.2026 (issue 1642). `scripts/capture_loss_decision.py` stays as the page reader and camera roster of the
-  cadence pager.
-- **The dev1 wrong-cadence pager** `scripts/cadence-alert-watchdog.sh` (issue 1567, `cadence-watchdog.md`):
-  every 5 min, `capture_frames` over `capture_window_at` (both written at the same 5-s fold) through
-  `capture_loss_decision.py sample`. Never divide by `read_at`: it is the moment of the request.
+  27.12.2026 (issue 1642). A camera that is not at 60 a
+  second says so in its own status since vstack 2.6.0 (vstack issue 190), so our cadence pager went on 29.12.2026.
+- **A rate from these counters** is `capture_frames` over `capture_window_at` (both written at the same 5-s
+  fold). Never divide by `read_at`: it is the moment of the request.
 - **`capture_lost` alone never pages** (the lane review): it adds `max(0, sent - captured)` per window,
   and a healthy free-running camera slower than the genlock grid emits one starvation repeat per slot
   crossing (~every 17 min, `capture-phase-tracker.md`). 12.12: cam7 read 2 lost, 0 dropped, 0 corrupted

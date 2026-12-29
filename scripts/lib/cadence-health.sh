@@ -3,10 +3,10 @@
 # matches the sibling scripts/lib/*.sh convention (frozen-input-health.sh, network-reach-health.sh,
 # obs-watchdog-decision.sh) of deliberately NOT setting `set -euo pipefail` here: sourcing this file
 # executes it in the CALLER's shell, so strict mode here would leak into whichever caller sources it.
-# The caller (cadence-alert-watchdog.sh) sets its own strict mode.
+# The caller (scripts/rig-health-audit.py) sets its own strict mode.
 #
-# scripts/lib/cadence-health.sh -- #794: the SHARED, PURE decision core for the dev1-side NON-60
-# SOURCE-CADENCE alert watchdog. A fourth sibling of the dev1 alert-watchdog family (network-reach
+# scripts/lib/cadence-health.sh -- #794: the PURE decision core of rig-health-audit's NON-60
+# SOURCE-CADENCE check. A sibling of the dev1 alert-watchdog family (network-reach
 # issue 1001 / frozen-input issue 1052 / bundle-state issue 732). No I/O, no ssh, no OBS, so it can
 # be unit-tested exhaustively (mirrors scripts/lib/frozen-input-health.sh).
 #
@@ -16,8 +16,8 @@
 # per-source signal that reflects the true NDI DELIVERY rate is the genlock-fifo `received=`
 # cumulative counter on the receiver (strih, for camera inputs): a camera genuinely delivering
 # 50/43 fps advances `received=` at 50/43 per second. scripts/rig-health-audit.py turns two of those
-# lines into a measured fps with cadence_measure_fps. The dev1-side watchdog reads the camera's own
-# frame counter instead since issue 1567 (cadence_measure_counter_fps); both are graded alike.
+# lines into a measured fps with cadence_measure_fps. A camera's own
+# status names a wrong rate since vstack 2.6.0, so the dev1 watchdog is gone (issue 1642).
 #
 # THE LOAD-BEARING DECISION -- the issue-797 "phantom 50.1 fps" avoidance: the rate's numerator
 # (received delta) AND its denominator (elapsed seconds) BOTH come from the SAME two matched audit
@@ -88,21 +88,6 @@ cadence_measure_fps() {
       adv = (dr > 0) ? 1 : 0;
       printf "fps=%.3f window_s=%.3f advanced=%d\n", dr / w, w, adv;
     }'
-}
-
-# cadence_measure_counter_fps <prev_epoch> <prev_frames> <curr_epoch> <curr_frames>
-#   -> the same output and the same "unmeasurable" cases as cadence_measure_fps, for a counter whose
-#      page carries a dated time (unix seconds; issue 1567, a camera's :8896/video.json): no midnight
-#      wrap, so a time that went back is unmeasurable too.
-cadence_measure_counter_fps() {
-  local v
-  for v in "${1:-}" "${2:-}" "${3:-}" "${4:-}"; do
-    case "$v" in '' | *[!0-9]*) printf 'fps= window_s= advanced=\n'; return 0 ;; esac
-  done
-  LC_ALL=C awk -v w="$(($3 - $1))" -v d="$(($4 - $2))" -v maxw="${CADENCE_MAX_WINDOW_S:-21600}" 'BEGIN{
-    if (d < 0 || w <= 0 || w > maxw + 0) { print "fps= window_s= advanced="; exit 0 }
-    printf "fps=%.3f window_s=%.3f advanced=%d\n", d / w, w, (d > 0) ? 1 : 0;
-  }'
 }
 
 # cadence_classify <fps> <window_s> <advanced 0|1> <expected_fps> <tolerance_fps> <min_window_s>
