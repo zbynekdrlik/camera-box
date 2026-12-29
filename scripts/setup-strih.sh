@@ -95,8 +95,7 @@ if [ "${BASH_SOURCE[0]}" != "${0}" ]; then
 fi
 
 [ "${EUID:-$(id -u)}" -eq 0 ] || fail "run as root (sudo)"
-strih_recordings_keep_off || fail "issue 1565: the recordings rule could not be turned off (above)"   # first; on again only as the last action
-mediabox_status_setup_precheck || fail "issue 1602: no usable mediabox-status binary for this box (above); nothing was installed, the recordings rule stays off until a full run"
+mediabox_status_setup_precheck || fail "issue 1602: no usable mediabox-status binary for this box (above); nothing was installed"
 
 # issue 1357: the FIRST action, before any apt-get -- apt-get waits up to 10 min for a background apt
 # run's dpkg lock instead of failing at once (the shared baseline drop-in; setup-imag.sh runs it too).
@@ -945,8 +944,6 @@ step "16k" "Cambox log sink (issue 1394): journal-remote + the netconsole rsyslo
 if WHY="$(obs_box_step_applies 16k)"; then strih_cambox_log_sink_install || fail "issue 1394: the cambox log sink could not be provisioned (above)"; else echo "  SKIP: ${WHY}"; fi
 step "16l" "Rig-lease host (issue 1474): the dev1 line in /etc/hosts kept from dev1.local by a root timer -- stream role, snv"
 obs_box_lease_host_install || fail "issue 1474: the dev1 lease host line could not be provisioned (above)"
-step "16m" "Operator recordings (issue 1565): keep the newest STRIH_RECORDINGS_KEEP service days -- strih role; off first, on only at the end"
-strih_recordings_keep_install "${HERE}/.." "$DESKTOP_USER" || fail "issue 1565: the recordings keep rule could not be provisioned (above)"
 
 step "16n" "Machine service (issue 1602): mediabox-status on :8893, machine.json + services.json from the box facts -- restarted only on a change"
 mediabox_status_setup "${HERE}/.." "$STRIH_FACT_BOX" live || fail "issue 1602: mediabox-status could not be provisioned (above)"
@@ -961,14 +958,13 @@ if [ -x "${HERE}/verify-strih.sh" ]; then
     # issue 1357: the baseline's kernel / PRIME / Xorg-kiosk changes only run after the next boot, so
     # the gate's baseline items are EXPECTED to report them pending on this run -- report, never fail
     # provisioning here; the post-reboot verify-strih.sh run is the acceptance gate.
-    warn "  the shared OBS-box baseline takes effect at the NEXT boot -- reboot ${BOX_NAME}, then run verify-strih.sh --box ${STRIH_FACT_BOX} (the run below only reports what is still pending); issue 1565: the recordings timer stays off until 'sudo scripts/strih-accept.sh --box ${STRIH_FACT_BOX}' passes after that reboot"
-    STRIH_REC_KEEP_SETUP=ready "${HERE}/verify-strih.sh" --box "$STRIH_FACT_BOX" || warn "  verify-strih.sh reports pending items -- expected before the reboot"
+    warn "  the shared OBS-box baseline takes effect at the NEXT boot -- reboot ${BOX_NAME}, then run verify-strih.sh --box ${STRIH_FACT_BOX} (the run below only reports what is still pending)"
+    "${HERE}/verify-strih.sh" --box "$STRIH_FACT_BOX" || warn "  verify-strih.sh reports pending items -- expected before the reboot"
   else
-    STRIH_REC_KEEP_SETUP=ready "${HERE}/verify-strih.sh" --box "$STRIH_FACT_BOX" || fail "verify-strih.sh acceptance gate did not pass"
-    strih_recordings_keep_turn_on || fail "issue 1565: the recordings timer could not be turned on, and is off (above)"
+    "${HERE}/verify-strih.sh" --box "$STRIH_FACT_BOX" || fail "verify-strih.sh acceptance gate did not pass"
   fi
 else
-  warn "  verify-strih.sh not found/executable next to this script -- run it manually (issue 1565: the recordings timer stays off)"
+  warn "  verify-strih.sh not found/executable next to this script -- run it manually"
 fi
 
 echo -e "${GREEN}=== ${BOX_NAME} setup complete ===${NC}"

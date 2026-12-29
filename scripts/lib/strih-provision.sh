@@ -1737,11 +1737,6 @@ if ! declare -F obs_box_gpu_perf_install >/dev/null; then
   # shellcheck source=scripts/lib/obs-box-gpu-perf.sh
   . "$(dirname "${BASH_SOURCE[0]}")/obs-box-gpu-perf.sh"
 fi
-# --- issue 1565: keep the newest operator recordings on a strih box (setup step 16m + verify item 50) ----
-if ! declare -F strih_recordings_keep_install >/dev/null; then
-  # shellcheck source=scripts/lib/strih-recordings-keep.sh
-  . "$(dirname "${BASH_SOURCE[0]}")/strih-recordings-keep.sh"
-fi
 # --- the cameras that carry autofocus (scripts/autofocus-release.pin): the shading seed names it ----------
 if ! declare -F autofocus_wanted >/dev/null; then
   # shellcheck source=scripts/lib/cambox-autofocus.sh

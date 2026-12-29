@@ -562,7 +562,7 @@ def test_the_scripts_call_it_once_in_the_right_place():
     s = (SCRIPTS / "setup-strih.sh").read_text()
     call = 'mediabox_status_setup "${HERE}/.." "$STRIH_FACT_BOX" live'
     assert s.index("\nmediabox_status_setup_precheck ||") < s.index("\nobs_box_apt_lock_timeout") < s.index("\nstep 1 ")
-    assert s.count(call) == 1 and s.index('step "16m"') < s.index(call) < s.index("step 17 ")
+    assert s.count(call) == 1 and s.index('step "16l"') < s.index(call) < s.index("step 17 ")
     v = (SCRIPTS / "verify-strih.sh").read_text()
     assert v.count('mediabox_status_grade_here "${HERE}/.." "$STRIH_FACT_BOX"') == 1
     v = (SCRIPTS / "verify-device.sh").read_text()

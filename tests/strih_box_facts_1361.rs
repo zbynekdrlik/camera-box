@@ -182,9 +182,8 @@ const FACT_KEYS: &[&str] = &[
     "STRIH_DANTE_GM_ADDR", // issue 1553: the address dev1 grades the venue against
     "STRIH_EGRESS_PACING_RATE", // issue 1553: the rig NIC sender egress pacing (none | <N>mbit | <N>gbit)
     "STRIH_PROGRAM_AUDIO_SYNC_MS", // issue 1569: the program audio OBS sync offset (none | ms)
-    // issue 1565: how many operator recordings a strih box keeps, and its timer's declared state.
-    "STRIH_RECORDINGS_KEEP",
-    "STRIH_RECORDINGS_KEEP_TIMER",
+    // issue 1732: the GB vswitcher keeps free by deleting the oldest recordings.
+    "STRIH_RECORDINGS_KEEP_FREE_GB",
     // issue 1553: the strih -> stream JPEG XS program link's resend reserve (on | off; the hold is derived).
     "STRIH_JXS_PROGRAM_RESEND",
     // issue 1553 (vstack#64): the camera -> strih link's resend switch (on | off | none; the hold is derived).
@@ -319,9 +318,8 @@ fn loader_loads_strih_lx_facts() {
         "STRIH_EGRESS_PACING_RATE=900mbit",
         // issue 1553: the program audio follows the cameras' added frame (pin 36 -> 70).
         "STRIH_PROGRAM_AUDIO_SYNC_MS=34",
-        // issue 1565: the last two services; the rule is on here since 25.12.2026 (dry run read).
-        "STRIH_RECORDINGS_KEEP=2",
-        "STRIH_RECORDINGS_KEEP_TIMER=enabled",
+        // issue 1732: vswitcher deletes below 60 GB free (owner 28.12.2026).
+        "STRIH_RECORDINGS_KEEP_FREE_GB=60",
         // issue 1553: the program resend switch is the venue stream box's; the strih carries none.
         "STRIH_JXS_PROGRAM_RESEND=none",
         // issue 1553: the camera link's resend switch is the strih's own (its cameras arrive here).
