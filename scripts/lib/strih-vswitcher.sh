@@ -140,7 +140,7 @@ strih_vswitcher_media_env() {
     "# camera would end before anything old was deleted (issue 1732)." \
     "VSWITCHER_PROGRAM_HOURS=5"
   # without the line nothing is ever deleted
-  [ "$free" = none ] || printf '%s\n' "# GB kept free by deleting the oldest recordings, never the last two services (issue 1732)." "VSWITCHER_KEEP_FREE_GB=${free}"
+  [ "$free" = none ] || printf '%s\n' "# GB kept free by deleting the oldest recordings, no more than needed (issue 1732)." "VSWITCHER_KEEP_FREE_GB=${free}"
   printf '%s\n' "OPTIONS=--dante ${dev% *} --dante-interface ${iface} --dante-slot ${dev#* } --dante-left \"${label} L\" --dante-right \"${label} R\" --dante-state $1/.local/state/vswitcher/dante.json"
 }
 

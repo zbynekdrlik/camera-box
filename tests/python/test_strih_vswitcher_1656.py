@@ -145,7 +145,7 @@ def test_ndi_goes_through_our_library_over_the_one_network(box):
     assert r.returncode == 0 and "WARN: /usr/lib/nstack/libnstack.so is not here" in r.stdout
 
 
-def test_only_a_box_that_asks_for_it_lets_vswitcher_delete_old_recordings(box):
+def test_vswitcher_deletes_old_recordings_at_both_venues_and_only_with_the_fact(box):
     """issue 1732: a wrong or extra line here deletes recordings for good."""
     keep = lambda: [x for x in box.read(".config/vswitcher/media.env").splitlines() if x.startswith("VSWITCHER_KEEP")]
     assert box.install(box="strih-snv").returncode == 0
@@ -153,7 +153,12 @@ def test_only_a_box_that_asks_for_it_lets_vswitcher_delete_old_recordings(box):
     assert "\nVSWITCHER_PROGRAM_HOURS=5\n" in box.read(".config/vswitcher/media.env")
     r = box.install(box="strih-pp")
     assert r.returncode == 0, r.stderr
-    assert keep() == []
+    assert keep() == ["VSWITCHER_KEEP_FREE_GB=60"]  # owner 29.12.2026: Poprad the same
+    stub = ('. "$1"; strih_box_fact() { case "$1" in *KEEP_FREE_GB) echo none ;; *) echo Program ;; esac; }; '
+            'strih_vswitcher_dante() { echo "x-vswitcher 5"; }; _strih_dante_input_iface() { echo eth0; }; '
+            'strih_vswitcher_media_env /h')
+    r = subprocess.run(["bash", "-euc", stub, "t", str(REPO / "scripts/lib/strih-vswitcher.sh")], capture_output=True, text=True)
+    assert r.returncode == 0 and "OPTIONS=" in r.stdout and "KEEP_FREE" not in r.stdout, r.stdout + r.stderr
 
 
 @pytest.mark.parametrize("role,gb,ok", [("strih", "60", True), ("strih", "none", True), ("stream", "none", True),

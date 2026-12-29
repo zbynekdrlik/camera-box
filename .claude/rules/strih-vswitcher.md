@@ -30,9 +30,9 @@ which program cuts, and a new version runs only after `systemctl --user restart 
   script of ours touches.
 - **dtray expects the Dante device of the program that cuts** (`dtray_expected_devices`): a box whose facts name a
   `*-vswitcher` device does not expect its `*-obs`. With `strih-cutter obs` as the way back the tray misses vswitcher.
-- **vswitcher alone deletes old recordings (issue 1732, owner 28.12.2026):** below `STRIH_RECORDINGS_KEEP_FREE_GB` free
-  on `/srv/_REC`, at any hour, also while it records; never the last two services. `none` = nothing is ever deleted
-  (strih-pp until the owner answers vswitcher). `recorder.disk` of `/api/v1/state` says what may go. Do not add a second
+- **vswitcher alone deletes old recordings (issue 1732, owner 28. and 29.12.2026):** below `STRIH_RECORDINGS_KEEP_FREE_GB` free
+  on `/srv/_REC`, at any hour, also while it records: the oldest first, whatever service it is of, and no more than
+  needed. `none` = nothing is ever deleted. `recorder.disk` of `/api/v1/state` says what may go. Do not add a second
   program that deletes there; our nightly rule of issues 1565 and 1726 is gone. While OBS cuts, nothing deletes.
 - **Moving the pin:** tag, commit and the archive's sha256 in `scripts/vswitcher-release.pin`. When the release
   has a new unit, add it to `VSWITCHER_UNITS`; read its INSTALL.md for new options.
