@@ -113,7 +113,7 @@ ALERT_THROTTLE_PASSES="${MV_FPS_ALERT_THROTTLE_PASSES:-12}"   # ~1h at the 5-min
 TAP_BLIND_THRESHOLD="${MV_FPS_ALERT_TAP_BLIND_THRESHOLD:-24}"
 
 NOTIFY="${AIRULESET_NOTIFY:-$HOME/devel/airuleset/airuleset.py}"
-REPO_SLUG="${MV_FPS_ALERT_REPO:-zbynekdrlik/camera-box}"
+REPO_SLUG="${MV_FPS_ALERT_REPO:-zbynekdrlik/mediabox}"
 
 STATE_DIR="${MV_FPS_ALERT_STATE_DIR:-${XDG_RUNTIME_DIR:-/tmp}}"
 _state_default="$STATE_DIR/camera-box-mv-fps-alert.state"

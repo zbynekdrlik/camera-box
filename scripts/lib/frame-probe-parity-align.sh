@@ -211,7 +211,7 @@ frame_probe_align_read_sha() {
 # FRAME_PROBE_ALIGN_ARTIFACT_DIR (tests) is NEVER swept (different name).
 #
 # Seams: FRAME_PROBE_ALIGN_ARTIFACT_DIR (a pre-fetched probe-tools dir -> skip gh, still guarded);
-# FRAME_PROBE_ALIGN_REPO (artifact source repo, default zbynekdrlik/camera-box);
+# FRAME_PROBE_ALIGN_REPO (artifact source repo, default zbynekdrlik/mediabox);
 # FRAME_PROBE_ALIGN_CANDIDATE_SHA (the commit to resolve against -- see
 # frame_probe_align_candidate_sha's own header for the full resolution order);
 # FRAME_PROBE_ALIGN_SKIP_VERSION_GUARD=1 (tests with a fixture bin that has no --version).
@@ -228,7 +228,7 @@ frame_probe_align_resolve_ci_bin() {
       printf ''
       return 0
     }
-    local repo="${FRAME_PROBE_ALIGN_REPO:-${REPO:-zbynekdrlik/camera-box}}"
+    local repo="${FRAME_PROBE_ALIGN_REPO:-${REPO:-zbynekdrlik/mediabox}}"
     local sha
     sha="$(frame_probe_align_candidate_sha)"
     if [ -z "$sha" ]; then

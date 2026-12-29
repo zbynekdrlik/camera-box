@@ -116,7 +116,7 @@ CONFIRM_THRESHOLD="${NETWORK_REACH_ALERT_CONFIRM_THRESHOLD:-2}"
 ALERT_THROTTLE_PASSES="${NETWORK_REACH_ALERT_THROTTLE_PASSES:-12}"   # ~1h at the 5-min cadence
 
 NOTIFY="${AIRULESET_NOTIFY:-$HOME/devel/airuleset/airuleset.py}"
-REPO_SLUG="${NETWORK_REACH_ALERT_REPO:-zbynekdrlik/camera-box}"
+REPO_SLUG="${NETWORK_REACH_ALERT_REPO:-zbynekdrlik/mediabox}"
 
 STATE_DIR="${NETWORK_REACH_ALERT_STATE_DIR:-${XDG_RUNTIME_DIR:-/tmp}}"
 # A manual --dry-run defaults to a SEPARATE state file so it never consumes a pending recovery latch

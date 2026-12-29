@@ -94,7 +94,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # issue 1505: a Windows box takes the pinned obs release's Windows zip; a pin without it refuses the box.
 . "$HERE/lib/genlock-windows-pin.sh"
 
-GENLOCK_REPO="zbynekdrlik/camera-box"
+GENLOCK_REPO="zbynekdrlik/mediabox"
 FLEET_LOG_DEFAULT="${HOME}/.camera-box/genlock-fleet-deploy.log"
 RETENTION_KEEP=3
 

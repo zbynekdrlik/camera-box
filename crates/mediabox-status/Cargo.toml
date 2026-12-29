@@ -5,7 +5,7 @@ edition = "2021"
 authors = ["zbynekdrlik"]
 description = "The machine service of a media box: its rig name, addresses and every rig service it can run (rig-service contract v2, issue 1602)"
 license = "MIT"
-repository = "https://github.com/zbynekdrlik/camera-box"
+repository = "https://github.com/zbynekdrlik/mediabox"
 
 [lib]
 name = "mediabox_status"

@@ -85,7 +85,7 @@ ALERT_THROTTLE_PASSES="${CADENCE_ALERT_THROTTLE_PASSES:-6}"
 TAP_BROKEN_THRESHOLD="${CADENCE_TAP_BROKEN_THRESHOLD:-24}"
 
 NOTIFY="${AIRULESET_NOTIFY:-$HOME/devel/airuleset/airuleset.py}"
-REPO_SLUG="${CADENCE_ALERT_REPO:-zbynekdrlik/camera-box}"
+REPO_SLUG="${CADENCE_ALERT_REPO:-zbynekdrlik/mediabox}"
 
 STATE_DIR="${CADENCE_ALERT_STATE_DIR:-${XDG_RUNTIME_DIR:-/tmp}}"
 _state_default="$STATE_DIR/camera-box-cadence-alert.state"

@@ -16,15 +16,15 @@ this repo only pins the release (`.claude/rules/capture-pinned-release.md`).
 
 ```bash
 # Main camera-box binary (Linux amd64)
-gh run download --repo zbynekdrlik/camera-box -n camera-box-linux-amd64 --dir ./dist
+gh run download --repo zbynekdrlik/mediabox -n camera-box-linux-amd64 --dir ./dist
 
 # Probe tools — Linux (recording-verdict, frame-probe, vcapture-probe)
-gh run download --repo zbynekdrlik/camera-box -n probe-tools-linux-amd64 --dir ./probe-bins
+gh run download --repo zbynekdrlik/mediabox -n probe-tools-linux-amd64 --dir ./probe-bins
 
 # Probe tools — Windows (recording-verdict.exe, obs-watchdog-gate.exe, obs-self-heal-gate.exe —
 # the latter two are the #391/#411 OBS liveness-watchdog + self-heal gate binaries, needed on-box
 # by scripts/obs-self-heal-install.sh's Task Scheduler recovery script)
-gh run download --repo zbynekdrlik/camera-box -n probe-tools-windows-amd64 --dir ./probe-win
+gh run download --repo zbynekdrlik/mediabox -n probe-tools-windows-amd64 --dir ./probe-win
 ```
 
 **`gh run download` strips the +x bit** — always re-add:
@@ -108,7 +108,7 @@ bring back ONLY the small verdict JSON (+ pixel-proof PNGs).
 
 ```bash
 # 1. Download Windows verdict for the commit under test
-gh run download --repo zbynekdrlik/camera-box -n probe-tools-windows-amd64 --dir ./probe-win
+gh run download --repo zbynekdrlik/mediabox -n probe-tools-windows-amd64 --dir ./probe-win
 
 # 2. Upload to stream box via win-stream-snv MCP FileUpload:
 #    path='C:\camera-box\recording-verdict.exe'

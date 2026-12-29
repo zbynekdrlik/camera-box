@@ -576,7 +576,7 @@ if host == "root@" + os.environ.get("FAKE_TAKE_LEASE_ON_HOST", ""):  # an E2E ta
     d = os.environ["RIG_LEASE_DIR"]
     os.makedirs(d, exist_ok=True)
     open(os.path.join(d, "holder.json"), "w").write(
-        '{"repo": "zbynekdrlik/camera-box", "run_id": "4242", "run_url": "u", "job": "e2e"}')
+        '{"repo": "zbynekdrlik/mediabox", "run_id": "4242", "run_url": "u", "job": "e2e"}')
     open(os.path.join(d, "heartbeat"), "w").write("")
 if host == "root@" + os.environ.get("FAKE_RUNTIME_FAIL_HOST", ""):  # files land, the arm fails
     print("OK: the unit files are written and the root of cam1 reads read-only again (ro,relatime)")
@@ -781,7 +781,7 @@ def test_ar_verdict_points_runtime_failures_at_the_apply_not_at_setup_device():
 def _seed_lease(tmp_path):
     d = tmp_path / "rig-lease"
     d.mkdir()
-    (d / "holder.json").write_text(json.dumps({"repo": "zbynekdrlik/camera-box", "run_id": "4242",
+    (d / "holder.json").write_text(json.dumps({"repo": "zbynekdrlik/mediabox", "run_id": "4242",
                                                "run_url": "https://example.invalid/4242", "job": "e2e",
                                                "acquired_at": "2026-10-08T10:00:00Z",
                                                "expected_release_at": "2026-10-08T11:00:00Z"}))
@@ -799,7 +799,7 @@ def test_cli_apply_refuses_while_a_live_rig_lease_is_held(tmp_path):
     r, sshdir = _cli(tmp_path, "--apply", "--box", "cam1")
     assert r.returncode == 1, r.stdout + r.stderr
     assert os.listdir(sshdir) == [], "no box touched"
-    assert "zbynekdrlik/camera-box#4242" in r.stderr, r.stderr
+    assert "zbynekdrlik/mediabox#4242" in r.stderr, r.stderr
 
 
 def test_cli_apply_refuses_while_the_issue_281_rig_heartbeat_is_fresh(tmp_path):

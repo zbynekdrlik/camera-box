@@ -59,7 +59,7 @@ def _run_gate(tmp_path: pathlib.Path, release_in_s: int, **env_over):
         "printf 'in_progress\\n'\n")
     status.chmod(0o755)
     env = dict(os.environ, RIG_LEASE_DIR=str(lease), RIG_BUSY_GATE_SLEEP_SECS="1", RIG_BUSY_GATE_ITERATIONS="3",
-               RIG_LEASE_MAX_WAIT_SECS="3", RIG_LEASE_REPO="zbynekdrlik/camera-box", RIG_LEASE_RUN_ID="run-q",
+               RIG_LEASE_MAX_WAIT_SECS="3", RIG_LEASE_REPO="zbynekdrlik/mediabox", RIG_LEASE_RUN_ID="run-q",
                RIG_LEASE_RUN_URL="https://c", RIG_LEASE_JOB="full-path", RIG_LEASE_HOLD_SECS="5400",
                RIG_LEASE_REASON="camera-box full-path E2E, test run", RIG_LEASE_RUN_STATUS_CMD=str(status),
                OBS_PHASE2_PY=str(tmp_path / "never-called.py"), HOME=str(tmp_path),
@@ -78,7 +78,7 @@ def test_a_gate_waiting_on_a_holder_beats_its_ticket_and_leaves_the_line_on_exit
     assert "-- waiting..." in out, "a release within budget + slack is waited for, not failed fast"
     assert tickets, "the ticket must exist while the gate waits"
     [head] = [t for t in tickets[-1]["tickets"] if t["run_id"] == "run-q"]
-    assert head["repo"] == "zbynekdrlik/camera-box" and head["priority"] is True
+    assert head["repo"] == "zbynekdrlik/mediabox" and head["priority"] is True
     assert head["reason"] == "camera-box full-path E2E, test run" and head["max_hold_s"] == 5400
     assert not os.path.exists(rlq.queue_path(str(lease))), "the gate removes its own ticket on exit"
     assert json.loads((lease / "holder.json").read_text())["run_id"] == "999", "the holder is untouched"

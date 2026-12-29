@@ -765,7 +765,7 @@ full-path-e2e run always saw both boxes UNKNOWN (exit 11) and refused. Fixed by 
   Scheduled Task `BundleStateServer` (LOGON trigger: an InteractiveToken task never starts at boot; InteractiveToken as `newlevel` — mirrors the
   existing `StartOBS` task). **Both boxes have internet (GitHub) reachability** — deploy/redeploy by
   having the box itself `Invoke-WebRequest` the raw file at a pinned commit SHA
-  (`https://raw.githubusercontent.com/zbynekdrlik/camera-box/<sha>/scripts/<file>`: first
+  (`https://raw.githubusercontent.com/zbynekdrlik/mediabox/<sha>/scripts/<file>`: first
   `scripts/lib/bundle-state-files.txt`, then every non-`#` line of it) rather than
   transferring file content through an agent's own context (avoids reading a 90KB+ file like
   `obs_phase2.py` into a session just to push it via FileWrite). The OBS-WS password file is the

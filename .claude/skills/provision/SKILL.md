@@ -386,7 +386,7 @@ something `verify-device.sh` should be loosened to tolerate.
   flipped `ro -> rw -> ro` correctly with `vcapture.service` undisturbed throughout.
 - **Verifying a setup-device.sh fix live WITHOUT running the destructive flow** — fetch the raw
   script + `scripts/lib/cli-log.sh` + `scripts/camera-set.sh` from
-  `raw.githubusercontent.com/zbynekdrlik/camera-box/main/...` onto the box (same relative layout
+  `raw.githubusercontent.com/zbynekdrlik/mediabox/main/...` onto the box (same relative layout
   under one tmp dir, e.g. `/tmp/setup-device.sh` + `/tmp/lib/cli-log.sh` + `/tmp/camera-set.sh` --
   `HERE` resolves from `BASH_SOURCE`), then `. /tmp/setup-device.sh` (no positional arg -> the
   source-guard returns before the destructive provisioning flow) and call the specific pure/helper

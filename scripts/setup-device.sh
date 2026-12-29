@@ -175,7 +175,7 @@ fail() {
 # to the SAME source scripts/deploy-fleet.sh uses (latest successful ci.yml run on `main`), NOT the
 # dev tip. cam1 came up on 1.7.0-dev.626 vs main's dev.624 and tripped the [0/8] PIN-DRIFT gate
 # (2026-09-13). Override with --binary <url|path> / --run <id> / CAMERA_BOX_CI_BRANCH.
-GITHUB_REPO="zbynekdrlik/camera-box"
+GITHUB_REPO="zbynekdrlik/mediabox"
 CI_BRANCH="${CAMERA_BOX_CI_BRANCH:-main}"
 
 # Fleet NDI runtime source -- the licensed .so is never built by CI, so a fresh box fetches it

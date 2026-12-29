@@ -83,7 +83,7 @@ ALERT_THROTTLE_PASSES="${OPTICAL_CHAIN_ALERT_THROTTLE_PASSES:-12}"  # ~1h at the
 CONFIRM_THRESHOLD="${OPTICAL_CHAIN_ALERT_CONFIRM_THRESHOLD:-2}"
 
 NOTIFY="${AIRULESET_NOTIFY:-$HOME/devel/airuleset/airuleset.py}"
-REPO_SLUG="${OPTICAL_CHAIN_ALERT_REPO:-zbynekdrlik/camera-box}"
+REPO_SLUG="${OPTICAL_CHAIN_ALERT_REPO:-zbynekdrlik/mediabox}"
 
 STATE_DIR="${OPTICAL_CHAIN_ALERT_STATE_DIR:-${XDG_RUNTIME_DIR:-/tmp}}"
 # shellcheck disable=SC2034  # read by scripts/lib/watchdog-common.sh

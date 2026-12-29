@@ -48,7 +48,7 @@
 #
 # Env:
 #   SSH_PASS   camera root password (default: newlevel)
-#   REPO       GitHub repo (default: zbynekdrlik/camera-box)
+#   REPO       GitHub repo (default: zbynekdrlik/mediabox)
 #   BRANCH     branch whose head ci.yml run is used when --run/--binary omitted (default: main)
 #   ARTIFACT   CI artifact name (default: camera-box-linux-amd64)
 #
@@ -99,7 +99,7 @@ USER_CAMERA_SET="${CAMERA_SET:-}"
 CAM2_PAINTER_DEADMAN_MINUTES="${CAM2_PAINTER_DEADMAN_MINUTES:-5}"
 
 SSH_PASS="${SSH_PASS:-newlevel}"
-REPO="${REPO:-zbynekdrlik/camera-box}"
+REPO="${REPO:-zbynekdrlik/mediabox}"
 BRANCH="${BRANCH:-main}"
 ARTIFACT="${ARTIFACT:-camera-box-linux-amd64}"
 SET="${CAMERA_SET:-$CAMERA_ACTIVE_SET}"

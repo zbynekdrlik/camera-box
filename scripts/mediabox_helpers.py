@@ -229,7 +229,7 @@ def build(rev, out, tag=None, repo=REPO):
             raise BundleError(f"{path}: git mode {modes[path]} is not a plain file")
         files.append({"path": path, "mode": modes[path][2:], "sha256": hashlib.sha256(read(path)).hexdigest()})
     manifest = {
-        "bundle": "mediabox-helpers", "source": "zbynekdrlik/camera-box", "version": version, "commit": commit,
+        "bundle": "mediabox-helpers", "source": "zbynekdrlik/mediabox", "version": version, "commit": commit,
         "files": files,
         "not_in_the_bundle": [{"path": path, "owner": owner, "why": why, "needed_by": bundle.needed_by(path)}
                               for path, (owner, why) in sorted(bundle.outside.items())],

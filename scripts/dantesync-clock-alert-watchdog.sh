@@ -198,7 +198,7 @@ CTA_FIRED=0
 
 DECIDE="${DANTE_CLOCK_DECIDE:-$HERE/dantesync_clock_decision.py}"
 NOTIFY="${AIRULESET_NOTIFY:-$HOME/devel/airuleset/airuleset.py}"
-REPO_SLUG="${DANTE_CLOCK_ALERT_REPO:-zbynekdrlik/camera-box}"
+REPO_SLUG="${DANTE_CLOCK_ALERT_REPO:-zbynekdrlik/mediabox}"
 
 # #1308: the ONE dantesync version pin (dantesync-version-reading.md / early-gate-pin-doctrine). The
 # gate is source-guarded (exposes DANTESYNC_VERSION_PIN above its own BASH_SOURCE guard), so sourcing

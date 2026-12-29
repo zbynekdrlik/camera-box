@@ -35,7 +35,7 @@ if ! declare -F ci_run_latest_success >/dev/null; then
 fi
 
 MEDIABOX_STATUS_ARTIFACT="mediabox-status-linux-amd64"
-MEDIABOX_STATUS_REPO="zbynekdrlik/camera-box"
+MEDIABOX_STATUS_REPO="zbynekdrlik/mediabox"
 
 # mediabox_status_fetch RUN BRANCH DEST -> DEST/mediabox-status + DEST/source from the ci.yml run RUN (empty =
 # the newest usable run of BRANCH, ci_run_latest_success). A run of another branch is refused: only a main or

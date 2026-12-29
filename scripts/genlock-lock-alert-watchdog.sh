@@ -93,7 +93,7 @@ ALERT_THROTTLE_PASSES="${GENLOCK_LOCK_ALERT_THROTTLE_PASSES:-12}"   # ~1h at the
 
 DECIDE="${GENLOCK_LOCK_DECIDE:-$HERE/genlock_lock_decision.py}"
 NOTIFY="${AIRULESET_NOTIFY:-$HOME/devel/airuleset/airuleset.py}"
-REPO_SLUG="${GENLOCK_LOCK_ALERT_REPO:-zbynekdrlik/camera-box}"
+REPO_SLUG="${GENLOCK_LOCK_ALERT_REPO:-zbynekdrlik/mediabox}"
 
 STATE_DIR="${GENLOCK_LOCK_ALERT_STATE_DIR:-${XDG_RUNTIME_DIR:-/tmp}}"
 # A manual --dry-run defaults to a SEPARATE state file so it never consumes a pending recovery latch

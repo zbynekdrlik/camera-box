@@ -94,7 +94,7 @@ def test_a_run_reads_as_free_beside_a_holder_of_another_box(tmp_path):
     """rig_held_reason asks about the boxes the caller touches, never the top holder.json."""
     lease = tmp_path / "lease"
     rig_live_1599.hold(lease, "zbynekdrlik/songplayer", "111", "resolume-snv")
-    rig_live_1599.hold(lease, "zbynekdrlik/camera-box", "222", "snv-cams")
+    rig_live_1599.hold(lease, "zbynekdrlik/mediabox", "222", "snv-cams")
     env = dict(os.environ, RIG_LEASE_DIR=str(lease), CAMERA_BOX_RIG_HEARTBEAT=str(tmp_path / "hb"))
 
     def held(own, res):
@@ -102,7 +102,7 @@ def test_a_run_reads_as_free_beside_a_holder_of_another_box(tmp_path):
                                str(SCRIPTS / "lib" / "rig-heartbeat.sh"), own, res],
                               capture_output=True, text=True, env=env, timeout=60)
     assert held("222", "snv-cams").returncode == 1
-    assert "camera-box#222" in held("", "snv-cams").stdout
+    assert "mediabox#222" in held("", "snv-cams").stdout
     assert "songplayer#111" in held("222", "").stdout, "no resources = the whole rig"
     r = held("222", "no-such-box")
     assert r.returncode == 0 and "cannot be read" in r.stdout

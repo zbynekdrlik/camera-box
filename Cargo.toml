@@ -5,7 +5,7 @@ edition = "2021"
 authors = ["zbynekdrlik"]
 description = "Tests of the rig scripts, units and vendored OBS sources of this repo"
 license = "MIT"
-repository = "https://github.com/zbynekdrlik/camera-box"
+repository = "https://github.com/zbynekdrlik/mediabox"
 publish = false
 
 # Issue 1599: the workspace ROOT package holds only `tests/` (no library, no program). The capture
@@ -21,7 +21,7 @@ resolver = "2"
 members = ["crates/mediabox-status"]
 
 [workspace.package]
-version = "2.4.0"
+version = "2.4.1"
 
 [dev-dependencies]
 # The deployed capture program's source (library `camera_box`), for the tests that hold a script or a

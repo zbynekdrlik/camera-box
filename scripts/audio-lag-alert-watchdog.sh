@@ -118,7 +118,7 @@ BUFFERED_STALE_S="${AUDIO_BUFFERED_STALE_S:-180}"
 
 DECIDE="${AUDIO_LAG_DECIDE:-$HERE/audio_lag_decision.py}"
 NOTIFY="${AIRULESET_NOTIFY:-$HOME/devel/airuleset/airuleset.py}"
-REPO_SLUG="${AUDIO_LAG_ALERT_REPO:-zbynekdrlik/camera-box}"
+REPO_SLUG="${AUDIO_LAG_ALERT_REPO:-zbynekdrlik/mediabox}"
 
 STATE_DIR="${AUDIO_LAG_ALERT_STATE_DIR:-${XDG_RUNTIME_DIR:-/tmp}}"
 # A manual --dry-run defaults to a SEPARATE state file so it never consumes a pending recovery latch

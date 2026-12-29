@@ -2,9 +2,9 @@
 set -euo pipefail
 
 # Camera-Box USB Installer
-# Usage: curl -fsSL https://github.com/zbynekdrlik/camera-box/releases/latest/download/install.sh | sudo bash -s /dev/sdX
+# Usage: curl -fsSL https://github.com/zbynekdrlik/mediabox/releases/latest/download/install.sh | sudo bash -s /dev/sdX
 
-REPO="zbynekdrlik/camera-box"
+REPO="zbynekdrlik/mediabox"
 TARGET_DEVICE="${1:-}"
 HOSTNAME="${2:-camera-box}"
 

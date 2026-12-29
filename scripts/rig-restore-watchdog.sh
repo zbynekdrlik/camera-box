@@ -82,7 +82,7 @@ STATE_DIR="${RIG_WATCHDOG_STATE_DIR:-${XDG_RUNTIME_DIR:-/tmp}}"
 STATE_FILE="${RIG_WATCHDOG_STATE_FILE:-$STATE_DIR/camera-box-rig-watchdog.state}"
 
 NOTIFY="${AIRULESET_NOTIFY:-$HOME/devel/airuleset/airuleset.py}"
-REPO_SLUG="${RIG_WATCHDOG_REPO:-zbynekdrlik/camera-box}"
+REPO_SLUG="${RIG_WATCHDOG_REPO:-zbynekdrlik/mediabox}"
 
 # Export decision tunables consumed by rig_restore_decide.
 export RIG_CONFIRM_THRESHOLD="${RIG_CONFIRM_THRESHOLD:-2}"

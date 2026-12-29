@@ -127,9 +127,9 @@ drifted box (redeploy / settings change / OBS restart) is a separate, off-air, *
 
    ```bash
    # Full bundle (obs.dll + distroav.dll) — the deployed full stack:
-   gh run download <full-genlock-run-id> --repo zbynekdrlik/camera-box -n obs-genlock-windows-x64 --dir ./gbundle
+   gh run download <full-genlock-run-id> --repo zbynekdrlik/mediabox -n obs-genlock-windows-x64 --dir ./gbundle
    # …or the hot-swap obs.dll bundle (obs.dll only) for an event-time DLL swap:
-   gh run download <fast-run-id> --repo zbynekdrlik/camera-box -n obs-genlock-fast-dll --dir ./gbundle
+   gh run download <fast-run-id> --repo zbynekdrlik/mediabox -n obs-genlock-fast-dll --dir ./gbundle
    # The manifest the engine reads: ./gbundle/BUNDLE_MANIFEST.json
    ```
 

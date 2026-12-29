@@ -71,7 +71,7 @@ PAUSE_FILE="${IMAG_WATCHDOG_PAUSE_FILE:-/tmp/imag-watchdog-pause}"
 PAUSE_WINDOW_S="${IMAG_WATCHDOG_PAUSE_WINDOW_S:-3600}"           # 60 min from the pause file's mtime
 
 NOTIFY="${AIRULESET_NOTIFY:-$HOME/devel/airuleset/airuleset.py}"
-REPO_SLUG="${IMAG_OBS_ALERT_REPO:-zbynekdrlik/camera-box}"
+REPO_SLUG="${IMAG_OBS_ALERT_REPO:-zbynekdrlik/mediabox}"
 
 # #1156: restart-STORM detection config. imag-obs.service's NRestarts counter is read each pass (a
 # 2nd small ssh) and a STORM (>= THRESHOLD restarts within WINDOW_S) fires ONE deduped page, dedup'd

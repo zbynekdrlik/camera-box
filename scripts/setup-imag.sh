@@ -654,7 +654,7 @@ step 12 "Genlock hot-swap (#460): deploy patched libobs.so.30 + distroav.so over
 # leaves the stock frontend running: the multiview code path that calls
 # obs_display_set_render_divisor() never runs, and multiview chokes the program render (live-
 # proven 2026-07-04: 16fps/59ms with the stock frontend vs 60fps/1.7ms once bin/obs was swapped).
-GENLOCK_REPO="zbynekdrlik/camera-box"
+GENLOCK_REPO="zbynekdrlik/mediabox"
 GENLOCK_WORKFLOW="linux-genlock.yml"
 GENLOCK_MARKER_DIR="/opt/obs-genlock"
 GENLOCK_BACKUP_ROOT="/opt/obs-backup"

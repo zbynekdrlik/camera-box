@@ -1151,7 +1151,7 @@ fi
 # is OMITTED -> the facet stays DORMANT (opt-in), never a spurious refuse (the ENFORCE flip is
 # deferred, #1082). shellcheck source=scripts/lib/manifest-autosource.sh
 . "$HERE/lib/manifest-autosource.sh"
-VERSION_GATE_REPO="${VERSION_GATE_REPO:-zbynekdrlik/camera-box}"
+VERSION_GATE_REPO="${VERSION_GATE_REPO:-zbynekdrlik/mediabox}"
 # The Windows bundle manifest: issue 1505 retired camera-box's own windows-genlock build (a Windows
 # box deploys only from the pinned obs release's zip, and strih + stream are Linux boxes graded by the
 # linux_so_bytes row below), so nothing is auto-sourced here any more. An operator may still hand the

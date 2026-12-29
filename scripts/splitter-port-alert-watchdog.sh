@@ -99,7 +99,7 @@ ALERT_THROTTLE_PASSES="${SPLITTER_WATCH_THROTTLE_PASSES:-12}"   # ~1h at the 5-m
 NOISE_ROUGHNESS_THRESHOLD="${SPLITTER_WATCH_NOISE_THRESHOLD:-40.0}"
 
 NOTIFY="${AIRULESET_NOTIFY:-$HOME/devel/airuleset/airuleset.py}"
-REPO_SLUG="${SPLITTER_WATCH_REPO:-zbynekdrlik/camera-box}"
+REPO_SLUG="${SPLITTER_WATCH_REPO:-zbynekdrlik/mediabox}"
 
 # #1290: the cam2 painter probe target for the rig EVENT/TEST-mode discriminator. cam2 is the fixed
 # painter box; rig-mode.sh event DISABLES cam2-painter.service (#892) + removes the pidfile (-> EVENT)

@@ -56,7 +56,7 @@ THROTTLE_CLEAR_PASSES="${IMAG_POWER_THROTTLE_CLEAR_PASSES:-12}"   # #1116 hyster
 IMAG_RENDER_WINDOW_S="${IMAG_RENDER_WINDOW_S:-4}"                 # #799 OBS-WS render delta window (s)
 
 NOTIFY="${AIRULESET_NOTIFY:-$HOME/devel/airuleset/airuleset.py}"
-REPO_SLUG="${IMAG_POWER_ALERT_REPO:-zbynekdrlik/camera-box}"
+REPO_SLUG="${IMAG_POWER_ALERT_REPO:-zbynekdrlik/mediabox}"
 
 STATE_DIR="${IMAG_POWER_ALERT_STATE_DIR:-${XDG_RUNTIME_DIR:-/tmp}}"
 # shellcheck disable=SC2034  # read by scripts/lib/watchdog-common.sh

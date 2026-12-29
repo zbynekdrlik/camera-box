@@ -157,9 +157,8 @@ the box itself. Design comment 7635652354 (Approach 1).
   Read live under Xvfb: `WM_CLASS = "dcontroller-panel-app", "Dcontroller-panel-app"`, `WM_NAME =
   "Dcontroller"` (the lib's `STRIH_DCONTROLLER_WM_CLASS` / `_WINDOW_TITLE`, pinned to the unit's argv).
 - **The URL is the one public name** (`https://dcontroller.newlevel.media/`; the server listens on
-  loopback on linux-presenter, the SNV LAN has no dcontroller address). It opens with NO login only once
-  airuleset#1475 adds the name to the venue-LAN bypass (`cli_venue_bypass_apps.VENUE_BYPASS_APPS`, the
-  owner's choice 11.12.2026); until then the window shows the Cloudflare Access login. The app configures
+  loopback on linux-presenter, the SNV LAN has no dcontroller address). It opens there with no
+  login since 27.12.2026 (dcontroller 1.5.5 needs no exemption from the login any more). The app configures
   no persistent cookie store, so whether a login survives a window restart is NOT measured.
 - **Strih role only:** it is in `STRIH_SESSION_APP_UNITS` right after the shading window, never in
   `OBS_BOX_STREAM_SESSION_APP_UNITS`. The kiosk autostart line, the genlock deploy's start step and the

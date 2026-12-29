@@ -41,7 +41,7 @@ PAST_THE_CEILING_S = _default_hold_ceiling_s() + 100
 HEARTBEAT_LIB = os.path.join(REPO, "scripts", "lib", "rig-heartbeat.sh")
 AV_SOAK = os.path.join(REPO, "scripts", "av-soak.sh")
 
-REPO_ID = "zbynekdrlik/camera-box"
+REPO_ID = "zbynekdrlik/mediabox"
 RUN_ID = "36351718907"
 ISO = "%Y-%m-%dT%H:%M:%SZ"
 
@@ -207,11 +207,11 @@ def test_a_lease_dir_without_holder_json_is_left_alone(tmp_path, lease):
 
 def test_a_corrupt_holder_json_is_left_untouched(tmp_path, lease):
     lease.mkdir()
-    (lease / "holder.json").write_text('{"repo": "zbynekdrlik/camera-box", "run_id": ')
+    (lease / "holder.json").write_text('{"repo": "zbynekdrlik/mediabox", "run_id": ')
     stamp = _age_heartbeat(lease)
     r = _refresh(tmp_path, lease, REPO_ID, RUN_ID, "900")
     assert r.returncode == 1, r.stdout + r.stderr
-    assert (lease / "holder.json").read_text() == '{"repo": "zbynekdrlik/camera-box", "run_id": '
+    assert (lease / "holder.json").read_text() == '{"repo": "zbynekdrlik/mediabox", "run_id": '
     assert abs((lease / "heartbeat").stat().st_mtime - stamp) < 1
 
 
