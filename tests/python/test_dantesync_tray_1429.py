@@ -115,6 +115,19 @@ def test_the_gate_pin_is_read_when_no_override_is_set(tmp_path):
     assert ("ships no Linux tray" in r.stdout) == (below != 0), r.stdout
 
 
+def test_the_tray_has_a_version_of_its_own(monkeypatch):
+    """Issue 1441: a tray release without a new daemon (2.0.2) moves the icon alone."""
+    monkeypatch.delenv("DSYNC_PINNED_SHA_VERSION")
+    show = 'dantesync_install_tray_version; echo; dsync_release_pinned_sha dsync-tray-linux-amd64 "$(dantesync_install_tray_version)"'
+    version, sha = F.bash(show, sources=(DS_INSTALL,)).stdout.split()
+    rel = (F.SCRIPTS / "lib" / "dsync-release.sh").read_text()
+    assert 'DSYNC_TRAY_LINUX_VERSION="%s"' % version in rel and 'DSYNC_SHA256_TRAY_LINUX="%s"' % sha in rel
+    # another pin of the fleet takes the tray with it, back and forward
+    for pin in ("1.35.31", "9.9.9"):
+        r = F.bash("dantesync_install_tray_version", sources=(DS_INSTALL,), env={"DANTESYNC_VERSION_PIN": pin})
+        assert r.stdout == pin, r.stderr
+
+
 def test_a_good_download_installs_the_tray(tmp_path):
     r = _tray(tmp_path)
     assert _rc(r) == 0, r.stderr

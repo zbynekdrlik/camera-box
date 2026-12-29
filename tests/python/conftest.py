@@ -52,3 +52,16 @@ def _separate_layout_1569(request):
     if request.node.get_closest_marker("separate_layout"):
         from rig_layout_tree_1569 import use_separate_layout
         use_separate_layout(request.module, request.getfixturevalue("monkeypatch"))
+
+
+# A test of a read-only box leaves folders nobody may write into; pytest cannot delete those, so they stayed in
+# /tmp/pytest-of-<account> for good. They become writable again before pytest cleans up.
+@pytest.fixture(autouse=True)
+def _tmp_path_stays_deletable(request):
+    path = request.getfixturevalue("tmp_path") if "tmp_path" in request.fixturenames else None
+    yield
+    if path is None:
+        return
+    for folder, _dirs, _files in os.walk(path):
+        if not os.access(folder, os.W_OK):
+            os.chmod(folder, 0o755)
