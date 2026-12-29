@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # airuleset:script-ok source-only lib (pure functions + a string builder + one sibling-lib source,
 # no other top-level statements) -- matches the sibling scripts/lib/*.sh convention
-# (optical-chain-health.sh / splitter-health.sh / obs-watchdog-decision.sh) of deliberately NOT
+# (optical-chain-health.sh / obs-watchdog-decision.sh) of deliberately NOT
 # setting `set -euo pipefail` here: sourcing this file executes it in the CALLER's shell, so strict
-# mode here would leak into whichever caller sources it. The caller (splitter-port-alert-watchdog.sh)
+# mode here would leak into whichever caller sources it. The caller (measurement-audio-alert-watchdog.sh)
 # sets its own strict mode.
 #
 # scripts/lib/rig-mode-state.sh -- #1290: the SHARED, 3-state rig TEST/EVENT-mode discriminator for
@@ -11,7 +11,7 @@
 # one whose verdict assumes the TEST-rig topology (ONE camera through an HDMI splitter to EVERY
 # cambox) -- must NOT page in provable EVENT/production mode, where each cambox has its OWN camera.
 #
-# WHY (#1290, live 2026-09-03): splitter-port-alert-watchdog.sh paged the owner's phone 5x during a
+# WHY (#1290, live 2026-09-03): the splitter-port watchdog (gone since issue 1642) paged the owner's phone 5x during a
 # LIVE show because a cambox with no camera connected reads grayscale while a sibling reads colour,
 # so its sibling-anchor DEAD_PORT discriminator (a TEST-rig premise) fired. The watchdog had no
 # notion of rig mode.

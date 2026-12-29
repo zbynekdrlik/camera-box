@@ -96,12 +96,6 @@ fn optical_chain_page_text_is_slovak_with_ownership() {
 // against the untranslated file and guard nothing.
 const SWEEP: &[(&str, &str)] = &[
     ("scripts/cadence-alert-watchdog.sh", "kadencia kamery"),
-    (
-        // #1206 moved the recovery ✅ ping ("opäť sníma vo farbe") to the machine channel, so the
-        // marker now points at a distinctive Slovak phrase in the surviving ALERT page body.
-        "scripts/splitter-port-alert-watchdog.sh",
-        "chyba je najskôr v HDMI splitter porte",
-    ),
     ("scripts/mv-fps-alert-watchdog.sh", "Multiview fps"),
     ("scripts/network-reach-alert-watchdog.sh", "nedostupný box"),
     ("scripts/obs-liveness-watchdog.sh", "OBS zamrznuté"),
@@ -130,7 +124,6 @@ fn swept_watchdogs_dropped_the_english_confirmed_over_phrase() {
     // a clean regression guard against reverting a page body to English.
     for path in [
         "scripts/cadence-alert-watchdog.sh",
-        "scripts/splitter-port-alert-watchdog.sh",
         "scripts/mv-fps-alert-watchdog.sh",
         "scripts/network-reach-alert-watchdog.sh",
         "scripts/obs-liveness-watchdog.sh",
@@ -146,8 +139,8 @@ fn swept_watchdogs_dropped_the_english_confirmed_over_phrase() {
 #[test]
 fn agent_recoverable_watchdogs_state_claude_ownership() {
     // Each agent-recoverable page tells the owner Claude handles it, so they never wonder
-    // "co mam akoze ja s tym robit". Physical-intervention pages (splitter-port, network-reach) are
-    // deliberately EXCLUDED here — they carry an honest human step instead (asserted below).
+    // "co mam akoze ja s tym robit". A physical-intervention page (network-reach) is
+    // deliberately EXCLUDED here — it carries an honest human step instead (asserted below).
     for path in [
         "scripts/mv-fps-alert-watchdog.sh",
         "scripts/obs-liveness-watchdog.sh",
@@ -166,14 +159,9 @@ fn agent_recoverable_watchdogs_state_claude_ownership() {
 fn physical_intervention_watchdogs_state_a_human_step() {
     // A genuinely physical fault (cable/NIC/box off) must tell the owner a concrete physical step,
     // never a false "Claude rieši".
-    for path in [
-        "scripts/splitter-port-alert-watchdog.sh",
-        "scripts/network-reach-alert-watchdog.sh",
-    ] {
-        let s = read_script(path);
-        assert!(
-            s.contains("fyzick"),
-            "{path}: a physical fault page must name a human/physical step (fyzický zásah)"
-        );
-    }
+    let s = read_script("scripts/network-reach-alert-watchdog.sh");
+    assert!(
+        s.contains("fyzick"),
+        "a physical fault page must name a human/physical step (fyzický zásah)"
+    );
 }

@@ -1,9 +1,7 @@
 ---
 paths:
   - "scripts/lib/rig-mode-state.sh"
-  - "scripts/splitter-port-alert-watchdog.sh"
   - "tests/harness_rig_mode_state_1290.rs"
-  - "tests/harness_splitter_port_event_gate_1290.rs"
 ---
 
 # Gating a TEST-premise dev1 watchdog on rig EVENT mode (#1290)
@@ -58,7 +56,7 @@ stale-after-10-min BY DESIGN — an idle-but-in-TEST rig would misread as EVENT 
 dead port (`optical-chain-health.sh` explicitly warns against it for this discriminator); the
 heartbeat is the E2E-WINDOW axis (#1117), a different concern from the EVENT/production axis.
 
-## The gate (splitter-port-alert-watchdog.sh)
+## The gate (as splitter-port had it; that watchdog and grabber-stuck are gone since issue 1642)
 
 `main()` computes `RIG_MODE` ONCE per pass (`rig_mode_probe` = one cam2 ssh, `timeout`-bounded and
 `|| true`-guarded so a wedged cam2 `systemctl` can never stall the whole pass, mirroring

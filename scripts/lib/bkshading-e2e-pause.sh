@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # airuleset:script-ok source-only lib (functions only; sourced into a caller that owns its own
 # shell options) -- mirrors the sibling scripts/lib/*.sh convention (bkshading-preflight.sh,
-# splitter-health.sh, measurement-eq.sh): deliberately NOT `set -euo pipefail` here, since
+# measurement-eq.sh): deliberately NOT `set -euo pipefail` here, since
 # sourcing this file runs it in the CALLER's shell and strict mode here would leak into whichever
 # caller sources it.
 #

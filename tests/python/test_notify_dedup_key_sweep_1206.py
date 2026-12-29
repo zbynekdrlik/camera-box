@@ -86,12 +86,11 @@ def test_sweep_covers_the_known_alert_watchdogs():
     names = {p.name for p in _iter_notify_scripts()}
     expected = {
         "obs-liveness-watchdog.sh", "network-reach-alert-watchdog.sh",
-        "splitter-port-alert-watchdog.sh",
         "rig-status.py", "obs-burn-reconcile-watchdog.sh", "cam-disk-guard.sh",
     }
     missing = expected - names
     assert not missing, f"#1206 sweep did not discover expected scripts: {missing}"
-    assert len(names) >= 20, f"#1206 expected ~22 notify-emitting scripts, found {len(names)}: {sorted(names)}"
+    assert len(names) >= 15, f"#1206 expected ~18 notify-emitting scripts, found {len(names)}: {sorted(names)}"
 
 
 def test_every_notify_body_call_carries_a_dedup_key():
