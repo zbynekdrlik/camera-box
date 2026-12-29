@@ -15,7 +15,7 @@ has three moving parts that all fight you by default. All facts below verified f
 Every push to `dev`/`main` builds the `camera-box-linux-amd64` artifact via `ci.yml` (retention **90
 days**, so ~last 3 months are reachable). Map a version/SHA to its CI run:
 ```bash
-gh api "repos/zbynekdrlik/camera-box/actions/artifacts?per_page=100&name=camera-box-linux-amd64" --paginate \
+gh api "repos/zbynekdrlik/mediabox/actions/artifacts?per_page=100&name=camera-box-linux-amd64" --paginate \
   --jq '.artifacts[]|"\(.workflow_run.head_sha)\t\(.workflow_run.id)\t\(.created_at)\t\(.expired)"'
 ```
 Then `git show <head_sha>:Cargo.toml` gives that run's version. A round-merge into `dev` is the push

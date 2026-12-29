@@ -1172,7 +1172,7 @@ def test_the_help_describes_the_safe_stop_leftovers_rule(rig):
 def test_a_live_foreign_lease_is_refused_and_left_alone(rig):
     env, p = rig
     p["lease"].mkdir()
-    holder = {"repo": "zbynekdrlik/camera-box", "run_id": "999", "run_url": "", "job": "full-path",
+    holder = {"repo": "zbynekdrlik/mediabox", "run_id": "999", "run_url": "", "job": "full-path",
               "acquired_at": "2026-09-27T17:59:15Z", "expected_release_at": "2099-01-01T00:00:00Z"}
     (p["lease"] / "holder.json").write_text(json.dumps(holder))
     (p["lease"] / "heartbeat").write_text("")

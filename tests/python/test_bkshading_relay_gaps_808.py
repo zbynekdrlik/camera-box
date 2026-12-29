@@ -170,7 +170,7 @@ def test_latest_success_skips_a_run_missing_the_artifact():
         log = os.path.join(tmp, "gh.log")
         # the newest SUCCESS (300) has no bkshading artifact -> the resolver falls to 200.
         gh = _fake_gh(tmp, RUNS, {300: ["camera-box-linux-amd64"], 200: [ARTIFACT], 100: [ARTIFACT]}, log)
-        r = _src(RESOLVE_LIB, "ci_run_latest_success zbynekdrlik/camera-box main ci.yml %s" % ARTIFACT,
+        r = _src(RESOLVE_LIB, "ci_run_latest_success zbynekdrlik/mediabox main ci.yml %s" % ARTIFACT,
                  env={"CI_RUN_RESOLVE_GH": gh})
         assert r.returncode == 0, r.stderr
         assert r.stdout.strip() == "200", (r.stdout, r.stderr)
@@ -183,7 +183,7 @@ def test_latest_success_picks_newest_success_by_created_at():
     with tempfile.TemporaryDirectory() as tmp:
         log = os.path.join(tmp, "gh.log")
         gh = _fake_gh(tmp, RUNS, {300: [ARTIFACT], 200: [ARTIFACT], 100: [ARTIFACT]}, log)
-        r = _src(RESOLVE_LIB, "ci_run_latest_success zbynekdrlik/camera-box main ci.yml %s" % ARTIFACT,
+        r = _src(RESOLVE_LIB, "ci_run_latest_success zbynekdrlik/mediabox main ci.yml %s" % ARTIFACT,
                  env={"CI_RUN_RESOLVE_GH": gh})
         assert r.returncode == 0, r.stderr
         assert r.stdout.strip() == "300", r.stdout
@@ -193,7 +193,7 @@ def test_latest_success_fails_when_no_run_carries_the_artifact():
     with tempfile.TemporaryDirectory() as tmp:
         log = os.path.join(tmp, "gh.log")
         gh = _fake_gh(tmp, RUNS, {}, log)
-        r = _src(RESOLVE_LIB, "ci_run_latest_success zbynekdrlik/camera-box main ci.yml %s" % ARTIFACT,
+        r = _src(RESOLVE_LIB, "ci_run_latest_success zbynekdrlik/mediabox main ci.yml %s" % ARTIFACT,
                  env={"CI_RUN_RESOLVE_GH": gh})
         assert r.returncode != 0, "no run carrying the artifact must be a non-zero resolve"
         assert r.stdout.strip() == "", r.stdout
@@ -797,7 +797,7 @@ def test_an_unreadable_artifact_list_stops_the_resolver():
         body = _read(gh).replace('if [ "$1" = "api" ]; then\n',
                                  'if [ "$1" = "api" ]; then\n  case "$2" in *runs/300/*) echo "HTTP 502: Bad Gateway" >&2; exit 1 ;; esac\n', 1)
         _write_exec(gh, body)
-        r = _src(RESOLVE_LIB, "ci_run_latest_success zbynekdrlik/camera-box main ci.yml %s" % ARTIFACT,
+        r = _src(RESOLVE_LIB, "ci_run_latest_success zbynekdrlik/mediabox main ci.yml %s" % ARTIFACT,
                  env={"CI_RUN_RESOLVE_GH": gh})
         assert r.returncode != 0 and r.stdout.strip() == "", \
             "one failed artifact lookup must never fall back to an older run: %r" % r.stdout

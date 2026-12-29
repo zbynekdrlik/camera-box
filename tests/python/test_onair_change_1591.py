@@ -2,8 +2,8 @@
 during a production pages the owner once, with old -> new value and the time.
 
 On 12.12.2026 the operator moved the live program video delay the wrong way (893 -> 773 -> 873 -> 833)
-and nobody was told. The diff lives in scripts/obs_onair_change.py, the pass in the existing dev1
-pager scripts/obs-loss-alert-watchdog.py (no new unit, no ssh to a broadcast box). Nothing here
+and nobody was told. The diff lives in scripts/obs_onair_change.py, the pass in the dev1
+pager scripts/obs-change-alert-watchdog.py (no ssh to a broadcast box). Nothing here
 reaches the rig: the reads are fixture files, the notify is a fake script."""
 import json
 import os
@@ -208,12 +208,12 @@ class Pass:
         if audio is not None:
             a.write_text(str(audio))
         env = dict(os.environ)
-        env.update({"OBS_LOSS_FETCH_DIR": str(self.tmp / "reads"),
+        env.update({"OBS_CHANGE_FETCH_DIR": str(self.tmp / "reads"),
                     "AIRULESET_NOTIFY": str(self.tmp / "fake_notify.py"),
-                    "OBS_LOSS_BOXES": "stream-snv|192.0.2.1|always", "AVSYNC_PRODUCTION": production,
+                    "OBS_CHANGE_BOXES": "stream-snv|192.0.2.1", "AVSYNC_PRODUCTION": production,
                     "CAMERA_BOX_RIG_HEARTBEAT": str(self.tmp / "hb"), "RIG_LEASE_DIR": str(self.tmp / "lease")})
         env.update(extra or {})
-        args = [sys.executable, str(SCRIPTS / "obs-loss-alert-watchdog.py"), "--state",
+        args = [sys.executable, str(SCRIPTS / "obs-change-alert-watchdog.py"), "--state",
                 str(self.tmp / "state.json"), "--now", str(now)] + (["--dry-run"] if dry else [])
         r = subprocess.run(args, capture_output=True, text=True, env=env, timeout=60)
         self.out = r.stdout + r.stderr
@@ -345,7 +345,7 @@ def test_a_dry_run_sends_nothing_and_keeps_the_state(tmp_path):
     assert (tmp_path / "state.json").read_text() == before
 
 
-def test_a_damaged_pin_state_rebaselines_and_never_stops_the_loss_pager(tmp_path):
+def test_a_damaged_pin_state_rebaselines_and_never_stops_the_pass(tmp_path):
     p = Pass(tmp_path)
     p.run(T0)
     doc = json.loads((tmp_path / "state.json").read_text())
@@ -360,20 +360,64 @@ def test_a_damaged_pin_state_rebaselines_and_never_stops_the_loss_pager(tmp_path
 def test_the_unit_ceiling_covers_the_worst_pass():
     import importlib.util
     import re
-    spec = importlib.util.spec_from_file_location("olaw", SCRIPTS / "obs-loss-alert-watchdog.py")
+    spec = importlib.util.spec_from_file_location("olaw", SCRIPTS / "obs-change-alert-watchdog.py")
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)
-    os.environ.pop("OBS_LOSS_BOXES", None)
+    os.environ.pop("OBS_CHANGE_BOXES", None)
     boxes = m.roster()
-    venues = {m.box_facts(b)[0] for b, _, _ in boxes}
+    venues = {m.box_facts(b)[0] for b, _ in boxes}
     worst = (m.OWN_TIMEOUT_S + len(venues) * m.PRODUCTION_TIMEOUT_S
-             + len(boxes) * (m.FETCH_TIMEOUT_S + max(m.AUDIO_TIMEOUT_S, 4) + 2 * m.NOTIFY_TIMEOUT_S))
-    unit = (ROOT / "systemd" / "obs-loss-alert-watchdog.service").read_text()
+             + len(boxes) * (m.FETCH_TIMEOUT_S + m.AUDIO_TIMEOUT_S + m.OWN_TIMEOUT_S + m.NOTIFY_TIMEOUT_S))
+    unit = (ROOT / "systemd" / "obs-change-alert-watchdog.service").read_text()
     assert int(re.search(r"^TimeoutStartSec=(\d+)$", unit, re.M).group(1)) > worst
     assert f"= {worst} s" in unit
 
 
 def test_no_ssh_to_a_broadcast_box():
-    for name in ("obs_onair_change.py", "obs-loss-alert-watchdog.py"):
+    for name in ("obs_onair_change.py", "obs-change-alert-watchdog.py"):
         src = (SCRIPTS / name).read_text()
         assert '"ssh"' not in src and "sshpass" not in src
+
+
+def test_a_loss_or_an_unreadable_box_pages_nothing(tmp_path):
+    """issue 1642: dcontroller pages those; two pages for one fault is what the owner does not want."""
+    p = Pass(tmp_path)
+    p.run(T0)
+    lost = _doc()
+    lost["connections"][0]["relocks"] = 7
+    lost["connections"][0]["jxs_lost_slices"] = 57
+    env = {"OBS_CHANGE_FETCH_DIR": str(tmp_path / "other")}
+    (tmp_path / "other").mkdir()
+    (tmp_path / "other" / "stream-snv.json").write_text(json.dumps(lost))
+    assert p.run(T0 + 660, extra=env) == 0
+    (tmp_path / "other" / "stream-snv.json").unlink()
+    assert p.run(T0 + 1260, extra=env) == 0
+    assert "stream-snv: not read:" in p.out and p.sent() == []
+    p.run(T0 + 1860, latency=773)   # the value kept over the gap: the change is still found
+    assert len(p.sent()) == 1
+
+
+def _pager():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("ocaw", SCRIPTS / "obs-change-alert-watchdog.py")
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+def test_a_read_of_another_machine_or_schema_is_refused(tmp_path, monkeypatch):
+    m = _pager()
+    monkeypatch.setenv("OBS_CHANGE_FETCH_DIR", str(tmp_path))
+    (tmp_path / "strih-snv.json").write_text(json.dumps(_doc(node="imag-nb")))
+    assert m.fetch("strih-snv", "x") == (None, "answered as node 'imag-nb', not 'strih-snv'")
+    (tmp_path / "strih-snv.json").write_text('{"schema": 2}')
+    assert m.fetch("strih-snv", "x") == (None, "schema 2, expected 1")
+
+
+def test_the_roster_is_every_fact_file_box_at_its_fleet_host(monkeypatch):
+    from snv_facts_1584 import STRIH_SNV
+    monkeypatch.delenv("OBS_CHANGE_BOXES", raising=False)
+    hosts = dict(_pager().roster())
+    assert set(hosts) == {p.read_text().split("STRIH_HOSTNAME=")[1].split()[0]
+                          for p in (SCRIPTS / "strih-boxes").glob("*.env")}
+    assert hosts["strih-snv"] == STRIH_SNV and hosts["strih-pp"] == "strih-pp.remote.lan"

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # airuleset:script-ok source-only lib (functions only; sourced into a caller that owns its own
-# shell options) -- mirrors the sibling scripts/lib/*.sh convention (splitter-health.sh,
+# shell options) -- mirrors the sibling scripts/lib/*.sh convention (
 # measurement-eq.sh, audio-presence-preflight.sh): deliberately NOT `set -euo pipefail` here, since
 # sourcing this file runs it in the CALLER's shell and strict mode here would leak into whichever
 # caller sources it.
@@ -36,7 +36,7 @@
 # can flip this to a hard gate once the fleet-wide cabling story is settled; this milestone only
 # adds the automated READ + WARN.
 #
-# Split (mirrors splitter-health.sh / measurement-eq.sh): pure parse/classify/message functions
+# Split (mirrors measurement-eq.sh): pure parse/classify/message functions
 # below (no I/O, unit-testable via `run_sourced` in tests/harness_bkshading_preflight_808.rs, or
 # directly via `bash -c '. scripts/lib/bkshading-preflight.sh; ...'`), plus ONE I/O orchestrator
 # (`bkshading_preflight_report`, curl + the pure functions) at the bottom -- the single call site

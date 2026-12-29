@@ -2,7 +2,7 @@
 """issue 1591 -- an on-air change of an OBS latency or of the program audio sync offset.
 
 On 12.12.2026 the operator moved the live program video delay the wrong way (893 -> 773 -> 873 -> 833
-ms) and nobody was told. The dev1 pager scripts/obs-loss-alert-watchdog.py reads every strih / stream
+ms) and nobody was told. The dev1 pager scripts/obs-change-alert-watchdog.py reads every strih / stream
 OBS once a minute anyway; this module compares what it read with the previous pass:
 
   * `latency:<input>` -- the genlock latency of every video INPUT, already in the served

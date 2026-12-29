@@ -12,7 +12,7 @@
 # no vswitcher here. The rest is derived from facts OBS already uses, so the two cannot drift apart:
 #   engine.env   the cameras + ports of STRIH_JXS_CAMERAS, the program to the venue's stream box
 #                (strih_jxs_program_target), the connectors + views of OBS's own drm-output.json
-#   media.env    /srv/_REC and the `*-vswitcher` device of STRIH_DANTE_DEVICES (its slot from the ARC port)
+#   media.env    /srv/_REC, the room kept free there (STRIH_RECORDINGS_KEEP_FREE_GB) and the `*-vswitcher` device of STRIH_DANTE_DEVICES (its slot from the ARC port)
 #   tray.env     the page's name
 #   /etc/tmpfiles.d/vswitcher-share.conf  /run/vstack/share for the group `video` (the desktop user is in it;
 #                a service that reads the pictures gets SupplementaryGroups=video)
@@ -126,8 +126,8 @@ strih_vswitcher_dante() {
 
 # strih_vswitcher_media_env HOME -> media.env.
 strih_vswitcher_media_env() {
-  local dev iface label
-  dev="$(strih_vswitcher_dante)" && iface="$(_strih_dante_input_iface)" \
+  local dev iface label free
+  dev="$(strih_vswitcher_dante)" && iface="$(_strih_dante_input_iface)" && free="$(strih_box_fact STRIH_RECORDINGS_KEEP_FREE_GB)" \
     && label="$(strih_box_fact STRIH_VSWITCHER_DANTE_LABELS)" || return 1
   if [[ ! "$label" =~ ^[A-Za-z0-9\ _-]+$ ]] || [ "$label" = none ]; then
     echo "vswitcher: STRIH_VSWITCHER_DANTE_LABELS='${label}' does not name the receivers (issue 1656)" >&2; return 1
@@ -136,9 +136,12 @@ strih_vswitcher_media_env() {
     "FOLDER=${VSWITCHER_RECORDINGS}" \
     "# NDI is sent with our own library (issue 1692); after a start it did not survive, vswitcher takes libndi." \
     "VSWITCHER_NDI=nstack" \
-    "# Hours of the longest service: a camera recorded beside the program ends earlier and leaves it that room (issue 1713)." \
-    "VSWITCHER_PROGRAM_HOURS=7" \
-    "OPTIONS=--dante ${dev% *} --dante-interface ${iface} --dante-slot ${dev#* } --dante-left \"${label} L\" --dante-right \"${label} R\" --dante-state $1/.local/state/vswitcher/dante.json"
+    "# The cameras leave the program room for so many hours (issue 1713). 5 = 54 GB, below the 60 GB kept free: with 7 a" \
+    "# camera would end before anything old was deleted (issue 1732)." \
+    "VSWITCHER_PROGRAM_HOURS=5"
+  # without the line nothing is ever deleted
+  [ "$free" = none ] || printf '%s\n' "# GB kept free by deleting the oldest recordings, no more than needed (issue 1732)." "VSWITCHER_KEEP_FREE_GB=${free}"
+  printf '%s\n' "OPTIONS=--dante ${dev% *} --dante-interface ${iface} --dante-slot ${dev#* } --dante-left \"${label} L\" --dante-right \"${label} R\" --dante-state $1/.local/state/vswitcher/dante.json"
 }
 
 strih_vswitcher_tray_env() {

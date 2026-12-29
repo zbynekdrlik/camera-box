@@ -183,7 +183,7 @@ sample resend reserve, the operator always turns `JXS PGM src`.
   the sound is late. A larger `genlock_latency_ms` shows an OLDER frame = the picture later. So
   `target = current - offset`. Never edit it without `tests/python/test_avsync_message_1591.py`.
 - **No guessed target:** the current value comes from the OBS pager state (`obs_onair_change.read_pin`,
-  `--pins-state/--pins-box`, obs-loss-watchdog.md). Not readable or older than 5 min = the message says
+  `--pins-state/--pins-box`, obs-change-watchdog.md). Not readable or older than 5 min = the message says
   so and gives only the change; a target outside 3..2000 ms is never proposed.
 - **A clip from before a delay change never counts** (`KNOB_SETTLE_S` 240 s after the last change: the
   dev2 record is written after the grab and SyncNet). Old clips + the new value would ask for 1133

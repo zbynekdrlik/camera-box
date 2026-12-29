@@ -32,7 +32,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.normpath(os.path.join(HERE, "..", ".."))
 RESOLVE_LIB = os.path.join(REPO, "scripts", "lib", "ci-run-resolve.sh")
 SETUP = os.path.join(REPO, "scripts", "setup-device.sh")
-GH_REPO = "zbynekdrlik/camera-box"
+GH_REPO = "zbynekdrlik/mediabox"
 ART = "camera-box-linux-amd64"
 
 # The live 30.9.2026 case (run ids, dates and shas read back from GitHub).

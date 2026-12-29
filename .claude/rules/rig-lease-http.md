@@ -60,7 +60,7 @@ mirror and the program-audio endpoint use them. Runbook: `systemd/rig-marker-mir
 restreamer's HTTP acquire took the whole rig (`e2e-obs-youtube-test`) and the window had to be
 withdrawn. A free read is no reservation. To give a window, take the lease first through the real
 gate, which queues camera-box ahead of the HTTP acquirers:
-`RIG_LEASE_REPO=zbynekdrlik/camera-box RIG_LEASE_RUN_ID=ops-<ticket>-<stamp> RIG_LEASE_RUN_URL=<ticket url>
+`RIG_LEASE_REPO=zbynekdrlik/mediabox RIG_LEASE_RUN_ID=ops-<ticket>-<stamp> RIG_LEASE_RUN_URL=<ticket url>
 RIG_LEASE_JOB=<what> RIG_LEASE_RESOURCES=<atoms> RIG_BUSY_GATE_ITERATIONS=<minutes> bash scripts/rig-busy-gate.sh`
 (run in the background; its keep-alive holds the lease). Then tell the peer the holder
 (`camera-box#ops-...`) so its own lease check proceeds, and release with `RIG_LEASE_RUN_ID=<the same id> bash scripts/rig-lease-release.sh`

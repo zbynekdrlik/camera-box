@@ -1383,7 +1383,7 @@ counts it (`foreign_sender`); obs v0.4.77 hands it the source setting `jxs_sende
   is read ONCE for every input: `strih_jxs_lost_summary`'s mode `sender` (strih-jxs-verify.sh) appends
   `<foreign>|<binding>|<camera>` to its `frames` fields, the lost-slices row's own pass and rules.
 - **The node read** (`bundle_state_video.JXS_SRC_SUMMED`) sums `foreign_sender` into the connection's
-  `jxs_foreign_sender`: the counter on `:8899/video-connections.json`. The loss pager (`obs_loss_decision.py`) does not
+  `jxs_foreign_sender`: the counter on `:8899/video-connections.json`. No loss alarm does
   gate it: a dropped stranger's datagram costs our picture nothing.
 - **The E2E continuity gates do not gate it** (`INPUT_GATED` / `JXS_GATED` keep `foreign`): their fixtures render the
   window lines from the vendored C, which predates the key, so a gated token there would read every fixture UNKNOWN.

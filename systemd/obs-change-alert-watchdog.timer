@@ -1,7 +1,6 @@
 [Unit]
-# issue 1553: the OBS loss pass every 60 s (dev1-side), in BOTH rig modes. A loss episode pages
-# within ~1-2 min of onset; airuleset's page: class caps a check at one page per 10 min.
-Description=Run the camera-box OBS loss pager every 60s (issue 1553)
+# issue 1591: the OBS change pass every 60 s (dev1-side). It pages only during a production.
+Description=Run the camera-box OBS change pager every 60s (issue 1591)
 Documentation=https://github.com/zbynekdrlik/camera-box
 
 [Timer]

@@ -81,7 +81,7 @@ production without, invisible without a page:
 | `audio-lag-alert-watchdog.sh` | #1226 | OBS audio-timeline lag / band drift |
 | `imag-obs-alert-watchdog.sh` | #882 | imag OBS down / latency-drift / restart-storm |
 | `measurement-audio-alert-watchdog.sh` | #1310 | mbc measurement-audio chain digital-silent (TEST-gated) |
-| `obs-loss-alert-watchdog.py` | issue 1553 | JPEG XS / Dante / genlock packet loss on an OBS input of either venue, re-paged every 10 min while it lasts -- `page:obs-loss-<box>` (stable key, airuleset buckets it per 10 min) |
+| `obs-change-alert-watchdog.py` | issue 1591 | a latency or audio offset of an OBS changed during a production -- `page:obs-change-<box>` (stable key, airuleset buckets it per 10 min) |
 
 (`measurement-audio-alert-watchdog.sh` is EVENT-gated on `rig-mode-state.sh` like splitter-port #1290
 — the QPSK marker only sounds in TEST — but its FAULT is production-critical: a silent measurement
@@ -89,8 +89,8 @@ instrument means the next production's A/V-sync can't be verified. The rig-mode 
 fault-criticality axis are ORTHOGONAL — this one is TEST-gated AND time-bucketed.)
 
 The DIAGNOSTIC / TEST-mode watchdogs stay one-ping-per-incident (a stable key, NO bucket): cadence
-(#794), frozen-input (#1052), splitter-port (#739), grabber-stuck (#1128), imag-power (#1040),
-optical-chain (#860), obs-burn-reconcile (#1060), mv-fps (#771),
+(#794), frozen-input (#1052), imag-power (#1040),
+obs-burn-reconcile (#1060), mv-fps (#771),
 rig-status (#787), **asio-starve (#1023)** and **vb-matrix (#1227)**. Do NOT
 time-bucket any of these — the exception is NARROW.
 

@@ -127,8 +127,6 @@ def test_ndi_goes_through_our_library_over_the_one_network(box):
     assert box.install().returncode == 0
     assert "\nVSWITCHER_NDI=nstack\n" in box.read(".config/vswitcher/engine.env")
     assert "\nVSWITCHER_NDI=nstack\n" in box.read(".config/vswitcher/media.env")   # issue 1692: what it sends
-    # issue 1713: the longest service; a camera recorded beside the program ends earlier and leaves it the room
-    assert "\nVSWITCHER_PROGRAM_HOURS=7\n" in box.read(".config/vswitcher/media.env")
     files = [box.home / ".ndi/ndi-config.v1.json", box.root / "etc/ndi/ndi-config.v1.json"]
     for f in files:
         assert json.loads(f.read_text()) == {"ndi": {"networks": {"ips": NDI_SENDERS},
@@ -145,6 +143,32 @@ def test_ndi_goes_through_our_library_over_the_one_network(box):
     lib.unlink()
     r = box.install()
     assert r.returncode == 0 and "WARN: /usr/lib/nstack/libnstack.so is not here" in r.stdout
+
+
+def test_vswitcher_deletes_old_recordings_at_both_venues_and_only_with_the_fact(box):
+    """issue 1732: a wrong or extra line here deletes recordings for good."""
+    keep = lambda: [x for x in box.read(".config/vswitcher/media.env").splitlines() if x.startswith("VSWITCHER_KEEP")]
+    assert box.install(box="strih-snv").returncode == 0
+    assert keep() == ["VSWITCHER_KEEP_FREE_GB=60"]
+    assert "\nVSWITCHER_PROGRAM_HOURS=5\n" in box.read(".config/vswitcher/media.env")
+    r = box.install(box="strih-pp")
+    assert r.returncode == 0, r.stderr
+    assert keep() == ["VSWITCHER_KEEP_FREE_GB=60"]  # owner 29.12.2026: Poprad the same
+    stub = ('. "$1"; strih_box_fact() { case "$1" in *KEEP_FREE_GB) echo none ;; *) echo Program ;; esac; }; '
+            'strih_vswitcher_dante() { echo "x-vswitcher 5"; }; _strih_dante_input_iface() { echo eth0; }; '
+            'strih_vswitcher_media_env /h')
+    r = subprocess.run(["bash", "-euc", stub, "t", str(REPO / "scripts/lib/strih-vswitcher.sh")], capture_output=True, text=True)
+    assert r.returncode == 0 and "OPTIONS=" in r.stdout and "KEEP_FREE" not in r.stdout, r.stdout + r.stderr
+
+
+@pytest.mark.parametrize("role,gb,ok", [("strih", "60", True), ("strih", "none", True), ("stream", "none", True),
+                                        ("stream", "60", False), ("strih", "0", False), ("strih", "6", False),
+                                        ("strih", "", False), ("strih", "1000", False), ("strih", "60G", False)])
+def test_the_room_kept_free_is_a_sane_number(role, gb, ok):
+    r = subprocess.run(["bash", "-c", '. "$1"; _strih_box_recordings_ok box "$2" "$3"', "t",
+                        str(REPO / "scripts/lib/strih-box-recordings-facts.sh"), role, gb], capture_output=True, text=True)
+    assert (r.returncode == 0) is ok
+    assert ok or "STRIH_RECORDINGS_KEEP_FREE_GB" in r.stderr
 
 
 def test_it_gets_the_cores_of_obs_and_the_shared_folder(box):

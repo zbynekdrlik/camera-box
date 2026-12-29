@@ -1,0 +1,155 @@
+#!/usr/bin/env python3
+"""issue 1642 -- a release waits for the release test of the rig, which dcontroller owns.
+
+  release_test_gate.py start --caller mediabox@X.Y.Z          the one step with START_DCONTROLLER_TOKEN; run_id to $GITHUB_OUTPUT
+  release_test_gate.py measure --caller .. --run-id N --out D  wait for it and judge its report; 0 only for a proven pass
+
+Contract: dcontroller's rig/README.md, "For a release of another project". The test measures what RUNS on the rig, so a
+pass counts only when the report's versions are the pins of this commit. Whatever is not a proven pass fails.
+"""
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+RIG = "zbynekdrlik/dcontroller"
+VENUE = "snv"
+WAIT_MIN = 120          # how long the test waits for a free rig; with YouTube it takes about 50 min more
+SCRIPTS = Path(__file__).resolve().parent
+# the name in the report's step `versions` -> the file and the key that pin it
+PINS = {
+    "vcapture": ("capture-release.pin", "CAPTURE_RELEASE_TAG"),
+    "bkshading-relay": ("shading-release-rest.pin", "SHADING_RELEASE_TAG"),
+    "bkshading-service": ("shading-release-rest.pin", "SHADING_RELEASE_TAG"),
+    "cambox-tally": ("tally-release.pin", "TALLY_RELEASE_TAG"),
+    "strih-tally": ("tally-release.pin", "TALLY_RELEASE_TAG"),
+    "intercom-cambox": ("cambox-intercom-release.pin", "INTERCOM_CAMBOX_RELEASE_TAG"),
+    "intercom-hub": ("intercom-vswitcher-release.pin", "INTERCOM_RELEASE_TAG"),
+    "obs": ("obs-release.pin", "OBS_RELEASE_TAG"),
+    "vswitcher": ("vswitcher-release.pin", "VSWITCHER_RELEASE_TAG"),
+}
+# what the test must have read, or the pass says nothing about this release
+MEASURED = ("vcapture", "bkshading-relay", "cambox-tally", "intercom-cambox", "intercom-hub", "obs", "vswitcher")
+
+
+def pins(scripts=SCRIPTS):
+    out = {}
+    for name, (file, key) in PINS.items():
+        m = re.search(rf"^{key}=v?([0-9.]+)$", (scripts / file).read_text(), re.M)
+        if not m:
+            raise ValueError(f"{file} has no {key}")
+        out[name] = m.group(1)
+    return out
+
+
+def judge(report, conclusion, want):
+    """The reasons why this is not a proven pass of this release; empty = pass."""
+    if not isinstance(report, dict) or not isinstance(report.get("steps"), list):
+        return [f"the release test ended {conclusion} without a report"]
+    why = [f"{key} is {report.get(key)!r}, not {val!r}" for key, val in
+           (("kind", "release"), ("venue", VENUE), ("youtube", True), ("verdict", "pass")) if report.get(key) != val]
+    steps = [s for s in report["steps"] if isinstance(s, dict)]
+    for s in steps:
+        if s.get("ok") is not True:
+            why += [f"{s.get('step')}: {line}" for line in s.get("lines") or ["failed, no reason given"]]
+    if conclusion != "success" and not why:
+        why.append(f"the run ended {conclusion}")
+    seen = set()
+    for line in (x for s in steps if s.get("step") == "versions" for x in s.get("lines") or []):
+        box, _, rest = str(line).partition(": ")
+        for name, ver in re.findall(r"([a-z][a-z0-9-]*) v?(\d+\.\d+\.\d+)", rest):
+            seen.add(name)
+            if name in want and ver != want[name]:
+                why.append(f"{box} runs {name} {ver}, this release pins {want[name]}: install it, then start the test again")
+    why += [f"the report has no version of {name}" for name in MEASURED if name not in seen]
+    return why
+
+
+def gh(*args):
+    return subprocess.run(["gh", *args], capture_output=True, text=True, check=False)
+
+
+def start(a):
+    # never repeated: an answer that got lost may have started a test, and a second one takes the rig again
+    inputs = {"venue": VENUE, "youtube": "true", "caller": a.caller, "wait_min": str(WAIT_MIN)}
+    p = gh("api", f"repos/{RIG}/actions/workflows/release-test.yml/dispatches", "-f", "ref=main", "-F", "return_run_details=true",
+           *(x for k, v in inputs.items() for x in ("-f", f"inputs[{k}]={v}")))
+    try:
+        run = json.loads(p.stdout)["workflow_run_id"] if p.returncode == 0 else None
+    except (ValueError, KeyError, TypeError):
+        run = None
+    if type(run) is not int:
+        print(f"::error::the release test was not started: {(p.stderr or p.stdout).strip()[-300:]}")
+        return 1
+    if os.environ.get("GITHUB_OUTPUT"):
+        with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+            f.write(f"run_id={run}\n")
+    print(f"started https://github.com/{RIG}/actions/runs/{run} for {a.caller}")
+    return 0
+
+
+def follow(run, caller, poll, deadline):
+    """The conclusion of the run, or a RuntimeError that says why it is not known."""
+    end, bad, last = time.monotonic() + deadline, 0, ""
+    while time.monotonic() < end:
+        p = gh("api", f"repos/{RIG}/actions/runs/{run}")
+        if p.returncode != 0:
+            bad += 1
+            if bad >= 20:       # about ten minutes of a GitHub that does not answer
+                raise RuntimeError(f"GitHub did not answer {bad} times in a row: {p.stderr.strip()[-200:]}")
+        else:
+            bad, r = 0, json.loads(p.stdout)
+            if r["status"] == "completed":
+                if r.get("display_title") != f"release test of {VENUE} for {caller}":
+                    raise RuntimeError(f"it is {r.get('display_title')!r}, not the test for {caller}")
+                return r["conclusion"]
+            if r["status"] != last:
+                last = r["status"]
+                print(f"the release test is {last}", flush=True)
+        time.sleep(poll)
+    raise RuntimeError(f"not finished after {deadline / 60:.0f} min")
+
+
+def measure(a):
+    url = f"https://github.com/{RIG}/actions/runs/{a.run_id}"
+    try:
+        want = pins()
+        conclusion = follow(a.run_id, a.caller, a.poll_s, a.deadline_min * 60)
+        for _ in range(5):
+            p = gh("run", "download", str(a.run_id), "-R", RIG, "-n", "release-test", "-D", a.out)
+            if p.returncode == 0:
+                break
+            time.sleep(a.poll_s)
+        path = Path(a.out) / "report.json"
+        why = judge(json.loads(path.read_text()) if path.is_file() else None, conclusion, want)
+    except (RuntimeError, OSError, ValueError) as e:
+        why = [str(e)]
+    for line in why:
+        print(f"  {line}")
+    print(f"::error::the release test did not prove {a.caller}: {url}" if why else f"the release test PASSED for {a.caller}: {url}")
+    return 1 if why else 0
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("start")
+    s.set_defaults(fn=start)
+    m = sub.add_parser("measure")
+    m.add_argument("--run-id", type=int, required=True)
+    m.add_argument("--out", required=True)
+    m.add_argument("--poll-s", type=float, default=30)
+    m.add_argument("--deadline-min", type=float, default=225)
+    m.set_defaults(fn=measure)
+    for p in (s, m):
+        p.add_argument("--caller", required=True, help="mediabox@<version>")
+    a = ap.parse_args(argv)
+    return a.fn(a)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

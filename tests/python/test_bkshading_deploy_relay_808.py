@@ -528,7 +528,7 @@ def _hold_lease(lease_dir, heartbeat_age_s=0):
     os.makedirs(lease_dir, exist_ok=True)
     with open(os.path.join(lease_dir, "holder.json"), "w") as f:
         f.write(
-            '{"repo": "zbynekdrlik/camera-box", "run_id": "38579117744", "run_url": "u", '
+            '{"repo": "zbynekdrlik/mediabox", "run_id": "38579117744", "run_url": "u", '
             '"job": "full-path", "expected_release_at": "2026-10-14T15:19:23Z"}'
         )
     hb = os.path.join(lease_dir, "heartbeat")

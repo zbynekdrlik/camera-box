@@ -385,7 +385,7 @@ Camera devices (CAM1-4) run x86_64 Ubuntu. Build in CI; download artifact, deplo
 
 ```bash
 # 1. Download the CI-built binary for the commit to deploy
-gh run download --repo zbynekdrlik/camera-box -n camera-box-linux-amd64 --dir ./dist
+gh run download --repo zbynekdrlik/mediabox -n camera-box-linux-amd64 --dir ./dist
 chmod +x ./dist/vcapture
 
 # DEVICE_ROOT_PW: the box root password (NOT committed — export it from your password store before deploying)

@@ -197,11 +197,11 @@ def test_a_relay_refused_by_a_foreign_rig_lease_is_named_and_camera_box_still_al
 def test_the_callers_own_rig_lease_lets_the_relay_deploy_through(tmp_path):
     # the post-merge ci.yml deploy job takes the lease itself (rig-busy-gate.sh) before deploy-fleet
     lease = tmp_path / "lease"
-    _write_lease(lease, "zbynekdrlik/camera-box", "777")
+    _write_lease(lease, "zbynekdrlik/mediabox", "777")
     rl = _relay_artifact(tmp_path)
     proc, box = _deploy_with_relay(
         tmp_path, ["--binary", str(_camera_box_artifact(tmp_path))],
-        RIG_LEASE_DIR=str(lease), GITHUB_REPOSITORY="zbynekdrlik/camera-box", GITHUB_RUN_ID="777")
+        RIG_LEASE_DIR=str(lease), GITHUB_REPOSITORY="zbynekdrlik/mediabox", GITHUB_RUN_ID="777")
     out = proc.stdout + proc.stderr
     assert proc.returncode == 0, out
     assert _live(box, "bkshading-relay").read_bytes() == rl.read_bytes()

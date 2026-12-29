@@ -17,6 +17,9 @@ KMS guarantee from that reboot onward. The visible symptom (fleet-wide ~62-64% o
 undecodable, #854) looked nothing like "wrong DRM device" until traced back through
 `presenter: DRM/KMS unavailable ... falling back to fbdev`.
 
+**Since vstack 2.6.0 (vstack issue 189)** a painter that finds no free card waits for one and says so (`presenter: no graphics card can
+show the picture yet (…); waiting for one`) instead of falling back to fbdev for good.
+
 **Diagnosis, always do this FIRST when a painter/presenter run looks "off" (low decode rate,
 tearing, wrong cadence) on a box that used to work:** SSH in and check the ACTUAL log line, not
 just whether the painter process is alive:

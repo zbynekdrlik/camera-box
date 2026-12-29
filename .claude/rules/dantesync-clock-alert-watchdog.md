@@ -2,11 +2,17 @@
 paths:
   - "scripts/dantesync-clock-alert-watchdog.sh"
   - "scripts/dantesync_clock_decision.py"
-  - "systemd/dantesync-clock-alert-watchdog.*"
   - "tests/python/test_dantesync_clock_decision_1307.py"
 ---
 
 # dev1 dante-clock alert watchdog (#1307) — headless-fleet clock-loss paging
+
+**No timer runs it since 29.12.2026 (issue 1642).** dcontroller (1.20.7, both venues) judges every clock
+itself: an alarm after 10 minutes outside a production, after 20 s in one, and the owner's phone every ten
+minutes in a production (zbynekdrlik/dcontroller#259). Its units are removed; do not install them again. The
+script stays only as the clock item of `rig-dev-handover-check.sh` (`--dry-run`), and the kernel's `analyze`
+for `av-restart-matrix.sh`; both go when dcontroller runs those tests. What follows about paging describes
+how it was.
 
 The dev1-side watchdog that closes the 2026-09-13 silent fleet-clock failure (the Yamaha AIC128-D
 grandmaster's DHCP lease moved off `10.77.9.184`, every node's `gm_allowlist` stopped matching, the

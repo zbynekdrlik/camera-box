@@ -312,7 +312,7 @@ def _helper(tmp_path, rig, *, ok_manifest=True, state_sha=SHA, down=False):
         'set -euo pipefail\n'
         '. "%s"\n. "%s"\n'
         'LINUX_BYTES_GATE_ARGS=()\n'
-        'e2e_linux_bytes_gather strih 10.77.9.202 newlevel pw "%s" "%s" zbynekdrlik/camera-box\n'
+        'e2e_linux_bytes_gather strih 10.77.9.202 newlevel pw "%s" "%s" zbynekdrlik/mediabox\n'
         'printf "ARG=%%s\\n" ${LINUX_BYTES_GATE_ARGS[@]+"${LINUX_BYTES_GATE_ARGS[@]}"}\n'
         'echo HELPER-DONE\n' % (LIB, HELPER, state, out)
     )

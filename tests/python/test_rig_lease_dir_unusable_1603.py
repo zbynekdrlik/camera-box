@@ -29,7 +29,7 @@ def _acquire(lease_dir):
     env["RIG_LEASE_DIR"] = str(lease_dir)
     return subprocess.run(
         ["bash", "-c", 'set -uo pipefail; . "$0"; rig_lease_acquire "$@"; echo "rc=$?"', str(LIB),
-         "zbynekdrlik/camera-box", "run-1603", "https://x", "full-path-e2e", "2099-01-01T00:00:00Z"],
+         "zbynekdrlik/mediabox", "run-1603", "https://x", "full-path-e2e", "2099-01-01T00:00:00Z"],
         capture_output=True, text=True, env=env, timeout=60)
 
 
@@ -81,7 +81,7 @@ def test_the_gate_stops_at_46_on_an_unusable_lease_parent_never_reaching_obs(tmp
     parent = tmp_path / "var-lib-rig-lease"
     env = {k: v for k, v in os.environ.items() if not k.startswith(("RIG_LEASE_", "RIG_BUSY_GATE_", "GITHUB_"))}
     env.update({"OBS_PHASE2_PY": str(fake), "FAKE_LOG": str(tmp_path / "obs.log"),
-                "RIG_LEASE_DIR": str(parent / "lock"), "RIG_LEASE_REPO": "zbynekdrlik/camera-box",
+                "RIG_LEASE_DIR": str(parent / "lock"), "RIG_LEASE_REPO": "zbynekdrlik/mediabox",
                 "YOUTUBE_LEG_MARKER": str(tmp_path / "no-youtube-leg-marker.json"),
                 "RIG_LEASE_RUN_ID": "run-1603", "RIG_LEASE_JOB": "deploy-fleet",
                 "RIG_BUSY_GATE_ITERATIONS": "3", "RIG_BUSY_GATE_SLEEP_SECS": "0",

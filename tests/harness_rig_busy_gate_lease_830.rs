@@ -61,7 +61,7 @@ fn run_gate(
             lease_dir.join("no-youtube-leg-marker.json"),
         )
         .env("RIG_LEASE_DIR", lease_dir)
-        .env("RIG_LEASE_REPO", "zbynekdrlik/camera-box")
+        .env("RIG_LEASE_REPO", "zbynekdrlik/mediabox")
         .env("RIG_LEASE_RUN_ID", run_id)
         .env("RIG_LEASE_RUN_URL", format!("https://example/run/{run_id}"))
         .env("RIG_LEASE_JOB", "full-path")

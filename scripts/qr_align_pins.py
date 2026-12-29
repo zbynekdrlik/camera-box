@@ -144,7 +144,7 @@ DEFAULT_ALIGNED_QUANTUM_MS = 1.5 * SOURCE_FRAME_MS   # ~25.0 ms cross-camera spr
 # WIDER; see qr-align.md "Mining the align STATUS"). Every reachable green pull_request E2E run is
 # status=budget-bound with this residual at CONSISTENTLY ~2 source frames (~33 ms -- the N=2 60->30
 # lock-phase QUANTUM, issue 1252): live CI 33513175938/33472532087/33464013809 = 33.6/33.2/33.4 ms
-# (max 33.6; reproduce with `gh api repos/zbynekdrlik/camera-box/actions/jobs/<jid>/logs | grep -a
+# (max 33.6; reproduce with `gh api repos/zbynekdrlik/mediabox/actions/jobs/<jid>/logs | grep -a
 # report_only_residual_ms`). So 45 ms sits a full source frame ABOVE the observed gated residual band
 # (max 33.6 + ~11 ms headroom, so NO clean run false-fails) and BELOW 3 source frames (~50 ms) and the
 # 4-source-frame 66 ms spread sanity -> a HARD-FAIL ONLY on a residual >= ~3 source frames, a

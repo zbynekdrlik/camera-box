@@ -93,7 +93,7 @@ OBS_PASSWORD="${OBS_PASSWORD:-}"
 
 BURN_FILTER_PY="${OBS_BURN_FILTER_PY:-$HERE/obs_burn_filter.py}"
 NOTIFY="${AIRULESET_NOTIFY:-$HOME/devel/airuleset/airuleset.py}"
-REPO_SLUG="${OBS_BURN_RECONCILE_WATCHDOG_REPO:-zbynekdrlik/camera-box}"
+REPO_SLUG="${OBS_BURN_RECONCILE_WATCHDOG_REPO:-zbynekdrlik/mediabox}"
 
 # The rig lease is a "live holder" only while its heartbeat is fresh; use the lease's own default
 # stale threshold (comfortably above a CI job's cap) so a genuinely-running gate is never mistaken

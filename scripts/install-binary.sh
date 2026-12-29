@@ -2,9 +2,9 @@
 set -euo pipefail
 
 # Camera-Box Binary Installer
-# Usage: curl -fsSL https://raw.githubusercontent.com/zbynekdrlik/camera-box/main/scripts/install-binary.sh | sudo bash
+# Usage: curl -fsSL https://raw.githubusercontent.com/zbynekdrlik/mediabox/main/scripts/install-binary.sh | sudo bash
 
-REPO="zbynekdrlik/camera-box"
+REPO="zbynekdrlik/mediabox"
 DANTE_REPO="zbynekdrlik/dantetimesync"
 INSTALL_DIR="/usr/local/bin"
 NDI_DIR="/usr/lib/ndi"

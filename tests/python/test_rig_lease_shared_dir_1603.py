@@ -184,7 +184,7 @@ def test_everything_the_writers_create_in_the_shared_parent_is_usable_by_the_oth
     lease = parent / "lock"
 
     # the shell lib: acquire (mkdir + holder.json + heartbeat), then a stale reclaim by another run
-    r = _bash(lease, 'rig_lease_acquire "zbynekdrlik/camera-box" "run-1" "https://x/1" "full-path" '
+    r = _bash(lease, 'rig_lease_acquire "zbynekdrlik/mediabox" "run-1" "https://x/1" "full-path" '
                      '"2026-12-15T10:00:00Z"')
     assert "RIG_LEASE_ACQUIRED" in r.stdout, r.stdout + r.stderr
     old = time.time() - 600
@@ -196,7 +196,7 @@ def test_everything_the_writers_create_in_the_shared_parent_is_usable_by_the_oth
     r = _bash(lease, 'rig_lease_refresh_if_mine "zbynekdrlik/restreamer" "run-2" 86400')
     assert r.returncode == 0 and "refreshed" in r.stdout, r.stdout + r.stderr
     # the side files: the line with its .lock
-    rlq.beat(str(lease), "zbynekdrlik/camera-box", "run-3", "https://x/3", "full-path", now=NOW)
+    rlq.beat(str(lease), "zbynekdrlik/mediabox", "run-3", "https://x/3", "full-path", now=NOW)
     # the marker mirror's serve dir
     rsf.ensure_serve_dir(str(parent / "serve"), str(lease))
 
@@ -228,7 +228,7 @@ def test_a_leaked_releasing_copy_in_the_shared_parent_is_swept_by_the_next_acqui
     (leaked / "heartbeat").write_text("")
     for p in (leaked, leaked / "holder.json", leaked / "heartbeat"):
         assert _granted(p, other) & (0o7 if p.is_dir() else 0o6) == (0o7 if p.is_dir() else 0o6), p
-    r = _bash(lease, 'rig_lease_acquire "zbynekdrlik/camera-box" "run-1" "https://x/1" "full-path" '
+    r = _bash(lease, 'rig_lease_acquire "zbynekdrlik/mediabox" "run-1" "https://x/1" "full-path" '
                      '"2026-12-15T10:00:00Z"')
     assert "RIG_LEASE_ACQUIRED" in r.stdout, r.stdout + r.stderr
     assert not leaked.exists()
@@ -377,7 +377,7 @@ def test_another_accounts_file_in_a_dir_not_shared_by_acl_is_never_trusted(tmp_p
     f = serve / rsf.MARKERS_NAME
     f.write_bytes(b"index,frame_id,emit_ts_ns\n")
     lease = tmp_path / "rig-lease"
-    rlq.beat(str(lease), "zbynekdrlik/camera-box", "run-3", "https://x/3", "full-path", now=NOW)
+    rlq.beat(str(lease), "zbynekdrlik/mediabox", "run-3", "https://x/3", "full-path", now=NOW)
     assert rsf.read_mirror(str(f), time.time()) is not None
     assert [q["run_id"] for q in rlq.queue(str(lease), NOW)] == ["run-3"]
     real = os.geteuid()

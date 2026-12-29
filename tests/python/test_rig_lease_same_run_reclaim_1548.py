@@ -30,9 +30,9 @@ def _holder(lease_dir):
 
 def test_a_rerun_reclaims_its_own_previous_attempts_lease(tmp_path):
     lease = tmp_path / "rig-lease"
-    out, _ = _acquire(lease, "zbynekdrlik/camera-box", "44881510158")
+    out, _ = _acquire(lease, "zbynekdrlik/mediabox", "44881510158")
     assert "RIG_LEASE_ACQUIRED" in out and "RC=0" in out
-    out, err = _acquire(lease, "zbynekdrlik/camera-box", "44881510158")
+    out, err = _acquire(lease, "zbynekdrlik/mediabox", "44881510158")
     assert "RIG_LEASE_RECLAIMED" in out and "RC=0" in out, (out, err)
     assert "same run" in err
     assert _holder(lease)["run_id"] == "44881510158"
@@ -40,15 +40,15 @@ def test_a_rerun_reclaims_its_own_previous_attempts_lease(tmp_path):
 
 def test_a_different_run_of_the_same_repo_still_waits(tmp_path):
     lease = tmp_path / "rig-lease"
-    _acquire(lease, "zbynekdrlik/camera-box", "111")
-    out, _ = _acquire(lease, "zbynekdrlik/camera-box", "222")
-    assert "RIG_LEASE_HELD_BY=zbynekdrlik/camera-box#111" in out and "RC=1" in out
+    _acquire(lease, "zbynekdrlik/mediabox", "111")
+    out, _ = _acquire(lease, "zbynekdrlik/mediabox", "222")
+    assert "RIG_LEASE_HELD_BY=zbynekdrlik/mediabox#111" in out and "RC=1" in out
     assert _holder(lease)["run_id"] == "111"
 
 
 def test_the_same_run_id_of_another_repo_still_waits(tmp_path):
     lease = tmp_path / "rig-lease"
     _acquire(lease, "zbynekdrlik/restreamer", "555")
-    out, _ = _acquire(lease, "zbynekdrlik/camera-box", "555")
+    out, _ = _acquire(lease, "zbynekdrlik/mediabox", "555")
     assert "RIG_LEASE_HELD_BY=zbynekdrlik/restreamer#555" in out and "RC=1" in out
     assert _holder(lease)["repo"] == "zbynekdrlik/restreamer"

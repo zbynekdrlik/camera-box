@@ -80,7 +80,7 @@ ALERT_THROTTLE_PASSES="${OBS_WATCHDOG_ALERT_THROTTLE_PASSES:-10}"
 
 PROBE_PY="${OBS_LIVENESS_PROBE:-$HERE/obs-liveness-probe.py}"
 NOTIFY="${AIRULESET_NOTIFY:-$HOME/devel/airuleset/airuleset.py}"
-REPO_SLUG="${OBS_WATCHDOG_REPO:-zbynekdrlik/camera-box}"
+REPO_SLUG="${OBS_WATCHDOG_REPO:-zbynekdrlik/mediabox}"
 
 STATE_DIR="${OBS_WATCHDOG_STATE_DIR:-${XDG_RUNTIME_DIR:-/tmp}}"
 # shellcheck disable=SC2034  # read by scripts/lib/watchdog-common.sh

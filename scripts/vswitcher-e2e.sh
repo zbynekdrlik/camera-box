@@ -76,15 +76,16 @@ gh release download "$(sed -n 's/^INTERCOM_RELEASE_TAG=//p' "$pin")" -R zbynekdr
 echo "$(sed -n 's/^INTERCOM_PHONE_SHA256=//p' "$pin")  $phone/$ptar" | sha256sum -c --quiet - || { echo "ERROR: $ptar is not the pinned one" >&2; exit 1; }
 tar -xzf "$phone/$ptar" -C "$phone" intercom-phone
 
+LEASE_REPO=mediabox   # the name the gateway knows this project by (remoteos-mcp#206)
 RID="vswitcher-e2e-$ST"; more=900
 [ "${E2E_EXECUTE_VERDICT:-0}" != 1 ] || more=2700   # the start of the broadcast and its pre-roll
 if [ -n "${VSWITCHER_E2E_LEASE:-}" ]; then
   leased=2
 else
-  RIG_LEASE_RESOURCES=snv-cams,strih-snv,stream-snv rig_lease_acquire camera-box "$RID" "${RIG_LEASE_URL:-https://github.com/zbynekdrlik/camera-box/issues/1656}" \
+  RIG_LEASE_RESOURCES=snv-cams,strih-snv,stream-snv rig_lease_acquire "$LEASE_REPO" "$RID" "${RIG_LEASE_URL:-https://github.com/zbynekdrlik/camera-box/issues/1656}" \
     "release test with vswitcher" "$(date -u -d "+$((DUR + more)) sec" +%FT%TZ)" || exit 1
   leased=1
-  export RIG_LEASE_REPO=camera-box RIG_LEASE_RUN_ID="$RID"
+  export RIG_LEASE_REPO="$LEASE_REPO" RIG_LEASE_RUN_ID="$RID"
 fi
 python3 "$HERE/obs_phase2.py" rig-busy-check --strih-host "$STRIH" --stream-host "$STREAM"
 if [ "${E2E_EXECUTE_VERDICT:-0}" = 1 ]; then

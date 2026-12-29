@@ -213,7 +213,7 @@ cambox_align_binary_version() {
 # Test seams: CAMBOX_ALIGN_DEPLOY_CMD (full override; run instead of the real deploy, with CAMERA_SET
 # / CAMBOX_ALIGN_CANDIDATE exported); CAMBOX_ALIGN_CANDIDATE_BIN (a pre-fetched binary path, skips the
 # gh download); CAMBOX_ALIGN_DEPLOY_FLEET (deploy-fleet.sh path; default the real sibling script);
-# CAMBOX_ALIGN_REPO (artifact source repo, default zbynekdrlik/camera-box); CAMBOX_ALIGN_CANDIDATE_SHA
+# CAMBOX_ALIGN_REPO (artifact source repo, default zbynekdrlik/mediabox); CAMBOX_ALIGN_CANDIDATE_SHA
 # (candidate commit sha override -- see cambox_align_candidate_sha).
 cambox_align_deploy() {
   local candidate="$1" names="$2"
@@ -228,7 +228,7 @@ cambox_align_deploy() {
       echo "[0/8] camera-box parity auto-align (#1202): gh CLI unavailable -- cannot source the candidate camera-box artifact; the gate below decides." >&2
       return 1
     }
-    local repo="${CAMBOX_ALIGN_REPO:-${REPO:-zbynekdrlik/camera-box}}"
+    local repo="${CAMBOX_ALIGN_REPO:-${REPO:-zbynekdrlik/mediabox}}"
     local sha
     sha="$(cambox_align_candidate_sha)"
     if [ -z "$sha" ]; then

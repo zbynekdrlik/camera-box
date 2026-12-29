@@ -93,7 +93,7 @@ REPING_INTERVAL_S="${MEASUREMENT_AUDIO_REPING_INTERVAL_S:-600}"
 DECIDE="${MEASUREMENT_AUDIO_DECIDE:-$HERE/measurement_audio_decision.py}"
 PROBE="${MEASUREMENT_AUDIO_PROBE:-$HERE/measurement_audio_meter_probe.py}"
 NOTIFY="${AIRULESET_NOTIFY:-$HOME/devel/airuleset/airuleset.py}"
-REPO_SLUG="${MEASUREMENT_AUDIO_ALERT_REPO:-zbynekdrlik/camera-box}"
+REPO_SLUG="${MEASUREMENT_AUDIO_ALERT_REPO:-zbynekdrlik/mediabox}"
 
 # cam2 rig-mode (EVENT/TEST) probe -- the SAME ssh shape + credential the splitter-port sibling uses.
 SSH_USER="${MEASUREMENT_AUDIO_SSH_USER:-root}"

@@ -118,7 +118,7 @@ jobs:
           # after ~2 weeks, so a dated-tag pin rots too (2026-08-25: autobuild-2026-08-11
           # 404'd, Test+Coverage red on the fetch, run 32872811863). An asset mirrored on
           # THIS repo's own release cannot be pruned by a third party; sha256-verified.
-          url=https://github.com/zbynekdrlik/camera-box/releases/download/ci-assets-ffmpeg-20260825/ffmpeg-N-126264-g007cd1fd43-linux64-gpl.tar.xz
+          url=https://github.com/zbynekdrlik/mediabox/releases/download/ci-assets-ffmpeg-20260825/ffmpeg-N-126264-g007cd1fd43-linux64-gpl.tar.xz
           curl -fsSL --retry 3 --retry-delay 5 "$url" -o /tmp/ffmpeg.tar.xz
           echo "aa86544042631a525b03d1b732614d705f74ca971efdb73f298d75e50288ed3e  /tmp/ffmpeg.tar.xz" | sha256sum -c -
           mkdir -p /tmp/ff && tar xf /tmp/ffmpeg.tar.xz -C /tmp/ff --strip-components=1
@@ -257,7 +257,7 @@ jobs:
       # static binary the Rust test job installs (never apt: see that step for why).
       - name: Install ffmpeg
         run: |
-          url=https://github.com/zbynekdrlik/camera-box/releases/download/ci-assets-ffmpeg-20260825/ffmpeg-N-126264-g007cd1fd43-linux64-gpl.tar.xz
+          url=https://github.com/zbynekdrlik/mediabox/releases/download/ci-assets-ffmpeg-20260825/ffmpeg-N-126264-g007cd1fd43-linux64-gpl.tar.xz
           curl -fsSL --retry 3 --retry-delay 5 "$url" -o /tmp/ffmpeg.tar.xz
           echo "aa86544042631a525b03d1b732614d705f74ca971efdb73f298d75e50288ed3e  /tmp/ffmpeg.tar.xz" | sha256sum -c -
           mkdir -p /tmp/ff && tar xf /tmp/ffmpeg.tar.xz -C /tmp/ff --strip-components=1
@@ -610,6 +610,41 @@ jobs:
       # The cameras of another venue (Poprad) are never deployed by a merge: the owner approves every change there
       # first (22.12.2026, issue 1441). By hand: scripts/deploy-fleet.sh --binary <vcapture> --venue pp
 
+  release-test:
+    name: Release test of the rig (post-merge, main only)
+    # issue 1642: dcontroller's release test measures the whole way, camera to YouTube, on what this
+    # commit pins; the release waits for its pass (.claude/rules/release-test-gate.md). It takes the
+    # rig lease itself, so nothing of ours may hold it. An event at SNV makes it end without a
+    # measurement: start this job again after it.
+    needs: [deploy-fleet]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    # up to 120 min of wait for a free rig, about 50 min of test; the script gives up after 225
+    timeout-minutes: 235
+    # holds START_DCONTROLLER_TOKEN, lets only main in, and the token lives for an hour: it starts
+    # the test and nothing else (airuleset issue 1608)
+    environment: start-runs
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Start it
+        id: start
+        env:
+          GH_TOKEN: ${{ secrets.START_DCONTROLLER_TOKEN }}
+        run: |
+          set -euo pipefail
+          ver="$(grep -m1 -oE '^version = "[^"]+"' Cargo.toml | sed -E 's/^version = "([^"]+)"$/\1/')"
+          echo "CALLER=mediabox@${ver}" >> "$GITHUB_ENV"
+          python3 scripts/release_test_gate.py start --caller "mediabox@${ver}"
+
+      - name: Wait for its verdict
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/release_test_gate.py measure --caller "$CALLER" --run-id "${{ steps.start.outputs.run_id }}" --out "$RUNNER_TEMP/release-test"
+
   version-check:
     name: Version is above main (dev only)
     # Issue 1476 + the version-bumping rule: dev must carry a clean X.Y.Z strictly above main's
@@ -644,9 +679,8 @@ jobs:
     # Idempotent: a re-run whose tag already names this commit is OK (EXISTS); a tag on ANOTHER
     # commit FAILS loudly (dev was not bumped before the release, a release is never moved). The
     # decision is scripts/lib/release-version.sh's release_tag_decision (tests/release_versions_1476.rs).
-    # Gated on the same binary gates as deploy-fleet, never on deploy-fleet itself: a rig that is
-    # away or busy does not withhold the release of a green build.
-    needs: [lint, test, build, security, shellcheck]
+    # issue 1642: it waits for the release test of the rig, so no release goes out unmeasured.
+    needs: [lint, test, build, security, shellcheck, release-test]
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: ubuntu-22.04
     permissions:
@@ -729,7 +763,7 @@ jobs:
     # (#notifications id). NOTE: the older n8n CLAUDE_DISCORD_WEBHOOK_URL relay
     # accepts POSTs (HTTP 200) but no longer DELIVERS to Discord, so the bot REST
     # API is used directly — Discord returns the created message object on success.
-    needs: [lint, test, coverage, mutants, python-tests, build, windows-probe, security, drift-guard, shellcheck, deploy-fleet, version-check, release-tag, release]
+    needs: [lint, test, coverage, mutants, python-tests, build, windows-probe, security, drift-guard, shellcheck, deploy-fleet, release-test, version-check, release-tag, release]
     if: ${{ failure() }}
     runs-on: ubuntu-latest
     steps:

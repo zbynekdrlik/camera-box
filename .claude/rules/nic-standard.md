@@ -159,7 +159,7 @@ another driver and no address (`echo 1 > /sys/bus/usb/devices/<port>/bConfigurat
 
 `if ! declare -F obs_box_write_if_changed` in a lib reads to the issue-1474 call check
 (`test_obs_box_write_rendered_1474.py`) as a call with no `|| return`. Guard on `_obs_box_write_text`, like
-strih-housekeeping.sh and strih-recordings-keep.sh.
+strih-housekeeping.sh.
 
 ## Tests
 

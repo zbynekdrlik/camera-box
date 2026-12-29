@@ -55,7 +55,7 @@ and no per-segment switch timestamps. Those DO exist in the CI run's own stdout 
 `recording-e2e.sh`'s `[6/8]` sweep loop (`[seg N/M] <label> via '<scene>' switched at <ns> ns`):
 
 ```bash
-gh run view <run-id> -R zbynekdrlik/camera-box --log 2>/dev/null | grep -E "\[seg [0-9]+/[0-9]+\]|switched at"
+gh run view <run-id> -R zbynekdrlik/mediabox --log 2>/dev/null | grep -E "\[seg [0-9]+/[0-9]+\]|switched at"
 ```
 
 This is read-only (no new gate run) and gave the exact real switch-to-switch durations that

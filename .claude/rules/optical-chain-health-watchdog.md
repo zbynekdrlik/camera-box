@@ -4,10 +4,12 @@ paths:
   - "scripts/lib/optical-chain-health.sh"
   - "scripts/lib/optical-chain-preflight.sh"
   - "scripts/lib/cambox-parallel-restore.sh"
-  - "systemd/optical-chain-alert-watchdog.*"
 ---
 
 # Cam2 optical-injection-leg health: dead-painter / optical-black detection, alert, fail-fast (#860)
+
+**No timer runs it since 29.12.2026 (issue 1642):** the release test at dcontroller checks the painter itself. The
+script stays as the painter item of `rig-dev-handover-check.sh` (`--dry-run`); do not install units for it again.
 
 The cam2 optical injection leg = a `frame-probe --paint-only` painter draws a dual-QR on cam2's
 physical monitor → the cam1 camera films that monitor → strih OBS renders it. A dead painter (dark

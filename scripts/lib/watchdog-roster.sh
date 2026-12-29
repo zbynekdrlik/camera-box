@@ -18,11 +18,7 @@
 
 # shellcheck disable=SC2034  # consumed by the sourcing orchestrator, not this file
 WATCHDOG_TIMERS=(
-  dantesync-clock-alert-watchdog.timer:core     # issue 1307 -- dante-clock loss / DNS / GM-move
-  obs-loss-alert-watchdog.timer:core            # issue 1553 -- JPEG XS / Dante / genlock loss, both venues
+  obs-change-alert-watchdog.timer:core          # issue 1591 -- a latency changed on air, both venues
   avsync-report-post.timer:core                 # issue 1331 -- the lip-sync report of a session
-  optical-chain-alert-watchdog.timer:core       # issue 860  -- cam2 optical-injection dead
-  splitter-port-alert-watchdog.timer:core       # issue 739  -- HDMI splitter-port no-signal
-  grabber-stuck-alert-watchdog.timer:core       # issue 1128 -- fast-capture grabber STUCK
   imag-obs-alert-watchdog.timer:imag            # issue 882  -- imag OBS down / drift (imag-scoped)
 )

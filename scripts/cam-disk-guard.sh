@@ -45,7 +45,7 @@ CAM_PW="${CAM_PW:-newlevel}"
 
 SSH_TIMEOUT="${CAM_DISK_GUARD_SSH_TIMEOUT:-8}"
 NOTIFY="${AIRULESET_NOTIFY:-$HOME/devel/airuleset/airuleset.py}"
-REPO_SLUG="${CAM_DISK_GUARD_REPO:-zbynekdrlik/camera-box}"
+REPO_SLUG="${CAM_DISK_GUARD_REPO:-zbynekdrlik/mediabox}"
 
 # Mounts to check on each cam box.
 CHECK_MOUNTS="/ /var/cache"

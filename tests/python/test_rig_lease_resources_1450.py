@@ -55,7 +55,7 @@ def _bash(lease_dir, script, *args, env=None):
                           capture_output=True, text=True, env=e, timeout=60)
 
 
-def _acquire(lease_dir, resources=None, run_id="555", repo="zbynekdrlik/camera-box"):
+def _acquire(lease_dir, resources=None, run_id="555", repo="zbynekdrlik/mediabox"):
     env = {} if resources is None else {"RIG_LEASE_RESOURCES": resources}
     return _bash(lease_dir, 'rig_lease_acquire "$@"; echo "rc=$?"', repo, run_id, "https://x", "full-path-e2e",
                  "2099-01-01T00:00:00Z", env=env)
@@ -206,7 +206,7 @@ def _gate(tmp_path, resources, extra=None):
     env = {k: v for k, v in os.environ.items()
            if not k.startswith(("RIG_LEASE_", "RIG_BUSY_GATE_", "GITHUB_"))}
     env.update({"OBS_PHASE2_PY": str(fake), "FAKE_LOG": str(tmp_path / "obs.log"),
-                "RIG_LEASE_DIR": str(tmp_path / "lease"), "RIG_LEASE_REPO": "zbynekdrlik/camera-box",
+                "RIG_LEASE_DIR": str(tmp_path / "lease"), "RIG_LEASE_REPO": "zbynekdrlik/mediabox",
                 "YOUTUBE_LEG_MARKER": str(tmp_path / "no-youtube-leg-marker.json"),
                 "RIG_LEASE_RUN_ID": "run-1450", "RIG_LEASE_JOB": "deploy-fleet",
                 "RIG_BUSY_GATE_ITERATIONS": "1", "RIG_BUSY_GATE_SLEEP_SECS": "0",
