@@ -147,7 +147,7 @@ RIG_MODE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$RIG_MODE_DIR/lib/event-mode-discord-confirm.sh"
 # #464: SINGLE SOURCE OF TRUTH for the presenter-aware painter-liveness check (KMS page-flip vs
 # fbdev) — see scripts/lib/presenter-liveness-check.sh for the full #464 story. Mirrors
-# vstack:cambox/src/presenter_kind.rs::resolve_presenter_kind's "will this run ever touch /dev/fb0?" answer.
+# vstack:cambox/src/presenter_kind.rs's "will this run ever touch /dev/fb0?" answer.
 # shellcheck source=scripts/lib/presenter-liveness-check.sh
 . "$RIG_MODE_DIR/lib/presenter-liveness-check.sh"
 # #1008/#937: the durable steady-state handoff -- TEST mode ends by handing the painter to the
@@ -505,7 +505,7 @@ $(rig_test_ledger_register_remote_cmds "frame-probe --paint-only (rig-mode TEST 
 sleep 3
 # (5) verify the painter is UP and ACTUALLY PAINTING — presenter-aware (#464). --presenter auto
 #     (the default here) may land on the KMS page-flip presenter, which by design NEVER opens
-#     /dev/fb0 (see vstack:cambox/src/presenter_kind.rs::resolve_presenter_kind) — a bare 'fuser -s /dev/fb0'
+#     /dev/fb0 (see vstack:cambox/src/presenter_kind.rs) — a bare 'fuser -s /dev/fb0'
 #     reported a healthy, correctly-painting KMS run as FAIL (confirmed live on cam2, #464).
 #     scripts/lib/presenter-liveness-check.sh reads the painter's own log to know which presenter
 #     actually came up and asserts the matching signal (KMS: the DRM device held + vblank-locked;
