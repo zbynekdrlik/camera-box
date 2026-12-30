@@ -79,6 +79,14 @@ def test_every_binary_launcher_starts_its_app_in_its_own_scope(tmp_path):
     assert ex["discord"] == SCOPE % "discord" + str(bins["discord"])
 
 
+def test_streamers_window_comes_up_from_the_panel_of_a_stream_box_only(tmp_path):
+    """issue 1762: it may be covered, streamer's page is where people begin the broadcast."""
+    home, env, _ = _all_apps(tmp_path)
+    for box in ("stream-pp", "stream-snv"):
+        assert _launchers(home, env, box=box)["streamer"] == SCOPE % "streamer" + "/usr/bin/wmctrl -x -a streamer-window"
+    assert "streamer" not in _launchers(home, env, box="strih-snv")
+
+
 def test_a_unit_launcher_stays_a_plain_start_of_its_own_unit(tmp_path):
     # the app runs in its own unit already; a scope around `systemctl start` would add nothing
     home, env, _ = _all_apps(tmp_path)
