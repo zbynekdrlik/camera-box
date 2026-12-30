@@ -55,7 +55,7 @@ def test_the_pp_event_of_28_10_posts_its_verdict_the_fix_and_the_end():
     assert len(posts) <= 4, posts
     assert len(posts) == 3, posts
     assert "(vysielanie)" in posts[0] and "o 40 ms" in posts[0]
-    assert "verdikt sa zmenil: obraz a zvuk sedia" in posts[1]
+    assert "verdikt sa zmenil: Obraz a zvuk sedia" in posts[1]
     assert posts[2].startswith("📐 A/V počas vysielania 17:29–19:22") and "sedeli" in posts[2]
     assert not any("za 20 min" in p and "overené" in p and "(vysielanie)" not in p for p in posts)
 

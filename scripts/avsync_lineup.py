@@ -156,28 +156,16 @@ def parse_offset(status):
 KNOB_SETTLE_S = 240
 
 
-def knob_advice(offset_ms, knob_input=None, current_ms=None):
-    """PURE (issue 1591): what is wrong and what to do, one plain Slovak sentence. offset_ms is the
-    SyncNet sign: + = audio leads (the picture is late), - = the sound is late. The knob is the stream
-    program VIDEO delay (knob_input, e.g. `JXS PGM src`): a larger value shows an older frame, so the
-    picture comes later. Sound late by N -> PRIDAT N, picture late by N -> UBRAT N, target = current -
-    offset. Without a current value (dev2 never reads it) it gives only the change; a target outside the knob's 3..2000 ms is
-    never proposed. Byte-identical in av_sync_measure.py (a standalone file on dev2) and
-    avsync_lineup.py (tests/python/test_avsync_message_1591.py)."""
+def offset_sentence(offset_ms):
+    """PURE (issue 1766): which of the two is late and by how much, one plain Slovak sentence and no advice:
+    dcontroller's button corrects it, and whoever followed an advice as well would end on the other side.
+    offset_ms is the SyncNet sign: + = audio leads (the picture is late), - = the sound is late.
+    Byte-identical in av_sync_measure.py (a standalone file on dev2) and avsync_lineup.py
+    (tests/python/test_avsync_message_1591.py)."""
     m = int(round(offset_ms))
     if m == 0:
-        return "Obraz a zvuk sedia, nič nemeň."
-    n = abs(m)
-    wrong = "{} o {} ms".format("Obraz mešká za zvukom" if m > 0 else "Zvuk mešká za obrazom", n)
-    knob = "oneskorenia obrazu „{}“".format(knob_input) if knob_input else "oneskorenia obrazu programu"
-    change = "{}: na stream OBS treba {} {} ms {}".format(wrong, "UBRAŤ" if m > 0 else "PRIDAŤ", n, knob)
-    if current_ms is None:
-        return change + (" z terajšej hodnoty." if m > 0 else " k terajšej hodnote.")
-    target = int(current_ms) - m
-    if not 3 <= target <= 2000:
-        return "{}: terajšia hodnota {} je {} ms a o toľko sa zmeniť nedá, nemeň ju a zavolaj technika.".format(
-            wrong, knob, int(current_ms))
-    return "{}, z {} ms na {} ms.".format(change, int(current_ms), target)
+        return "Obraz a zvuk sedia."
+    return "{} o {} ms.".format("Obraz mešká za zvukom" if m > 0 else "Zvuk mešká za obrazom", abs(m))
 
 
 def offset_alarm(facts):
@@ -252,9 +240,9 @@ def offset_alarm(facts):
     since = facts.get("knob_since")
     if since is not None and facts.get("heartbeat_epoch") < since + KNOB_SETTLE_S:
         return ("SUPPRESSED",
-                "oneskorenie obrazu sa prave zmenilo -- toto meranie je este z doby pred zmenou",
+                "oneskorenie sa prave zmenilo -- toto meranie je este z doby pred zmenou",
                 "knob-changed")
     # the operator sentence is made here, never copied from the dev2 record: dev2 does not know the
     # current delay (and may still run an older text).
-    reason = knob_advice(offset_ms, facts.get("knob_input"), facts.get("knob_ms"))
+    reason = offset_sentence(offset_ms)
     return ("ALARM", reason, "offset")
