@@ -159,7 +159,9 @@ class Box:
         (self.state / "installed").write_text("")
         self.helper = tmp / "lib" / "camera-box" / "obs_box_kbd_layout.py"
         _exec(self.bin / "apt-get", "#!/bin/bash\nexit 0\n")
-        _exec(self.bin / "dpkg-query", '#!/bin/bash\nprintf "install ok installed"\n')
+        # issue 1749: tint2 is asked for its version, the pinned one is there
+        _exec(self.bin / "dpkg-query", '#!/bin/bash\ncase "$*" in *Version*) sed -n "s/^TINT2_RELEASE_VERSION=/installed /p" '
+              '%s/scripts/tint2-release.pin;; *) printf "install ok installed";; esac\n' % REPO)
         _exec(self.bin / "systemctl", "#!/bin/bash\nexit 0\n")
         _exec(self.bin / "chown", "#!/bin/bash\nexit 0\n")
         _exec(self.bin / "kbdpy", '#!/bin/bash\necho "$*" >> %s/kbdpy.args\ncat %s/kbd 2>/dev/null\nexit 0\n'

@@ -117,3 +117,5 @@ streamer-release/
 # issue 1417 -- the tally ESP firmware WiFi credentials; the firmware moved to zbynekdrlik/tally (issue
 # 1599), a leftover secrets.h of an old build stays ignored here
 tally/esp/WsTally/secrets.h
+# issue 1749: the cache of the pinned tint2 package
+tint2-release/
