@@ -57,4 +57,6 @@ def test_the_unit_opens_the_page_of_this_box():
     assert (a.title, a.prgname, a.url) == (TITLE, "vswitcher-page-app", "http://localhost:8780/")
     # only what nothing else wants: with a weight of 20 it took the processor from the decoding of the cameras (four late
     # pictures on 30.12.2026 at 16:58, measured by vswitcher)
-    assert (s["Restart"], s["Nice"], s["CPUWeight"]) == ("always", "10", "idle")
+    assert (s["Restart"], s["Nice"], s["CPUSchedulingPolicy"]) == ("always", "10", "idle")
+    # a weight on one service of the user gives every other one the same share as the engine (vswitcher, 30.12.2026)
+    assert "CPUWeight" not in s

@@ -208,8 +208,9 @@ def test_the_page_is_a_window_that_never_stands_in_the_way_of_the_picture(box):
     run = next(x for x in lines if x.startswith("ExecStart="))
     assert "google-chrome-stable --app=http://127.0.0.1:8785/ " in run and " --class=streamer-window " in run
     assert "--ignore-gpu-blocklist" in run                 # without the card it takes two cores
-    for want in ("PartOf=streamer.target", "WantedBy=streamer.target", "Restart=always", "CPUWeight=idle"):
+    for want in ("PartOf=streamer.target", "WantedBy=streamer.target", "Restart=always", "CPUSchedulingPolicy=idle"):
         assert want in lines
+    assert "CPUWeight" not in box.unit(WINDOW)             # one weight changes the share of every other service
     assert box.unit(WINDOW + ".d/10-mediabox.conf") == box.unit("streamer-view.service.d/10-mediabox.conf")
     # stream-program waits for the end of every streamer-* unit on the way back to OBS
     assert not WINDOW.startswith("streamer-")
