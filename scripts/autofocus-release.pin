@@ -3,9 +3,9 @@
 # (autofocus-linux-amd64, autofocus.service). AUTOFOCUS_CAMERAS = the cameras that carry it, by name,
 # space-separated: a camera not listed here gets nothing and verify-device does not ask for it.
 # AUTOFOCUS_RELAYS = the cameras whose shading relay runs on another machine, `camN=http://HOST:PORT` (issue 1657).
-AUTOFOCUS_RELEASE_TAG=v1.6.1
-AUTOFOCUS_RELEASE_COMMIT=f1b050b13046c5f876f114fead4f1fa6c8bd4623
-AUTOFOCUS_LINUX_AMD64_SHA256=f453ba854532908690d44fe4307101c196d9c8a7c55e94e5709f2a7846e7d363
+AUTOFOCUS_RELEASE_TAG=v1.7.0
+AUTOFOCUS_RELEASE_COMMIT=fc8f8c40487ae3878b9f538c8e922eb2b097e056
+AUTOFOCUS_LINUX_AMD64_SHA256=221d66df6bc53a7ef10f844944f78521655c2059b6cccda2acfa4e2b082001cb
 AUTOFOCUS_UNIT_SHA256=781aedb34046dfc83ba166b074b2efd8fa65f5e953a4ba5d04533072ed2012d6
 AUTOFOCUS_CAMERAS="cam1 cam2 cam3 cam4 cam5 cam6 cam7"
 AUTOFOCUS_RELAYS="cam1=http://cam1-shading.lan:8771 cam3=http://cam3-shading.lan:8771 cam4=http://cam4-shading.lan:8771"
