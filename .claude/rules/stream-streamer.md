@@ -1,0 +1,26 @@
+---
+paths:
+  - "scripts/lib/stream-streamer.sh"
+  - "scripts/lib/released-app.sh"
+  - "scripts/stream-program.sh"
+  - "scripts/streamer-release.pin"
+  - "tests/python/test_stream_streamer_1744.py"
+  - "tests/python/test_stream_program_1744.py"
+---
+
+# streamer beside OBS on a stream box (issue 1744)
+
+streamer (its own repository) takes over the broadcast from OBS (owner 28.12.2026). Until then OBS makes it and streamer
+lies there switched off: setup-strih step 16p installs, verify-strih item 52 grades. Every box of the role `stream` has it.
+
+- **The change is one command on the box, `stream-program obs|streamer|status`**, kept over a reboot. Never a bare
+  `systemctl start streamer.target`: it goes back to OBS when streamer does not come up. It interrupts the broadcast.
+- **They refuse each other, and OBS wins a doubt.** No part of streamer starts while OBS runs or obs-rig does not say
+  plainly `off`; a target has no condition of its own, so `streamer.target` requires `streamer-gate.service`. OBS refuses
+  only while `streamer-engine.service` is active. OBS switched on by hand (dcontroller, `:8899`) under a running streamer
+  does not start, and a streamer that then ends does not start again: use `stream-program`.
+- **A new version runs after `systemctl --user try-restart streamer.target`**, which does nothing while it is off. The setup
+  does it by itself when something changed, so an install under a streamer that makes the broadcast interrupts it.
+- **The options come from the facts OBS uses** (delays, port, key, network card); the next setup run overwrites
+  `~/.config/streamer/*.env`. Its Dante device is `<box>-streamer`: its subscriptions are made in Dante once, by dcontroller.
+- `scripts/lib/released-app.sh` is shared with vswitcher: a change there needs both test files.

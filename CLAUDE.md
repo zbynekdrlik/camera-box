@@ -66,7 +66,7 @@ Rules:
 - Camera box: capture → capture-phase-tracker.md, camera-test-settings.md, cambox-autofocus.md, optical-chain-health-watchdog.md
 - Camera box: sending → jxs-link.md, genlock-emit-gate-pacing.md, emit-gate-skip-triage.md, cambox-egress-pacing.md, ndi-send-stagger.md, cambox-video-stats.md
 - Camera box: system → ro-window.md, provisioning-scripts.md, realtime-isolation.md, cambox-remote-logging.md, camera-box-deadman.md, udev-device-ownership.md, cameraman-preview-source.md, vdisplay-install.md, mediabox-status.md, mediabox-helpers.md
-- Intercom, shading, tally, vswitcher → cambox-intercom-service.md, bkshading.md, strih-tally.md, strih-https.md, strih-vswitcher.md
+- Intercom, shading, tally, vswitcher, streamer → cambox-intercom-service.md, bkshading.md, strih-tally.md, strih-https.md, strih-vswitcher.md, stream-streamer.md
 - cam2 test picture → cam2-painter-lifecycle.md, presenter-drm-selection.md, fb0-blank-on-teardown.md, burn-target-enumeration.md, burn-hold-uniqueness.md
 - Clock → dantesync-fleet.md, dantesync-fleet-upgrade.md, dantesync-clock-offset-gate.md, dantesync-clock-alert-watchdog.md, dantesync-version-reading.md, dsync-rename.md, resolume-dantesync.md, nic-swap-timesync-recovery.md, dscp-nft-provisioning.md
 - Network → netcfg-rules.md, nic-standard.md, network-reach-watchdog.md, wake-on-lan.md, win-ssh-vs-mcp.md
