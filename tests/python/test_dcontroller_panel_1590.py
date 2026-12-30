@@ -207,6 +207,9 @@ def test_the_window_title_program_name_and_url_come_from_the_arguments(monkeypat
     (view,) = tk.views
     assert win.title == "Dcontroller"
     assert ("load_uri", (URL,)) in view.calls
+    # issue 1760: a window that starts again has the whole screen by itself, not only once a person made it so
+    names = [c[0] for c in win.calls]
+    assert "maximize" in names and names.index("maximize") < names.index("show_all")
     assert ("set_prgname", "dcontroller-panel-app") in tk.order
     assert ("set_application_name", "Dcontroller") in tk.order
     # GDK takes WM_CLASS from the program name it sees when it initialises: set it before any toolkit import
