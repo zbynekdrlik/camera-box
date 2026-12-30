@@ -5,6 +5,7 @@ One whole pass of the measurer over a clip that ffmpeg makes here, with a stream
 """
 import http.server
 import json
+import os
 import subprocess
 import sys
 import threading
@@ -57,7 +58,7 @@ def _pass(tmp_path, port, sound):
     ran = tmp_path / "ran"
     (tmp_path / "syncnet.py").write_text("open(%r, 'w').close()\nprint('[x] UNMEASURABLE window')\n" % str(ran))
     beat = tmp_path / "beat.txt"
-    env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path), "XDG_RUNTIME_DIR": str(tmp_path),
+    env = {"PATH": os.environ["PATH"], "HOME": str(tmp_path), "XDG_RUNTIME_DIR": str(tmp_path),
            "AVSYNC_VENUE_TABLE": "pp|stream-pp|127.0.0.1|stream", "AVSYNC_MEASURE_GRAB_URL": str(clip),
            "AVSYNC_MEASURE_FFMPEG": str(_ffmpeg(tmp_path)), "AVSYNC_MEASURE_HEARTBEAT": str(beat),
            "AVSYNC_MEASURE_FRESHNESS": str(ROOT / "scripts/avsync_freshness.py"), "AVSYNC_MEASURE_PYTHON": sys.executable,
