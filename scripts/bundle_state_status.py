@@ -24,6 +24,7 @@ RELEASE_FILE = "/opt/obs-genlock/OBS_RELEASE.txt"
 SHUTDOWN_LINE = "==== Shutting down"  # OBS writes it when it closes on purpose, never when it crashes
 RECENT_S = 60.0          # render and JPEG XS loss are judged over the last minute
 LOG_SILENT_S = 30.0      # a running OBS logs every 5 s
+STOP_S = 20.0            # an OBS that does not go is killed after 15 s (strih-obs-start.sh)
 RENDER_SILENT_S = 30.0   # `program-render-audit` is written every 5 s by the render thread itself
 STALE_S = 45.0           # a pass every 10 s + its bounded slow reads (2 s + 5 s), twice missed
 RENDER_BROKEN_SHARE = 0.5  # under half of the target fps the program is broken, not just degraded
@@ -123,7 +124,7 @@ class ObsStatus:
             "inputs": [self._input_facts(n, s, now, settled) for n, s in sorted(self.inputs.items())],
             "watch": self.watch.problems(now, settled, self.newest)}
         if self.switch is not None:
-            self.switch.poll()
+            self.switch.poll(now)
         doc = self.document(now)
         if (doc["state"], doc["health"]) != self.said:  # a change only: the reads themselves are not logged
             self.said = (doc["state"], doc["health"])
@@ -163,7 +164,9 @@ def judge_switch(switch, facts, now, state, problems):
         return state, problems + [("warn", "Vypínač OBS neodpovedá, OBS sa teraz nedá na diaľku vypnúť ani zapnúť")]
     old = facts is None or facts["at"] <= switch.changed_at
     if switch.state == "off":
-        running = not old and not facts["closed"] and facts["log_age"] is not None and facts["log_age"] <= LOG_SILENT_S
+        # what OBS wrote while it went is no sign that it still runs
+        running = (not old and not facts["closed"] and facts["log_age"] is not None and facts["log_age"] <= LOG_SILENT_S
+                   and facts["at"] - facts["log_age"] > switch.changed_at + STOP_S)
         return "off", [("bad", "OBS beží, hoci je vypnuté")] if running else []
     if now - switch.changed_at < bundle_state_switch.START_GRACE_S and (old or state == "off"):
         return "on", [("warn", STARTING)]

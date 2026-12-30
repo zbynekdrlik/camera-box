@@ -80,6 +80,30 @@ if not obs._rpc(ws, "GetStreamStatus", timeout_s=5)["outputActive"]:
 PY
 }
 
+# obs_ends -> OBS ends its broadcast and its recording, and "live" is said when it broadcast. While it sends, OBS asks a
+# person before it closes and would be killed after 15 s. One that does not answer is left to that.
+obs_ends() {
+  timeout 15 python3 - "$LIB" 2>/dev/null <<'PY'
+import sys, time
+sys.path.insert(0, sys.argv[1])
+import obs_phase2 as obs
+ws = obs._conn("127.0.0.1")
+for what in ("Stream", "Record"):
+    on = lambda: obs._rpc(ws, f"Get{what}Status", timeout_s=5)["outputActive"]
+    if on():
+        if what == "Stream":
+            print("live", flush=True)
+        obs._rpc(ws, f"Stop{what}", ignore_err=True, timeout_s=5)
+        while on():
+            time.sleep(0.2)
+PY
+}
+# obs_again -> OBS goes on with the broadcast that obs_ends ended for nothing
+obs_again() {
+  [ "$had" = live ] || return 0
+  wait_for "OBS broadcasts" obs_broadcasts || say "OBS runs WITHOUT the broadcast: press Start Streaming in OBS" >&2
+}
+
 to_obs() {
   if ! user stop "$TARGET" || ! user disable --quiet "$TARGET" || ! wait_for "streamer has ended" streamer_gone; then
     say "streamer could not be ended; OBS is left as it is ($(word "$OBS"))" >&2; return 1
@@ -92,13 +116,15 @@ to_streamer() {
   if [ ! -e "$HOME/.config/systemd/user/$ENGINE" ] || [ ! -s "$HOME/.config/streamer/engine.env" ]; then
     say "streamer is not installed here; nothing was changed" >&2; return 1
   fi
-  obs_switch off || { say "obs-rig did not switch OBS off; nothing else was changed" >&2; return 1; }
+  local had
+  had="$(obs_ends)" || say "OBS does not say what it sends; it is switched off all the same" >&2
+  obs_switch off || { say "obs-rig did not switch OBS off; nothing else was changed" >&2; obs_again; return 1; }
   if wait_for "OBS has ended" gone "$OBS" && user enable --quiet "$TARGET" && user start "$TARGET" \
       && wait_for "streamer runs and answers" up; then
     return 0
   fi
   say "streamer did not come up: back to OBS" >&2
-  if to_obs; then say "OBS runs again" >&2; else say "OBS DOES NOT RUN EITHER" >&2; fi
+  if to_obs; then say "OBS runs again" >&2; obs_again; else say "OBS DOES NOT RUN EITHER" >&2; fi
   return 1
 }
 

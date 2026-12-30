@@ -75,7 +75,7 @@ class Switch:
             log(f"obs settings: change asked by {caller}: {len(body)} bytes, answer={code}")
         return code, raw, back
 
-    def poll(self):
+    def poll(self, now):
         before, unit = self.state, None
         try:
             code, doc = self._ask("GET", "/api/status", READ_TIMEOUT_S)
@@ -85,6 +85,8 @@ class Switch:
             state = None
         self.state = state if state in STATES else None
         self.active = unit.get("active") if isinstance(unit, dict) else None
+        if before == "on" and self.state == "off":  # by streamer's side of the box, not by this page
+            self.changed_at = now
         if self.state != before:
             log(f"obs switch: obs-rig at {self.addr} says {self.state or 'nothing (no answer)'}")
 
