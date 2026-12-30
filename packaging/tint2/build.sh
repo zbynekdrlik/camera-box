@@ -18,7 +18,8 @@ cd tint2-*/
 cp "$HERE/systray-removed-icon.patch" debian/patches/
 echo systray-removed-icon.patch >> debian/patches/series
 DEBEMAIL=mediabox@localhost DEBFULLNAME=mediabox dch --force-bad-version -v "$VERSION" "A tray icon whose program ended does not end the panel (mediabox issue 1749)."
-dpkg-buildpackage -b -us -uc -j"$(nproc)"
+# tint2 asks for a CMake that CMake 4 no longer plays; this is CMake's own switch for it
+CMAKE_POLICY_VERSION_MINIMUM=3.5 dpkg-buildpackage -b -us -uc -j"$(nproc)"
 cd ..
 dpkg -i "tint2_${VERSION}_amd64.deb"
 "$HERE/try.sh" /usr/bin/tint2 lives
