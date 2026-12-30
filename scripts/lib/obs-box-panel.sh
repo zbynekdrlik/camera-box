@@ -115,6 +115,7 @@ OBS_BOX_PANEL_DISCORD_SHA256="${OBS_BOX_PANEL_DISCORD_SHA256:-e7f346569784ef47ea
 #   dcontroller dcontroller-panel-app.service in the user's unit dir (the strih role, issue 1590: the
 #              dcontroller web UI window; `computer`, an icon the stock Adwaita theme ships in scalable form)
 #   restreamer restreamer.service (the restreamer package's --user unit) in the user's or the system unit dir
+#   streamer   brings the window of streamer up, on the stream role only (issue 1762)
 #   chrome     Google Chrome, on the stream role only and only where the binary is installed (issue 1464)
 #   screenshot flameshot (`Snímka obrazovky`), on every role where the binary is installed (issue 1481)
 #   rustdesk   the RustDesk binary
@@ -138,6 +139,9 @@ obs_box_panel_launchers() {
     && printf 'dcontroller|Dcontroller|systemctl --user start dcontroller-panel-app.service|computer\n'
   if [ -f "${ud}/restreamer.service" ] || [ -f "${OBS_BOX_PANEL_SYS_UNIT_DIR}/restreamer.service" ]; then
     printf 'restreamer|Restreamer|systemctl --user start restreamer.service|Restreamer\n'
+  fi
+  if [ "$(strih_box_role)" = stream ]; then
+    printf 'streamer|Streamer|%s|video-display\n' "$(obs_box_panel_scoped_exec streamer "/usr/bin/wmctrl -x -a streamer-window")"
   fi
   if [ -x "$OBS_BOX_PANEL_CHROME_BIN" ] && [ "$(strih_box_role)" = stream ]; then
     # issue 1469: the kiosk autologin never unlocks the GNOME login keyring, so Chrome keeps its own

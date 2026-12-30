@@ -102,9 +102,38 @@ stream_streamer_obs_text() {
 }
 
 # stream_streamer_files HOME -> `PATH under HOME|MODE|RENDERER ARG...` of each file that is ours.
+# issue 1762 (owner 30.12.2026): streamer's page as a window. Not named streamer-*, stream-program waits for the end of all
+# of those before it starts OBS. Without --ignore-gpu-blocklist it takes two cores. CPUWeight=idle: a window with a weight
+# made camera pictures late at Poprad (issue 1760).
+STREAMER_WINDOW="window-streamer.service"
+stream_streamer_window_text() {
+  cat <<'UNIT'
+# mediabox issue 1762, written by setup-strih step 16p
+[Unit]
+Description=streamer: its page as a window on the screen
+PartOf=streamer.target
+After=streamer-server.service
+StartLimitIntervalSec=0
+
+[Service]
+Environment=DISPLAY=:0
+CPUWeight=idle
+# else Chrome shows its page of errors
+ExecStartPre=/usr/bin/curl -fsS --retry 30 --retry-delay 1 --retry-connrefused -m 40 -o /dev/null http://127.0.0.1:8785/api/status
+ExecStart=/usr/bin/google-chrome-stable --app=http://127.0.0.1:8785/ --user-data-dir=%h/.local/share/streamer-window --class=streamer-window --no-first-run --no-default-browser-check --disable-session-crashed-bubble --password-store=basic --start-maximized --lang=sk --ignore-gpu-blocklist
+Restart=always
+RestartSec=3
+TimeoutStopSec=5
+
+[Install]
+WantedBy=streamer.target
+UNIT
+}
+
 stream_streamer_files() {
   local u units=.config/systemd/user conf=.config/streamer
-  for u in "${STREAMER_PARTS[@]}"; do echo "$units/$u.d/10-mediabox.conf|0644|stream_streamer_dropin_text"; done
+  for u in "${STREAMER_PARTS[@]}" "$STREAMER_WINDOW"; do echo "$units/$u.d/10-mediabox.conf|0644|stream_streamer_dropin_text"; done
+  echo "$units/$STREAMER_WINDOW|0644|stream_streamer_window_text"
   echo "$units/streamer.target.d/10-mediabox.conf|0644|stream_streamer_target_text"
   echo "$units/streamer-gate.service|0644|stream_streamer_gate_text"
   echo "$units/strih-obs.service.d/30-streamer.conf|0644|stream_streamer_obs_text"
@@ -130,9 +159,13 @@ _stream_streamer_state() {
 
 # stream_streamer_install ROOT HOME USER -> setup-strih step 16p. rc 1 + a stderr line on the first failure. It starts
 # nothing; a streamer that makes the broadcast is restarted when something of it changed.
+_stream_streamer_window_state() {
+  cat "$1/.config/systemd/user/$STREAMER_WINDOW" "$1/.config/systemd/user/$STREAMER_WINDOW.d"/* 2>/dev/null | sha256sum || true
+}
+
 stream_streamer_install() {
   local root="${1:?tree required}" home="${2:?home required}" user="${3:?user required}"
-  local tag archive group lib units path mode render missing before u rc=0 fs="${STREAM_STREAMER_ROOT:-}"
+  local tag archive group lib units path mode render missing before window u rc=0 fs="${STREAM_STREAMER_ROOT:-}"
   local own; own="$(id -un):$(id -gn)"
   stream_streamer_wanted || rc=$?
   [ "$rc" != 2 ] || return 1
@@ -148,7 +181,7 @@ stream_streamer_install() {
     DEBIAN_FRONTEND=noninteractive apt-get install -y "${missing[@]}" \
       || { echo "streamer: apt-get install ${missing[*]} failed" >&2; return 1; }
   fi
-  before="$(_stream_streamer_state "$home")"
+  before="$(_stream_streamer_state "$home")" window="$(_stream_streamer_window_state "$home")"
   lib="$home/.local/lib" units="$home/.config/systemd/user"
   install -d -o "$user" -g "$group" "$home/.local" "$lib" "$home/.local/state" "$home/.local/state/streamer" \
     "$home/.local/state/streamer-pages" "$home/.config" "$home/.config/systemd" "$units" "$home/.config/streamer" || return 1
@@ -169,12 +202,16 @@ stream_streamer_install() {
     || { echo "streamer: /run/vstack/share could not be made" >&2; return 1; }
   obs_box_write_if_changed "$fs/usr/local/bin/stream-program" 0755 "$own" streamer < "${root%/}/scripts/stream-program.sh" || return 1
   if ! strih_session_apps_user_systemctl "$user" daemon-reload \
-      || ! strih_session_apps_user_systemctl "$user" enable --quiet "${STREAMER_PARTS[@]}"; then
+      || ! strih_session_apps_user_systemctl "$user" enable --quiet "${STREAMER_PARTS[@]}" "$STREAMER_WINDOW"; then
     echo "  WARN: the parts of streamer are not enabled -- once ${user} is logged in, run step 16p again"
   elif [ "$before" != "$(_stream_streamer_state "$home")" ]; then
     # does nothing while streamer is off; `restart` would start it
     strih_session_apps_user_systemctl "$user" try-restart streamer.target \
       || { echo "streamer: it makes the broadcast and did not start again -- stream-program status" >&2; return 1; }
+  elif [ "$window" != "$(_stream_streamer_window_state "$home")" ] \
+      && strih_session_apps_user_systemctl "$user" is-active --quiet streamer.target; then
+    strih_session_apps_user_systemctl "$user" restart "$STREAMER_WINDOW" \
+      || echo "  WARN: the window of streamer did not start -- systemctl --user status ${STREAMER_WINDOW}"
   fi
   echo "  streamer ${tag} is installed; which program makes the broadcast was not changed"
 }
@@ -189,7 +226,7 @@ stream_streamer_grade_rows() {
   for u in "${STREAMER_UNITS[@]}"; do
     cmp -s "$home/.config/systemd/user/$u" "$home/.local/lib/streamer/systemd/$u" || bad="$bad $u"
   done
-  for u in "${STREAMER_PARTS[@]}"; do
+  for u in "${STREAMER_PARTS[@]}" "$STREAMER_WINDOW"; do
     [ -L "$home/.config/systemd/user/streamer.target.wants/$u" ] || bad="$bad $u(not enabled)"
   done
   while IFS='|' read -r path mode render; do

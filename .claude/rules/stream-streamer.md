@@ -36,6 +36,8 @@ lies there switched off: setup-strih step 16p installs, verify-strih item 52 gra
   there, and `~/.local/state/streamer/settings.json` is copied away first (issue 1747; its docs/INSTALL.md).
 - **Back to a version with fewer services** (before 0.10.0 no `streamer-ndi`): `systemctl --user disable --now` that service
   first, else systemd starts it for ever.
+- Its page is a window on the screen, `window-streamer.service` (issue 1762): never a name with `streamer-` in front,
+  `stream-program` waits for the end of all of those.
 - `scripts/lib/released-app.sh` is shared with vswitcher: a change there needs both test files.
 - **TEST, EVENT and the event contract ask the stream computer who makes the broadcast** (issue 1759,
   `scripts/lib/rig-mode-streamer.sh`): with streamer, the steps of the OBS there fall away and `scripts/streamer_rig_facts.py`
