@@ -11,6 +11,7 @@ import http.client
 import json
 import os
 import subprocess
+import threading
 
 from bundle_state_serverlog import log
 
@@ -24,26 +25,16 @@ CONFIG_TIMEOUT_S = 30.0  # obs-rig reads / writes each input over obs-websocket 
 STATES = ("on", "off")
 STREAM_PROGRAM = "/usr/local/bin/stream-program"   # issue 1759: only a stream computer has it (streamer beside OBS)
 STREAM_PROGRAM_TIMEOUT_S = 240.0
+WAY_BACK_SAID_S = 600.0   # so long the health says that it failed, or until the next press
+RETURNING = "Vysielanie sa vracia zo streamera na OBS"
 
 
-def end_streamer(body, caller):
-    """issue 1759: an "on" is the way back from streamer, which holds OBS back while it runs. None = OBS is free to
-    start (or no "on", or no streamer on this box), else why streamer still has it."""
+def wants_on(body):
     try:
         want = json.loads(body)
     except ValueError:
-        return None
-    if not isinstance(want, dict) or want.get("state") != "on" or not os.path.exists(STREAM_PROGRAM):
-        return None
-    try:
-        r = subprocess.run([STREAM_PROGRAM, "obs"], capture_output=True, text=True, timeout=STREAM_PROGRAM_TIMEOUT_S,
-                           check=False)
-        why = None if r.returncode == 0 else r.stderr.strip() or f"stream-program ended with {r.returncode}"
-        said = " | ".join((r.stdout + r.stderr).split("\n")).strip(" |")
-    except (OSError, subprocess.TimeoutExpired) as e:
-        why = said = f"stream-program: {e}"
-    log(f"obs switch: way back to OBS asked by {caller}: {said}")
-    return why
+        return False
+    return isinstance(want, dict) and want.get("state") == "on"
 
 
 class Switch:
@@ -51,6 +42,7 @@ class Switch:
 
     def __init__(self, addr):
         self.addr, self.state, self.active, self.changed_at = addr, None, None, 0.0
+        self.returning, self.failed, self._lock = False, None, threading.Lock()   # issue 1759; failed = (when, text)
 
     def _ask(self, method, path, timeout, body=None, headers=None):
         conn = http.client.HTTPConnection(self.addr, timeout=timeout)
@@ -96,12 +88,37 @@ class Switch:
         if self.state != before:
             log(f"obs switch: obs-rig at {self.addr} says {self.state or 'nothing (no answer)'}")
 
+    def _from_streamer(self, caller, clock):
+        """issue 1759: "on" is the way back from streamer, which holds OBS back while it runs. In a thread of its own:
+        it takes until OBS broadcasts, and dcontroller waits 10 s for an answer. It switches obs-rig itself."""
+        try:
+            r = subprocess.run([STREAM_PROGRAM, "obs"], capture_output=True, text=True, timeout=STREAM_PROGRAM_TIMEOUT_S,
+                               check=False)
+            rc, said = r.returncode, " | ".join((r.stdout + r.stderr).split("\n")).strip(" |")
+        except (OSError, subprocess.TimeoutExpired) as e:
+            rc, said = 1, f"stream-program: {e}"
+        log(f"obs switch: way back to OBS asked by {caller}: rc={rc} {said}")
+        with self._lock:
+            if rc in (0, 4):
+                self.changed_at, self.state = clock(), "on"
+            if rc == 4:
+                self.failed = (clock(), "OBS beží bez vysielania, treba ho v OBS spustiť")
+            elif rc != 0:
+                self.failed = (clock(), f"Návrat zo streamera na OBS sa nepodaril: {said[-300:]}")
+            self.returning = False
+
     def put(self, body, caller, clock):
         """(code, obs-rig's answer) of one change; CLOCK dates an accepted one after it is
         done: a collector pass during the stop saw an OBS that was still closing."""
-        why = end_streamer(body, caller)
-        if why:
-            return 500, {"error": why}
+        on = wants_on(body)
+        with self._lock:
+            if self.returning:
+                return (202, {"state": "on"}) if on else (409, {"error": RETURNING})
+            self.failed = None
+            if on and os.path.exists(STREAM_PROGRAM):
+                self.returning = True
+                threading.Thread(target=self._from_streamer, args=(caller, clock), daemon=True).start()
+                return 202, {"state": "on"}
         try:
             code, doc = self._ask("PUT", "/api/state", PUT_TIMEOUT_S, body,
                                   {"Content-Type": "application/json", "User-Agent": caller})

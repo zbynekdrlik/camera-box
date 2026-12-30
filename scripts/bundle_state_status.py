@@ -134,6 +134,11 @@ class ObsStatus:
         state, problems = judge(facts, now)
         if self.switch is not None:
             state, problems = judge_switch(self.switch, facts, now, state, problems)
+            failed = self.switch.failed   # issue 1759
+            if self.switch.returning:
+                state, problems = "on", [("warn", bundle_state_switch.RETURNING)]
+            elif failed and now - failed[0] < bundle_state_switch.WAY_BACK_SAID_S:
+                problems = [("bad", failed[1]), *problems]
         problems = sorted(problems, key=lambda p: -_RANK[p[0]])  # stable: the worst first
         return {"app": "obs", "version": facts and facts["version"], "run_id": facts and facts["run_id"],
                 "health": problems[0][0] if problems else "ok", "problems": [text for _, text in problems],

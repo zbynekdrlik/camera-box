@@ -21,7 +21,8 @@ lies there switched off: setup-strih step 16p installs, verify-strih item 52 gra
 - **The way back for people is the on/off of OBS in dcontroller** (`PUT :8899/api/state` "on", issue 1759): the page runs
   `stream-program obs` first, outside of streamer, so it works when streamer hangs. OBS goes on with the broadcast that
   streamer had, and broadcasts too when streamer cannot say it (it goes to the box's own Restreamer; out of there only
-  while an event runs). The scene stays as OBS comes up with it.
+  while an event runs). The scene stays as OBS comes up with it. The answer is a 202 at once; `/api/status` says while it
+  goes on, and is `bad` for 10 minutes when it failed.
 - **A new version runs after `systemctl --user try-restart streamer.target`**, which does nothing while it is off. The setup
   does it by itself when something changed, so an install under a streamer that makes the broadcast interrupts it.
 - **The options come from the facts OBS uses** (delays, port, key, network card); the next setup run overwrites

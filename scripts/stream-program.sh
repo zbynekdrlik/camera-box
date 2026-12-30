@@ -8,7 +8,7 @@
 #   stream-program obs        streamer off, OBS on; it goes on with the broadcast that streamer had
 #
 # The broadcast is interrupted from the stop of one until the other sends. rc 0 = done and read back, 1 = not done
-# (what runs is said). The on/off of OBS on :8899 runs `stream-program obs` for people without a login (issue 1759).
+# (what runs is said), 4 = OBS runs and its broadcast did not begin. The on/off of OBS on :8899 runs `stream-program obs` for people without a login (issue 1759).
 # OBS is switched through obs-rig, which keeps its "off" over a reboot (issue 1561).
 # Seams (tests): STREAM_PROGRAM_OBS_URL, STREAM_PROGRAM_URL, STREAM_PROGRAM_LIB, STREAM_PROGRAM_WAIT_S, STREAM_PROGRAM_STEADY_S; systemctl and
 # curl on PATH.
@@ -115,7 +115,7 @@ case "${1:-}" in
     if [ "$1" = obs ] && hands_over; then live=yes; fi
     "to_$1" || exit 1
     if [ "$live" = yes ] && ! wait_for "OBS broadcasts" obs_broadcasts; then
-      say "OBS runs WITHOUT the broadcast: press Start Streaming in OBS" >&2; exit 1
+      say "OBS runs WITHOUT the broadcast: press Start Streaming in OBS" >&2; exit 4
     fi
     say "$1 makes the broadcast now" ;;
   *) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
