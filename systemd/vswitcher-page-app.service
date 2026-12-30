@@ -11,9 +11,9 @@ Environment=DISPLAY=:0
 ExecStart=/usr/bin/python3 /usr/local/bin/bkshading_panel_app.py --title "vswitcher stránka" --prgname vswitcher-page-app --url http://localhost:8780/
 Restart=always
 RestartSec=3
-# Behind everything that carries the picture.
+# Only what nothing else wants: at 20 it made four camera pictures late (30.12.2026).
 Nice=10
-CPUWeight=20
+CPUWeight=idle
 StandardOutput=journal
 StandardError=journal
 SyslogIdentifier=vswitcher-page-app
