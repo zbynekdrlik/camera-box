@@ -39,6 +39,11 @@ wait_for() {
   return 1
 }
 gone() { case "$(word "$1")" in inactive | failed) return 0 ;; *) return 1 ;; esac; }
+# every part has ended: streamer-ndi holds the NDI port of OBS a moment longer than the engine
+streamer_gone() {
+  local f
+  for f in "$HOME"/.config/systemd/user/streamer-*.service; do gone "${f##*/}" || return 1; done
+}
 runs() { [ "$(word "$1")" = active ]; }
 # the server answers also while the engine starts again and again, so the engine must stay the same process
 up() {
@@ -51,7 +56,7 @@ up() {
 obs_switch() { curl -fsS -m 130 -o /dev/null -X PUT -H 'Content-Type: application/json' -d "{\"state\":\"$1\"}" "$OBS_URL/api/state"; }
 
 to_obs() {
-  if ! user stop "$TARGET" || ! user disable --quiet "$TARGET" || ! wait_for "streamer has ended" gone "$ENGINE"; then
+  if ! user stop "$TARGET" || ! user disable --quiet "$TARGET" || ! wait_for "streamer has ended" streamer_gone; then
     say "streamer could not be ended; OBS is left as it is ($(word "$OBS"))" >&2; return 1
   fi
   obs_switch on || { say "obs-rig did not switch OBS on" >&2; return 1; }
