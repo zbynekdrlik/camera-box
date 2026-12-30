@@ -81,7 +81,8 @@ class PanelWindow:
         self._load_failed = False
 
         win = Gtk.Window(title=title)
-        win.set_default_size(*DEFAULT_SIZE)
+        win.set_default_size(*DEFAULT_SIZE)   # the size a person gets who makes it smaller
+        win.maximize()   # issue 1760
         win.connect("destroy", self._on_destroy)
 
         view = WebKit2.WebView()
