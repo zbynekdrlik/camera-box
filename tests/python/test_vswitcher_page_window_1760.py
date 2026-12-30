@@ -55,5 +55,6 @@ def test_the_unit_opens_the_page_of_this_box():
     a = p.parse_args(argv[2:])
     assert argv[:2] == ["/usr/bin/python3", "/usr/local/bin/bkshading_panel_app.py"]
     assert (a.title, a.prgname, a.url) == (TITLE, "vswitcher-page-app", "http://localhost:8780/")
-    # behind everything that carries the picture (the values vswitcher set by hand on 30.12.2026)
-    assert (s["Restart"], s["Nice"], s["CPUWeight"]) == ("always", "10", "20")
+    # only what nothing else wants: with a weight of 20 it took the processor from the decoding of the cameras (four late
+    # pictures on 30.12.2026 at 16:58, measured by vswitcher)
+    assert (s["Restart"], s["Nice"], s["CPUWeight"]) == ("always", "10", "idle")
