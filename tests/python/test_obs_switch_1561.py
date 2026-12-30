@@ -236,6 +236,40 @@ def test_a_refusal_comes_back_unchanged(server, code, text):
     assert server.box.status()["state"] == "on"
 
 
+@pytest.fixture
+def program(tmp_path, monkeypatch):
+    """the box's `stream-program`; .ran = what it was asked and what obs-rig had got by then"""
+    def write(text):
+        exe = tmp_path / "stream-program"
+        exe.write_text('#!/bin/sh\necho "$@" >> %s\n%s\n' % (ran, text))
+        exe.chmod(0o755)
+        monkeypatch.setattr(sw, "STREAM_PROGRAM", str(exe))
+        return ran
+    ran = tmp_path / "ran"
+    return write
+
+
+def test_on_is_the_way_back_from_streamer(server, program):
+    """issue 1759: streamer holds OBS back, so the button ends it first"""
+    ran = program("exit 0")
+    assert _put(server.url, b'{"state":"off"}')[0] == 202 and not ran.exists()
+    code, doc = _put(server.url, b'{"state":"on"}')
+    assert (code, doc["state"]) == (202, "on")
+    assert ran.read_text() == "obs\n" and [json.loads(p[1])["state"] for p in server.rig.puts] == ["off", "on"]
+
+
+def test_a_way_back_that_failed_is_said_and_never_an_accepted(server, program):
+    program("echo 'stream-program: streamer could not be ended' >&2; exit 1")
+    code, doc = _put(server.url, b'{"state":"on"}')
+    assert code == 500 and "streamer could not be ended" in doc["error"] and server.rig.puts == []
+
+
+def test_a_body_that_is_no_state_goes_to_obs_rig_as_it_is(server, program):
+    ran = program("exit 0")
+    server.rig.refuse = (400, {"error": "no"})
+    assert _put(server.url, b'["on"]') == (400, {"error": "no"}) and not ran.exists()
+
+
 def test_a_put_without_an_answering_obs_rig_is_refused(server):
     server.rig.close()
     code, doc = _put(server.url, b'{"state":"off"}')

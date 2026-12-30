@@ -31,7 +31,8 @@ if Path(sys.argv[0]).name == "curl":
             if want == "on": start(OBS)
             else: w["units"][OBS] = "inactive"
     elif url.endswith(":8897/api/status"): print(json.dumps({"state": w["rig"]}))
-    elif w["units"].get(ENGINE) != "active": rc = 7
+    elif w["units"].get(ENGINE) != "active" or w["hangs"]: rc = 7
+    elif url.endswith("/api/v1/state"): print(json.dumps({"broadcast": {"on": w["live"], "state": "retrying" if w["live"] else "off"}}))
 else:
     a = [x for x in a[1:] if x != "--quiet"]
     if a[0] == "show" and "MainPID" in a: w["pid"] += w["engine_restarts"]; print(w["pid"])
@@ -51,6 +52,23 @@ P.write_text(json.dumps(w)); sys.exit(rc)
 ''' % sys.executable
 
 
+# the websocket client of the box: OBS takes a moment until it answers
+CLIENT = '''
+import json, os
+from pathlib import Path
+P = Path(os.environ["WORLD"])
+def _conn(host, password="", port=None):
+    w = json.loads(P.read_text()); w["asked"] += 1; P.write_text(json.dumps(w))
+    if w["units"].get("strih-obs.service") != "active" or w["asked"] < 2: raise ConnectionRefusedError("no OBS yet")
+def _rpc(ws, kind, data=None, ignore_err=False, timeout_s=None):
+    w = json.loads(P.read_text())
+    if kind == "GetStreamStatus": return {"outputActive": w["obs_live"]}
+    assert kind == "StartStream", kind
+    w["obs_live"] = not w["obs_refuses"]; P.write_text(json.dumps(w))
+    return {}
+'''
+
+
 class Stream:
     def __init__(self, tmp):
         self.home, self.world, self.bin = tmp / "home", tmp / "world.json", tmp / "bin"
@@ -58,17 +76,21 @@ class Stream:
         for n in ("systemctl", "curl"):
             (self.bin / n).write_text(WORLD)
             (self.bin / n).chmod(0o755)
+        (tmp / "lib").mkdir()
+        (tmp / "lib/obs_phase2.py").write_text(CLIENT)
         for path in (".config/systemd/user/" + ENGINE, ".config/systemd/user/" + NDI, ".config/streamer/engine.env"):
             p = self.home / path
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_text("OPTIONS=x\n")
         self.w = dict(units={OBS: "active"}, enabled=False, rig="on", log=[], pid=100, engine_restarts=False,
-                      engine_broken=False, rig_broken=False, stop_broken=False)
+                      engine_broken=False, rig_broken=False, stop_broken=False, hangs=False, live=False, obs_live=False,
+                      obs_refuses=False, asked=0)
 
     def run(self, arg, **kw):
         self.world.write_text(json.dumps({**self.w, **kw}))
         env = {"PATH": "%s:/usr/bin:/bin" % self.bin, "HOME": str(self.home), "WORLD": str(self.world),
-               "STREAM_PROGRAM_WAIT_S": "2", "STREAM_PROGRAM_STEADY_S": "0"}
+               "STREAM_PROGRAM_WAIT_S": "3", "STREAM_PROGRAM_STEADY_S": "0",
+               "STREAM_PROGRAM_LIB": str(self.bin.parent / "lib")}
         r = subprocess.run(["bash", str(SCRIPT), arg], env=env, capture_output=True, text=True, timeout=60)
         self.w = json.loads(self.world.read_text())
         for unit, ran in self.w["log"]:
@@ -110,6 +132,33 @@ def test_obs_is_not_started_beside_a_streamer_that_does_not_end(stream):
     assert stream.run("streamer").returncode == 0
     r = stream.run("obs", stop_broken=True)
     assert r.returncode == 1 and stream.running == [ENGINE] and stream.w["rig"] == "off"
+
+
+@pytest.mark.parametrize("was,goes_on", [
+    (dict(live=True), True),                 # also while streamer connects again: `on` is what was asked for
+    (dict(live=False), False),
+    (dict(hangs=True), True)])               # nobody can say it: a broadcast too many harms nobody
+def test_obs_goes_on_with_the_broadcast_of_streamer(stream, was, goes_on):
+    """issue 1759"""
+    assert stream.run("streamer").returncode == 0
+    r = stream.run("obs", **was)
+    assert r.returncode == 0, r.stderr
+    assert stream.running == [OBS] and stream.w["obs_live"] is goes_on
+    assert ("does not answer" in r.stderr) is bool(was.get("hangs"))
+
+
+def test_a_broadcast_that_obs_does_not_begin_is_said(stream):
+    assert stream.run("streamer").returncode == 0
+    r = stream.run("obs", live=True, obs_refuses=True)
+    assert r.returncode == 1 and "broadcast" in r.stderr and stream.running == [OBS]
+
+
+def test_no_broadcast_where_streamer_had_none_to_hand_over(stream):
+    """OBS runs already, or streamer never came up: nobody asked for a broadcast"""
+    assert stream.run("obs", live=True).returncode == 0
+    assert stream.running == [OBS] and not stream.w["obs_live"]
+    assert stream.run("streamer", engine_broken=True).returncode == 1
+    assert stream.running == [OBS] and not stream.w["obs_live"]
 
 
 def test_help_changes_nothing(stream):
