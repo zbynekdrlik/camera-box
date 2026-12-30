@@ -106,7 +106,8 @@ stream_streamer_files() {
 _stream_streamer_missing_packages() {
   local p
   for p in "${STREAMER_PACKAGES[@]}"; do
-    [ "$(dpkg-query -W -f '${db:Status-Status}' "$p" 2>/dev/null)" = installed ] || printf '%s\n' "$p"
+    # one line for each architecture: stream-snv has libraries of i386 beside ours
+    dpkg-query -W -f '${Architecture} ${db:Status-Status}\n' "$p" 2>/dev/null | grep -qxE '(amd64|all) installed' || printf '%s\n' "$p"
   done
 }
 
