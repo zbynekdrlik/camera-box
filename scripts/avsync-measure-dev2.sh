@@ -52,6 +52,7 @@ REPO="${AVSYNC_MEASURE_REPO:-$HOME/avsync/syncnet_python}"
 PYTHON_BIN="${AVSYNC_MEASURE_PYTHON:-$HOME/avsync/venv/bin/python}"
 MEASURE_SCRIPT="${AVSYNC_MEASURE_SCRIPT:-$HOME/avsync/av_sync_measure.py}"
 FRESHNESS_SCRIPT="${AVSYNC_MEASURE_FRESHNESS:-$HOME/avsync/avsync_freshness.py}"
+SCENE_SCRIPT="${AVSYNC_MEASURE_SCENE:-$HOME/avsync/avsync_program_scene.py}"
 HEARTBEAT="${AVSYNC_MEASURE_HEARTBEAT:-}"
 # issue 1459: the venue's program audio input the SyncNet advice names (`--knob-input`). Empty =
 # derived from the venue (resolve_venue_config, the stream box fact STRIH_PROGRAM_AUDIO_INPUT); still
@@ -282,8 +283,14 @@ main() {
     log "NO-SIGNAL - no verdict ($reason)"
   else
     db="$(get_max_db "$CLIP")"
-    measure_out="$(run_measure "$CLIP")"
-    log "measured: db=$db :: $measure_out"
+    # issue 1761: PRE and POST have no sound; the scene is asked only for a silent clip
+    if reason="$("$PYTHON_BIN" "$SCENE_SCRIPT" "$(avsync_venue_ws_host "$VENUE" || true)" "$db")" && [ -n "$reason" ]; then
+      log "NO-SIGNAL - no verdict ($reason)"
+    else
+      reason=""
+      measure_out="$(run_measure "$CLIP")"
+      log "measured: db=$db :: $measure_out"
+    fi
   fi
   status="$(avsync_measure_status_line "$reason" "$db" "$measure_out")"
   local epoch

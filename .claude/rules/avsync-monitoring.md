@@ -124,7 +124,7 @@ The full text of this rule is in `.claude/rules-reference/avsync-monitoring.md`,
 
 - **`GET http://10.77.9.12:9898/api/status`** (issue 1642, `scripts/avsync_status.py`, unit `avsync-status`):
   both venues for dcontroller. `no-signal` stays ok there, because a stopped stream looks the same as a stream
-  that cannot be read. The alarms for a reading over the limit and for a measurement that does not run are
+  that cannot be read. A silent clip under `PRE` or `POST` is `no-signal` too (issue 1761). The alarms for a reading over the limit and for a measurement that does not run are
   dcontroller's (issue 1642, both raised for real in the service of 27.12.2026).
 - **One SyncNet run at a time on dev2:** `run_measure` takes the shared flock
   (`avsync_measure_lock_path`, in the clip dir), waiting up to the 180 s cap for the other venue's run;
