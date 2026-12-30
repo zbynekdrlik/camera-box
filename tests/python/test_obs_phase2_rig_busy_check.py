@@ -35,6 +35,7 @@ def _no_live_vswitcher(monkeypatch):
     def silent(host):
         raise OSError(f"no vswitcher in this test: {host}")
     monkeypatch.setattr(obs_phase2, "_vswitcher_state", silent)
+    monkeypatch.setattr(obs_phase2, "_streamer_state", silent, raising=False)
 
 
 def _args(strih_host=STRIH, stream_host=STREAM, password=""):
@@ -591,6 +592,52 @@ def test_a_recording_of_vswitcher_is_busy_and_never_our_stray_one(monkeypatch, c
 @pytest.mark.parametrize("state", [OSError("HTTP Error 503"), {}, {"recording": {}}, {"recording": {"active": "no"}}, []])
 def test_a_strih_that_neither_program_answers_for_stays_unreachable(monkeypatch, capsys, state):
     _vswitcher_cuts(monkeypatch, state)
+    with pytest.raises(SystemExit) as e:
+        obs_phase2.rig_busy_check(_args())
+    assert e.value.code == 3 and json.loads(capsys.readouterr().out)["busy"] is None
+
+
+# issue 1755: streamer makes the program on the stream computer, so there is no OBS to ask there
+def _streamer_runs(monkeypatch, state):
+    fake_conn, fake_rpc = _fake_rpc_factory(False, False, False, False)
+
+    def conn(host, password=""):
+        if host == STREAM:
+            raise ConnectionRefusedError(111, "Connection refused")
+        return fake_conn(host, password)
+
+    def page(host):
+        assert host == STREAM
+        if isinstance(state, Exception):
+            raise state
+        return state
+
+    monkeypatch.setattr(obs_phase2, "RIG_BUSY_QUERY_RETRY_SLEEP_S", 0)
+    monkeypatch.setattr(obs_phase2, "_conn", conn)
+    monkeypatch.setattr(obs_phase2, "_rpc", fake_rpc)
+    monkeypatch.setattr(obs_phase2, "_streamer_state", page, raising=False)
+
+
+OFF, ON = {"on": False, "state": "off"}, {"on": True, "state": "ok"}
+
+
+@pytest.mark.parametrize("broadcast, recording, reasons", [
+    (OFF, OFF, []),
+    (ON, OFF, ["stream is streaming (streamer)"]),
+    (OFF, ON, ["stream is recording (streamer)"]),
+    (ON, ON, ["stream is streaming (streamer)", "stream is recording (streamer)"]),
+    ({"on": False, "state": "ending"}, OFF, ["stream is streaming (streamer)"]),
+])
+def test_a_stream_computer_where_streamer_runs_is_read_from_streamer(monkeypatch, capsys, broadcast, recording, reasons):
+    _streamer_runs(monkeypatch, {"broadcast": broadcast, "recording": recording})
+    obs_phase2.rig_busy_check(_args())
+    out = json.loads(capsys.readouterr().out)
+    assert out["busy"] is bool(reasons) and out["reasons"] == reasons
+
+
+@pytest.mark.parametrize("state", [OSError("refused"), {}, [], {"broadcast": OFF}, {"broadcast": {"on": "no"}, "recording": OFF}])
+def test_a_stream_computer_that_neither_program_answers_for_stays_unreachable(monkeypatch, capsys, state):
+    _streamer_runs(monkeypatch, state)
     with pytest.raises(SystemExit) as e:
         obs_phase2.rig_busy_check(_args())
     assert e.value.code == 3 and json.loads(capsys.readouterr().out)["busy"] is None
