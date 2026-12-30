@@ -68,6 +68,8 @@ if s2 is None:
     print("FAIL\tdlisten answered once, then not -- systemctl status dlisten"); sys.exit(0)
 line, pinned = s2.get("line", ""), s2.get("pinned") or ""
 why = []
+# ALSA names an HDMI output by its screen; with the screen off only `HDMI <n>` is left (dstack issue 733)
+screen_off = bool(pinned) and re.search(r", HDMI \d+ \[", line) is not None and pinned not in line
 if s2.get("app") != "dlisten":
     why.append("app is %r, not dlisten" % s2.get("app"))
 if s2.get("health") != "ok":
@@ -76,7 +78,7 @@ if s2.get("flowing") is not True:
     why.append("not flowing")
 if not pinned:
     why.append("no pinned output")
-elif pinned not in line:
+elif pinned not in line and not screen_off:
     why.append("plays %r, not its pinned %r" % (line, pinned))
 for k in ("underruns", "output_gaps"):
     if int(s2.get(k) or 0) > int(s1.get(k) or 0):
@@ -94,12 +96,15 @@ else:
         why.append("%s is not RUNNING (%s)" % (st, (txt.splitlines() or ["closed"])[0]))
 if why:
     print("FAIL\tdlisten (vestibule): " + "; ".join(why) + " -- dstack owns dlisten (intercom#85)")
+elif screen_off:
+    print("NOTE\tdlisten %s plays, but the screen of %r is off (dstack issue 733)" % (s2.get("version"), pinned))
 else:
     print("OK\tdlisten %s plays the vestibule on %s (depth %s ms, %s underruns, %s output gaps)" % (
         s2.get("version"), pinned, s2.get("depth_ms"), s2.get("underruns", 0), s2.get("output_gaps", 0)))
 ' "$a" "$b" "${STRIH_DLISTEN_PROC_ROOT:-/proc}" 2>&1 || true)"
   case "$row" in
     OK$'\t'*) ok "(vestibule) ${row#*$'\t'}" ;;
+    NOTE$'\t'*) note "(vestibule) ${row#*$'\t'}" ;;
     FAIL$'\t'*) bad "(vestibule) ${row#*$'\t'}" ;;
     *) bad "(vestibule) grading dlisten failed: ${row}" ;;
   esac
