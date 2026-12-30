@@ -427,9 +427,9 @@ def test_a_declared_service_that_is_not_installed_fails_by_name(tmp_path):
 
 def test_a_missing_user_unit_fails_by_name(tmp_path):
     box = _installed(tmp_path, "stream-snv")
+    fails = _fails(_rows(box, "stream-snv"))
     assert len(fails) == 3 and "declares obs" in fails[0] and "strih-obs.service is not installed" in fails[0]
     assert "streamer-engine.service is not installed" in fails[1] and "streamer-server.service is not installed" in fails[2]
-    assert len(fails) == 1 and "declares obs" in fails[0] and "strih-obs.service is not installed" in fails[0]
 
 
 def test_a_box_without_the_agent_fails_by_name(tmp_path):
