@@ -112,7 +112,7 @@ def box(tmp_path):
     ("stream-snv", "--box stream-snv --restreamer rtmp://127.0.0.1:1234/live/stream-snv --strih strih-snv --listen 0.0.0.0:7100"
      " --hold-ms 800 --latency-ms 893 --sound-ms 147 --dante rig0.70 --dante-name stream-snv-streamer", ' --sends "PGM L" "PGM R"'),
     ("stream-pp", "--box stream-pp --restreamer rtmp://127.0.0.1:1234/live/stream-pp --strih strih-pp --listen 0.0.0.0:7100"
-     " --hold-ms 70 --latency-ms 163 --sound-ms 364 --dante rig0.70 --dante-name stream-pp-streamer", "")])   # nobody mixes there from the broadcast
+     " --hold-ms 70 --latency-ms 163 --sound-ms 284 --dante rig0.70 --dante-name stream-pp-streamer", "")])   # nobody mixes there from the broadcast
 def test_both_stream_boxes_get_the_options_from_the_facts_of_obs(box, name, options, sends):
     old = box.home / ".config/streamer/pages.env"
     old.parent.mkdir(parents=True)
