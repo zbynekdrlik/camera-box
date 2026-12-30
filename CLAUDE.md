@@ -61,7 +61,7 @@ Rules:
 
 - Pins and releases → capture-pinned-release.md, vstack-pin.md, obs-pinned-release.md, intercom-pinned-release.md, shading-pinned-release.md, version-parity-treadmill-align.md, version-integrity-gate.md, fleet-relay-upgrade.md
 - CI and tests → release-test-gate.md, ci-testing-gotchas.md, cargo-test-full-suite.md, pattern-change-needs-decode-fixture.md
-- State of the rig → rig-state-inspection.md, targets-md-editing.md, camera-active-set.md, obs-fleet-list.md, rig-standing-services.md, rig-layout.md, rig-links-check.md, rig-status-page.md, rig-pin-conformance.md, early-gate-pin-doctrine.md, latency-pins-verify.md
+- State of the rig → rig-state-inspection.md, targets-md-editing.md, camera-active-set.md, obs-fleet-list.md, rig-standing-services.md, rig-layout.md, rig-status-page.md, rig-pin-conformance.md, early-gate-pin-doctrine.md, latency-pins-verify.md
 - Not disturbing a broadcast → rig-mutation-broadcast-guard.md, rig-lease-http.md, rig-mode-event-gate.md, rig-dev-handover-check.md, event-assert-none-tolerance.md
 - Camera box: capture → capture-phase-tracker.md, camera-test-settings.md, cambox-autofocus.md, optical-chain-health-watchdog.md
 - Camera box: sending → jxs-link.md, genlock-emit-gate-pacing.md, emit-gate-skip-triage.md, cambox-egress-pacing.md, ndi-send-stagger.md, cambox-video-stats.md

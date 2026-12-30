@@ -54,25 +54,19 @@ at `/rig-qpsk-markers.csv`. The serve dir is never the lease dir or inside it (i
 at the name is never followed; `scripts/rig_lease_trust.py` + `scripts/rig_serve_files.py` stay here because the
 mirror and the program-audio endpoint use them. Runbook: `systemd/rig-marker-mirror.README.md`.
 
-## Giving a peer (vstack, intercom, ...) a rig window: under camera-box's own lease, never on a free read
+## Hours on the rig come from dcontroller (owner, 30.12.2026, dcontroller#445)
 
-9.12.2026 23:28: the lease read free and camera-box sent vstack "cam1 window open"; 23 s later
-restreamer's HTTP acquire took the whole rig (`e2e-obs-youtube-test`) and the window had to be
-withdrawn. A free read is no reservation. To give a window, take the lease first through the real
-gate, which queues camera-box ahead of the HTTP acquirers:
-`RIG_LEASE_REPO=zbynekdrlik/mediabox RIG_LEASE_RUN_ID=ops-<ticket>-<stamp> RIG_LEASE_RUN_URL=<ticket url>
-RIG_LEASE_JOB=<what> RIG_LEASE_RESOURCES=<atoms> RIG_BUSY_GATE_ITERATIONS=<minutes> bash scripts/rig-busy-gate.sh`
-(run in the background; its keep-alive holds the lease). Then tell the peer the holder
-(`camera-box#ops-...`) so its own lease check proceeds, and release with `RIG_LEASE_RUN_ID=<the same id> bash scripts/rig-lease-release.sh`
-once the peer reports "window closed".
+mediabox gives nobody hours, bookings or a window under its own lease, and asks for its own like everybody else.
+Send a project that asks here to dcontroller; it takes the lease itself. The line goes by who asked first.
+A hold of more than 15 minutes, also one through the gate, needs a booking for named parts: ask dcontroller with
+the part, the time, the length and the ticket, and declare the same parts in `RIG_LEASE_RESOURCES`.
+A free read is no reservation: 9.12.2026 another project took the rig 23 s after it read free.
 
 ## Router entry (moved from CLAUDE.md, issue 1552)
 
-- The rig lease = dcontroller's pinned client, sourced as a checked copy (`scripts/rig-live.pin`); several holders at once, ask `rig_lease_atom_holder`; the cam2 marker log; giving a peer a rig window → `.claude/rules/rig-lease-http.md` (auto-loads on its `paths:`)
+- The rig lease = dcontroller's pinned client, sourced as a checked copy (`scripts/rig-live.pin`); several holders at once, ask `rig_lease_atom_holder`; the cam2 marker log; hours come from dcontroller → `.claude/rules/rig-lease-http.md` (auto-loads on its `paths:`)
 
 ## The fleet gateway honours the lease (remoteos-mcp#165, 22.12.2026)
 
 A fleet `Call` to strih-snv, stream-snv, strih-pp or stream-pp is refused while ANOTHER project holds that box in the
-lease. A peer working in a window under camera-box's lease is refused too: tell it to give a reason per call
-(`override_rig_lease` in `Call`, or `remoteos-call --override-rig-lease "<reason>"`). camera-box itself never
-overrides a foreign lease: a refused lease means stop.
+lease. mediabox never overrides a foreign lease: a refused lease means stop.
