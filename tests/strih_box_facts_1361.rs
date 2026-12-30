@@ -202,6 +202,9 @@ const FACT_KEYS: &[&str] = &[
     // issue 1599: the venue's stage lights in the shading panel (shading v1.9.0).
     "STRIH_SHADING_LIGHTS_URL",
     "STRIH_POWER_LIMIT_W", // issue 1753: the steady power limit the cooling holds (watts | none)
+    // issue 1760: vswitcher's page in a window (yes | no), the screens with a mode of their own (CONNECTOR=WxH@Hz ... | none).
+    "STRIH_VSWITCHER_PAGE_WINDOW",
+    "STRIH_VSWITCHER_SCREEN_MODES",
 ];
 
 // ---------------------------------------------------------------------------------------------
