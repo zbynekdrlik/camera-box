@@ -316,6 +316,19 @@ def _state(rows, name):
     return hit[0]
 
 
+def test_the_grade_sees_a_second_window_of_vswitcher(box):
+    """issue 1760: only on the box whose window is the page."""
+    wants = box.home / ".config/systemd/user/vswitcher.target.wants"
+    for name, want in (("strih-snv", "OK"), ("strih-pp", "FAIL")):
+        assert box.install(box=name).returncode == 0
+        wants.mkdir(exist_ok=True)
+        (wants / "vswitcher-view.service").unlink(missing_ok=True)
+        assert _state(box.rows(box=name), "vswitcher-config")[0] == "OK"
+        (wants / "vswitcher-view.service").symlink_to("../vswitcher-view.service")
+        state, text = _state(box.rows(box=name), "vswitcher-config")
+        assert state == want and (want == "OK" or "vswitcher-view.service" in text)
+
+
 def test_the_grade_sees_each_kind_of_drift(box):
     assert _state(box.rows(), "vswitcher-release")[0] == "FAIL"
     assert box.install().returncode == 0
