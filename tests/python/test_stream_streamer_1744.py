@@ -112,14 +112,17 @@ def box(tmp_path):
     ("stream-pp", "--box stream-pp --restreamer rtmp://127.0.0.1:1234/live/stream-pp --strih strih-pp --listen 0.0.0.0:7100"
      " --hold-ms 70 --latency-ms 163 --sound-ms 364 --dante rig0.70 --dante-name stream-pp-streamer")])
 def test_both_stream_boxes_get_the_options_from_the_facts_of_obs(box, name, options):
+    old = box.home / ".config/streamer/pages.env"
+    old.parent.mkdir(parents=True)
+    old.write_text("OPTIONS=\n")
     r = box.install(box=name)
     assert r.returncode == 0, r.stderr
     engine = box.home / ".config/streamer/engine.env"
-    options += ' --hears "STREAM master L@desk-x" "STREAM master R@desk-x"'   # RX1 and RX2 of OBS, the marker is not sound
+    options += ' --keep-free-gb 20 --hears "STREAM master L@desk-x" "STREAM master R@desk-x"'   # RX1 and RX2 of OBS, the marker is not sound
     assert "OPTIONS=" + options in engine.read_text().splitlines()
     assert engine.stat().st_mode & 0o777 == 0o600          # it holds the key of the broadcast
-    assert box.read(".config/streamer/out.env").splitlines()[1:] == ["FOLDER=%s" % box.home, "OPTIONS=--keep-free-gb 20"]
-    assert box.read(".config/streamer/pages.env").splitlines()[1:] == ["OPTIONS="]
+    assert box.read(".config/streamer/out.env").splitlines()[1:] == ["FOLDER=%s" % box.home]
+    assert not old.exists()   # issue 1747: nothing reads it since 0.13.0
     assert "\nd /run/vstack/share 0750 %s video -\n" % USER in (box.root / "etc/tmpfiles.d/streamer-share.conf").read_text()
 
 

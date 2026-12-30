@@ -11,9 +11,10 @@
 # What is true of the box comes from the facts OBS uses, so the two cannot drift apart:
 #   engine.env   the broadcast to OBS's own address and key, the strih, the JPEG XS port, how long a picture waits for
 #                what is sent again (the hold of OBS's input), the delays of picture and sound, Dante's network card,
-#                RX1 and RX2 of OBS's own Dante device (the site file of strih-dante-input.sh)
+#                RX1 and RX2 of OBS's own Dante device (the site file of strih-dante-input.sh), the room that stays
+#                free on the disk; --pre and --post come with presenter issue 1185. What people change on the page
+#                Nastavenia counts more than these first values (issue 1747)
 #   out.env      the home folder, where OBS records too
-#   pages.env    empty: the addresses of PRE and POST come with presenter issue 1185
 #   <unit>.d/10-mediabox.conf   the cores of OBS, and no start while OBS runs or is switched on
 #   streamer.target.d + streamer-gate.service   a target has no condition, so it needs a unit that has one
 #   strih-obs.service.d/30-streamer.conf        OBS does not start beside a streamer that runs
@@ -64,13 +65,10 @@ stream_streamer_engine_env() {
     [[ "$v" =~ ^[0123456789]+$ ]] || { echo "streamer: a port or a delay of ${box} is '${v}', not a number (STRIH_JXS_PROGRAM_*, STRIH_PROGRAM_AUDIO_SYNC_MS)" >&2; return 1; }
   done
   printf '%s\n' "# mediabox issue 1744, written by setup-strih step 16p from the facts of this box" \
-    "OPTIONS=--box ${box} --restreamer ${OBS_BOX_STREAM_RTMP_SERVER}/${key} --strih ${strih} --listen 0.0.0.0:${port} --hold-ms ${hold} --latency-ms ${latency} --sound-ms ${sound} --dante ${iface} --dante-name ${box}-streamer --hears ${hears}"
+    "OPTIONS=--box ${box} --restreamer ${OBS_BOX_STREAM_RTMP_SERVER}/${key} --strih ${strih} --listen 0.0.0.0:${port} --hold-ms ${hold} --latency-ms ${latency} --sound-ms ${sound} --dante ${iface} --dante-name ${box}-streamer --keep-free-gb ${STREAMER_KEEP_FREE_GB} --hears ${hears}"
 }
 stream_streamer_out_env() {
-  printf '%s\n' "# mediabox issue 1744, written by setup-strih step 16p" "FOLDER=$1" "OPTIONS=--keep-free-gb ${STREAMER_KEEP_FREE_GB}"
-}
-stream_streamer_pages_env() {
-  printf '%s\n' "# mediabox issue 1744, written by setup-strih step 16p; the addresses come with presenter issue 1185" "OPTIONS="
+  printf '%s\n' "# mediabox issue 1744, written by setup-strih step 16p" "FOLDER=$1"
 }
 
 stream_streamer_dropin_text() {
@@ -103,7 +101,6 @@ stream_streamer_files() {
   echo "$units/strih-obs.service.d/30-streamer.conf|0644|stream_streamer_obs_text"
   echo "$conf/engine.env|0600|stream_streamer_engine_env"   # the key of the broadcast
   echo "$conf/out.env|0644|stream_streamer_out_env $1"
-  echo "$conf/pages.env|0644|stream_streamer_pages_env"
 }
 
 _stream_streamer_missing_packages() {
@@ -154,6 +151,7 @@ stream_streamer_install() {
     # shellcheck disable=SC2086  # as above
     obs_box_write_if_changed_rendered "$home/$path" "$mode" "$user:$group" streamer $render || return 1
   done < <(stream_streamer_files "$home")
+  rm -f "$home/.config/streamer/pages.env" || return 1   # nothing reads it since 0.13.0 (issue 1747)
   install -d "$fs/etc/tmpfiles.d" "$fs/usr/local/bin" || return 1
   obs_box_write_if_changed_rendered "$fs/etc/tmpfiles.d/streamer-share.conf" 0644 "$own" streamer \
     released_app_share_text streamer "$user" "$STREAMER_SHARE_GROUP" || return 1
