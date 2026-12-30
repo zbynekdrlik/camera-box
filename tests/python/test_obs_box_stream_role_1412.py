@@ -105,7 +105,7 @@ def test_the_program_sender_and_venue_close_the_fact_list():
                             "STRIH_RECORDINGS_KEEP_FREE_GB",
                             "STRIH_JXS_PROGRAM_RESEND", "STRIH_JXS_CAMERA_RESEND",
                             "STRIH_JXS_SEND_NICE", "STRIH_JXS_SEND_SLICE_100US",
-                            "STRIH_JXS_CAMERA_SENDER_BIND", "STRIH_X_OPERATOR_OUTPUT", "STRIH_VSWITCHER_HOST", "STRIH_VSWITCHER_DANTE_LABELS", "STRIH_SHADING_LIGHTS_URL", "STRIH_POWER_LIMIT_W"]  # issue 1424 the operator monitor; issues 1553 pacing, 1569 audio sync offset, 1565 recordings keep, 1553 program + camera resend, 1553 sender nice + slice, 1561 camera sender bind
+                            "STRIH_JXS_CAMERA_SENDER_BIND", "STRIH_X_OPERATOR_OUTPUT", "STRIH_VSWITCHER_HOST", "STRIH_VSWITCHER_DANTE_LABELS", "STRIH_SHADING_LIGHTS_URL", "STRIH_POWER_LIMIT_W", "STRIH_VSWITCHER_PAGE_WINDOW", "STRIH_VSWITCHER_SCREEN_MODES"]  # issue 1424 the operator monitor; issues 1553 pacing, 1569 audio sync offset, 1565 recordings keep, 1553 program + camera resend, 1553 sender nice + slice, 1561 camera sender bind
 
 
 def test_stream_pp_loads_as_the_stream_role(boxes):
