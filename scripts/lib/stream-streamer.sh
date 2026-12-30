@@ -10,7 +10,8 @@
 #
 # What is true of the box comes from the facts OBS uses, so the two cannot drift apart:
 #   engine.env   the broadcast to OBS's own address and key, the strih, the JPEG XS port, how long a picture waits for
-#                what is sent again (the hold of OBS's input), the delays of picture and sound, Dante's network card
+#                what is sent again (the hold of OBS's input), the delays of picture and sound, Dante's network card,
+#                RX1 and RX2 of OBS's own Dante device (the site file of strih-dante-input.sh)
 #   out.env      the home folder, where OBS records too
 #   pages.env    empty: the addresses of PRE and POST come with presenter issue 1185
 #   <unit>.d/10-mediabox.conf   the cores of OBS, and no start while OBS runs or is switched on
@@ -18,10 +19,10 @@
 #   strih-obs.service.d/30-streamer.conf        OBS does not start beside a streamer that runs
 #
 # Seams (tests): those of released-app.sh, STREAM_STREAMER_ROOT (a prefix of /etc, /run and /usr/local),
-# STRIH_DANTE_INPUT_IFACE; dpkg-query, apt-get, systemd-tmpfiles and systemctl on PATH.
+# STRIH_DANTE_INPUT_IFACE, STRIH_DANTE_INPUT_SITE_FILE; dpkg-query, apt-get, systemd-tmpfiles and systemctl on PATH.
 # Tests: tests/python/test_stream_streamer_1744.py.
 
-STREAMER_PARTS=(streamer-engine.service streamer-out.service streamer-pages.service streamer-server.service
+STREAMER_PARTS=(streamer-engine.service streamer-ndi.service streamer-out.service streamer-pages.service streamer-server.service
   streamer-tray.service streamer-view.service)
 STREAMER_UNITS=("${STREAMER_PARTS[@]}" streamer.target streamerpages.slice)
 STREAMER_SHARE_GROUP=video
@@ -42,18 +43,28 @@ stream_streamer_wanted() {
   [ "$role" = stream ]
 }
 
+# _stream_streamer_hears -> `"CHANNEL@DEVICE" "CHANNEL@DEVICE"`, left and right as OBS hears them; without it the new
+# device hears nothing and the broadcast is silent. A subscription made in Dante Controller counts more.
+_stream_streamer_hears() {
+  local rows dev chan out=()
+  rows="$(strih_dante_input_site_rows "$(strih_dante_input_site_file)")" || return 1
+  while IFS=$'\t' read -r _ dev chan; do out+=("\"${chan}@${dev}\""); done <<<"$rows"
+  [ "${#out[@]}" -ge 2 ] || { echo "streamer: OBS hears ${#out[@]} Dante channel, the broadcast needs left and right" >&2; return 1; }
+  printf '%s\n' "${out[*]:0:2}"
+}
+
 # stream_streamer_engine_env -> engine.env from the loaded facts; rc 1 + a line when one is missing.
 stream_streamer_engine_env() {
-  local box key strih port latency hold sound iface v
+  local box key strih port latency hold sound iface hears v
   box="$(strih_lx_hostname)" && key="$(obs_box_stream_key)" && strih="$(strih_jxs_venue_strih_fact STRIH_HOSTNAME)" \
     && port="$(strih_box_fact STRIH_JXS_PROGRAM_PORT)" && latency="$(strih_box_fact STRIH_JXS_PROGRAM_PIN_MS)" \
     && hold="$(strih_jxs_program_resend_hold)" && sound="$(strih_box_fact STRIH_PROGRAM_AUDIO_SYNC_MS)" \
-    && iface="$(_strih_dante_input_iface)" || return 1
+    && iface="$(_strih_dante_input_iface)" && hears="$(_stream_streamer_hears)" || return 1
   for v in "$port" "$latency" "$hold" "$sound"; do
     [[ "$v" =~ ^[0123456789]+$ ]] || { echo "streamer: a port or a delay of ${box} is '${v}', not a number (STRIH_JXS_PROGRAM_*, STRIH_PROGRAM_AUDIO_SYNC_MS)" >&2; return 1; }
   done
   printf '%s\n' "# mediabox issue 1744, written by setup-strih step 16p from the facts of this box" \
-    "OPTIONS=--box ${box} --restreamer ${OBS_BOX_STREAM_RTMP_SERVER}/${key} --strih ${strih} --listen 0.0.0.0:${port} --hold-ms ${hold} --latency-ms ${latency} --sound-ms ${sound} --dante ${iface} --dante-name ${box}-streamer"
+    "OPTIONS=--box ${box} --restreamer ${OBS_BOX_STREAM_RTMP_SERVER}/${key} --strih ${strih} --listen 0.0.0.0:${port} --hold-ms ${hold} --latency-ms ${latency} --sound-ms ${sound} --dante ${iface} --dante-name ${box}-streamer --hears ${hears}"
 }
 stream_streamer_out_env() {
   printf '%s\n' "# mediabox issue 1744, written by setup-strih step 16p" "FOLDER=$1" "OPTIONS=--keep-free-gb ${STREAMER_KEEP_FREE_GB}"

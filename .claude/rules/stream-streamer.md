@@ -22,5 +22,8 @@ lies there switched off: setup-strih step 16p installs, verify-strih item 52 gra
 - **A new version runs after `systemctl --user try-restart streamer.target`**, which does nothing while it is off. The setup
   does it by itself when something changed, so an install under a streamer that makes the broadcast interrupts it.
 - **The options come from the facts OBS uses** (delays, port, key, network card); the next setup run overwrites
-  `~/.config/streamer/*.env`. Its Dante device is `<box>-streamer`: its subscriptions are made in Dante once, by dcontroller.
+  `~/.config/streamer/*.env`. Its Dante device `<box>-streamer`
+  hears RX1 and RX2 of OBS (`--hears`); a subscription made in Dante Controller is kept and counts more.
+- **Back to a version with fewer services** (before 0.10.0 no `streamer-ndi`): `systemctl --user disable --now` that service
+  first, else systemd starts it for ever.
 - `scripts/lib/released-app.sh` is shared with vswitcher: a change there needs both test files.

@@ -14,7 +14,7 @@ import pytest
 REPO = Path(__file__).resolve().parents[2]
 PROVISION = REPO / "scripts/lib/strih-provision.sh"
 BASELINE = REPO / "scripts/lib/obs-box-baseline.sh"
-PARTS = ["streamer-%s.service" % p for p in ("engine", "out", "pages", "server", "tray", "view")]
+PARTS = ["streamer-%s.service" % p for p in ("engine", "ndi", "out", "pages", "server", "tray", "view")]
 UNITS = [*PARTS, "streamer.target", "streamerpages.slice"]
 USER = subprocess.run(["id", "-un"], capture_output=True, text=True, check=True).stdout.strip()
 TRY = "--user try-restart streamer.target"
@@ -32,6 +32,8 @@ class Box:
         # enable makes the links of the units' WantedBy=, as the real one
         self.tool("systemctl", 'echo "$*" >> "%s"\n[ "$2" = enable ] || exit 0\nd="%s/.config/systemd/user/streamer.target.wants"; '
                   'mkdir -p "$d"; for u in "${@:4}"; do ln -sfn "../$u" "$d/$u"; done' % (tmp / "systemctl.log", self.home))
+        self.site = tmp / "dante-input.site.conf"
+        self.site.write_text("RX2=R|desk-x|STREAM master R\nRX1=L|desk-x|STREAM master L\nRX3=M|cam2|marker\n")
         self.tool("systemd-tmpfiles", "exit 0")
         self.tool("dpkg-query", 'grep -qx "${@: -1}" "%s" 2>/dev/null || echo installed' % (tmp / "missing"))
         self.tool("apt-get", 'echo "$*" >> "%s"' % (tmp / "apt.log"))
@@ -61,7 +63,7 @@ class Box:
         env = {k: v for k, v in os.environ.items() if not k.startswith(("STRIH_", "OBS_", "STREAM"))}
         env.update(PATH="%s:%s" % (self.fake, env["PATH"]), STREAMER_PIN_FILE=str(self.tmp / "pin"),
                    STREAMER_RELEASE_URL="file://%s" % (self.tmp / "www"), STREAMER_RELEASE_CACHE=str(self.tmp / "cache"),
-                   STREAM_STREAMER_ROOT=str(self.root), OBS_BOX_ONLINE_CPUS="0-19", STRIH_DANTE_INPUT_IFACE="rig0.70")
+                   STREAM_STREAMER_ROOT=str(self.root), OBS_BOX_ONLINE_CPUS="0-19", STRIH_DANTE_INPUT_SITE_FILE=str(self.site), STRIH_DANTE_INPUT_IFACE="rig0.70")
         return subprocess.run(
             ["bash", "-c", 'set -euo pipefail\n. "$1"; . "$2"\nstrih_session_apps_user_systemctl() { shift; systemctl --user "$@"; }\n'
              'strih_box_load "$3"\n' + script, "t", str(BASELINE), str(PROVISION), box, str(REPO), str(self.home), USER],
@@ -113,6 +115,7 @@ def test_both_stream_boxes_get_the_options_from_the_facts_of_obs(box, name, opti
     r = box.install(box=name)
     assert r.returncode == 0, r.stderr
     engine = box.home / ".config/streamer/engine.env"
+    options += ' --hears "STREAM master L@desk-x" "STREAM master R@desk-x"'   # RX1 and RX2 of OBS, the marker is not sound
     assert "OPTIONS=" + options in engine.read_text().splitlines()
     assert engine.stat().st_mode & 0o777 == 0o600          # it holds the key of the broadcast
     assert box.read(".config/streamer/out.env").splitlines()[1:] == ["FOLDER=%s" % box.home, "OPTIONS=--keep-free-gb 20"]
@@ -179,6 +182,12 @@ def test_another_archive_or_a_missing_delay_writes_nothing(box):
     r = box.install()
     assert r.returncode == 1 and "is not the pinned one" in r.stderr
     assert box.tree() == before
+
+
+def test_a_box_whose_obs_hears_one_channel_gets_no_silent_or_one_sided_broadcast(box):
+    box.site.write_text("RX1=L|desk-x|STREAM master L\n")
+    r = box.install()
+    assert r.returncode == 1 and "needs left and right" in r.stderr and not box.tree()
 
 
 def test_a_strih_gets_nothing(box):
