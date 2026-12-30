@@ -48,10 +48,8 @@ which program cuts, and a new version runs only after `systemctl --user restart 
 - **shading's `bkshading-picture` (issue 1660) is always on and waits for vswitcher.** It and the shading service speak
   only with their own release: when shading's own deploy of the service is ahead of our pin, it brings the program too.
   A shading pin of v0.2.55 or newer also needs `SHADING_PICTURE_LINUX_AMD64_SHA256`; without it nothing is installed.
-- **The release test with vswitcher is `scripts/vswitcher-e2e.sh`**, because `recording-e2e.sh` drives the strih through
-  OBS's websocket. Same painter, decoder, limits and sound checks; it changes the strih over and back by itself. Not in
-  CI yet. Its phones are `intercom-phone` on stream-snv (the hub has no MJPEG with vswitcher). After each change over (both ways) stream-snv's
-  hidden source `Zaloha kamera` may hang on the wrong NDI port until vswitcher keeps the port order (0.12.5).
+- **The release test runs at dcontroller** (`release-test-gate.md`). After a change over, both ways, look at stream-snv's hidden
+  source `Zaloha kamera`: it hung on the wrong NDI port with a vswitcher before 0.12.5.
 - **TEST, EVENT and the event contract ask the strih who cuts** (issue 1676, `scripts/lib/rig-mode-vswitcher.sh`): with
   vswitcher on, the OBS steps of the strih fall away and `scripts/vswitcher_rig_facts.py` reads its API instead. The
   QR check then looks at the program that stream-snv receives. A strih that does not answer is treated as an OBS one

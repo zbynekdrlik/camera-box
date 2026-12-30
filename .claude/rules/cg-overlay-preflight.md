@@ -25,5 +25,4 @@ after the optical injection leg preflight, and refuses the run at minute 0.
   `CG_OVERLAY_CHECK_CMD`.
 - **A refusal is cleared by presenter** (its CG cleared, the after-event `PRESENTER CG TEST` ask), never
   by switching the keyer off ourselves: the operator's DSK setup is the operator's.
-- **With vswitcher** this check has nothing to ask: `scripts/vswitcher-e2e.sh` reads the CG layers from vswitcher, takes
-  them off for the recording and puts them back.
+- **With vswitcher** this check has nothing to ask; the release test runs at dcontroller (`release-test-gate.md`).

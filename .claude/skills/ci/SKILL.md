@@ -106,29 +106,7 @@ OBS records the 0.7–6 GB program file on stream box (10.77.9.204 — strong CP
 **Decode WHERE THE VIDEO IS** — run `recording-verdict` on stream against the LOCAL recording;
 bring back ONLY the small verdict JSON (+ pixel-proof PNGs).
 
-```bash
-# 1. Download Windows verdict for the commit under test
-gh run download --repo zbynekdrlik/mediabox -n probe-tools-windows-amd64 --dir ./probe-win
-
-# 2. Upload to stream box via win-stream-snv MCP FileUpload:
-#    path='C:\camera-box\recording-verdict.exe'
-
-# 3. Run on stream box via win-stream-snv Shell (see scripts/recording-verdict-on-stream.sh)
-scripts/recording-verdict-on-stream.sh \
-  --verdict-exe 'C:\camera-box\recording-verdict.exe' \
-  --out-dir 'C:\camera-box\verdict-out' \
-  --stream-rec 'C:\path\on\box\stream-REC.mp4' \
-  -- --strih 'C:\path\on\box\strih-REC.mkv' \
-     --stream 'C:\path\on\box\stream-REC.mp4' \
-     --min-secs 300 --json 'C:\camera-box\verdict-out\verdict.json' \
-     --out-dir 'C:\camera-box\verdict-out\pixel-proof'
-
-# 4. Pull back ONLY verdict JSON + pixel-proof PNGs via win-stream-snv FileDownload.
-```
-
-`scripts/recording-e2e.sh` defaults to this on-stream flow (`VERDICT_ON_STREAM=1`).
-`VERDICT_ON_STREAM=0` selects the legacy decode-on-dev1 path (kept for boxes without
-uploaded verdict.exe).
+(The scripts of our own release test that did this are gone since 2.4.2; dcontroller's test decodes on its own.)
 
 scp/ssh to Windows (stream.lan) was historically believed **DENIED** on this rig — corrected below
 (the #703 section further down): plain OpenSSH+password scp/ssh actually WORKS against stream.lan
