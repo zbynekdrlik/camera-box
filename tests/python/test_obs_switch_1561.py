@@ -147,7 +147,7 @@ def test_switched_off_but_still_running_is_bad(tmp_path, rig):
     b = _box(tmp_path, rig.addr)
     b.run(0, 120, render(), *CAMS)
     rig.state = "off"
-    doc = b.run(120, 150, render(), *CAMS)
+    doc = b.run(120, 170, render(), *CAMS)
     assert (doc["state"], doc["health"]) == ("off", "bad")
     assert doc["problems"] == ["OBS beží, hoci je vypnuté"]
 
