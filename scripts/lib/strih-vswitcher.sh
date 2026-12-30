@@ -229,6 +229,10 @@ strih_vswitcher_grade_rows() {
   for u in $(strih_vswitcher_modes 2>/dev/null); do
     [ "$(cat "$home/.config/vswitcher/output-${u%%=*}.env" 2>/dev/null)" = "$(strih_vswitcher_output_env "${u#*=}")" ] || bad="$bad output-${u%%=*}.env"
   done
+  if [ "$(strih_box_fact STRIH_VSWITCHER_PAGE_WINDOW 2>/dev/null)" = yes ] \
+      && [ -L "$home/.config/systemd/user/vswitcher.target.wants/vswitcher-view.service" ]; then
+    bad="$bad vswitcher-view.service(a second window: systemctl --user disable --now it)"
+  fi
   cmp -s "$fs/usr/local/bin/strih-cutter" "${root%/}/scripts/strih-cutter.sh" || bad="$bad strih-cutter"
   if [ -z "$bad" ]; then echo "OK|(vswitcher-config) the units, their drop-ins, strih-cutter and the .env files are as the facts say"
   else echo "FAIL|(vswitcher-config) not as the facts say:${bad} -- re-run setup-strih.sh step 16o"; fi

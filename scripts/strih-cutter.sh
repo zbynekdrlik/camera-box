@@ -29,6 +29,7 @@ OBS=strih-obs.service
 ENGINE=vswitcher-engine.service
 PARTS=("$ENGINE" vswitcher-live.service vswitcher-media.service vswitcher-pages.service vswitcher-view.service)
 ALWAYS=(vswitcher-server.service vswitcher-tray.service)
+PAGE_WINDOW=vswitcher-page-app.service   # issue 1760: where it is installed, the page is the only window of vswitcher
 
 say() { echo "strih-cutter: $*"; }
 user() { systemctl --user "$@"; }
@@ -127,14 +128,15 @@ to_obs() {
 }
 
 to_vswitcher() {
-  local out
+  local out parts=("${PARTS[@]}")
   if [ ! -e "$HOME/.config/systemd/user/$ENGINE" ] || [ ! -s "$HOME/.config/vswitcher/engine.env" ]; then
     say "vswitcher is not installed here; nothing was changed" >&2; return 1
   fi
+  if [ -e "$HOME/.config/systemd/user/$PAGE_WINDOW" ]; then parts=("${parts[@]/#vswitcher-view.service/$PAGE_WINDOW}"); fi
   mapfile -t out < <(outputs)
   obs_switch off || { say "obs-rig did not switch OBS off; nothing else was changed" >&2; return 1; }
   if wait_for "OBS has ended" gone "$OBS" \
-      && user enable --quiet "${PARTS[@]}" "${out[@]}" vswitcher.target "${ALWAYS[@]}" \
+      && user enable --quiet "${parts[@]}" "${out[@]}" vswitcher.target "${ALWAYS[@]}" \
       && user start "${ALWAYS[@]}" vswitcher.target \
       && wait_for "vswitcher runs and answers" vs_up; then
     return 0
