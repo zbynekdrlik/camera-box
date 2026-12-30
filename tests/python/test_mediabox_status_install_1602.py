@@ -408,7 +408,8 @@ def test_an_installed_box_of_every_kind_reads_back_without_a_fail(tmp_path, name
     assert _install(box, _stage(tmp_path, name)).returncode == 0
     d = box["root"] / "home/newlevel/.config/systemd/user"
     d.mkdir(parents=True)
-    for unit in ("strih-obs.service", "vswitcher-server.service", "vswitcher.target"):   # issue 1656: strih-snv has both
+    for unit in ("strih-obs.service", "vswitcher-server.service", "vswitcher.target",   # issue 1656: strih-snv has both
+                 "streamer-engine.service", "streamer-server.service"):   # issue 1759: stream-pp too
         (d / unit).write_text("[Unit]\n")
     rows = _rows(box, name)
     assert _fails(rows) == []
@@ -426,7 +427,8 @@ def test_a_declared_service_that_is_not_installed_fails_by_name(tmp_path):
 
 def test_a_missing_user_unit_fails_by_name(tmp_path):
     box = _installed(tmp_path, "stream-snv")
-    fails = _fails(_rows(box, "stream-snv"))
+    assert len(fails) == 3 and "declares obs" in fails[0] and "strih-obs.service is not installed" in fails[0]
+    assert "streamer-engine.service is not installed" in fails[1] and "streamer-server.service is not installed" in fails[2]
     assert len(fails) == 1 and "declares obs" in fails[0] and "strih-obs.service is not installed" in fails[0]
 
 
