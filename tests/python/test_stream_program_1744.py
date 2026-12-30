@@ -41,7 +41,7 @@ else:
         if w["units"].get(a[-1]) == "deactivating": w["units"][a[-1]] = "inactive"
     elif a[0] == "enable": w["enabled"] = True
     elif a[0] == "disable": w["enabled"] = False
-    elif a[0] == "is-enabled": print("enabled" if w["enabled"] else "disabled")
+    elif a[0] == "is-enabled": print("enabled" if w["enabled"] else "disabled"); rc = 0 if w["enabled"] else 1
     elif a[0] == "stop":
         if w["stop_broken"]: rc = 1
         else: w["units"].update({ENGINE: "inactive", NDI: "deactivating"})

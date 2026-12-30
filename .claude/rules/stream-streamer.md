@@ -17,8 +17,11 @@ lies there switched off: setup-strih step 16p installs, verify-strih item 52 gra
   `systemctl start streamer.target`: it goes back to OBS when streamer does not come up. It interrupts the broadcast.
 - **They refuse each other, and OBS wins a doubt.** No part of streamer starts while OBS runs or obs-rig does not say
   plainly `off`; a target has no condition of its own, so `streamer.target` requires `streamer-gate.service`. OBS refuses
-  only while `streamer-engine.service` is active. OBS switched on by hand (dcontroller, `:8899`) under a running streamer
-  does not start, and a streamer that then ends does not start again: use `stream-program`.
+  only while `streamer-engine.service` is active.
+- **The way back for people is the on/off of OBS in dcontroller** (`PUT :8899/api/state` "on", issue 1759): the page runs
+  `stream-program obs` first, outside of streamer, so it works when streamer hangs. OBS goes on with the broadcast that
+  streamer had, and broadcasts too when streamer cannot say it (it goes to the box's own Restreamer; out of there only
+  while an event runs). The scene stays as OBS comes up with it.
 - **A new version runs after `systemctl --user try-restart streamer.target`**, which does nothing while it is off. The setup
   does it by itself when something changed, so an install under a streamer that makes the broadcast interrupts it.
 - **The options come from the facts OBS uses** (delays, port, key, network card); the next setup run overwrites

@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import http.client
 import json
+import os
+import subprocess
 
 from bundle_state_serverlog import log
 
@@ -20,6 +22,28 @@ MAX_CONFIG_BODY = 65536
 CONFIG_READS = ("/api/config", "/api/schema")
 CONFIG_TIMEOUT_S = 30.0  # obs-rig reads / writes each input over obs-websocket and reads it back
 STATES = ("on", "off")
+STREAM_PROGRAM = "/usr/local/bin/stream-program"   # issue 1759: only a stream computer has it (streamer beside OBS)
+STREAM_PROGRAM_TIMEOUT_S = 240.0
+
+
+def end_streamer(body, caller):
+    """issue 1759: an "on" is the way back from streamer, which holds OBS back while it runs. None = OBS is free to
+    start (or no "on", or no streamer on this box), else why streamer still has it."""
+    try:
+        want = json.loads(body)
+    except ValueError:
+        return None
+    if not isinstance(want, dict) or want.get("state") != "on" or not os.path.exists(STREAM_PROGRAM):
+        return None
+    try:
+        r = subprocess.run([STREAM_PROGRAM, "obs"], capture_output=True, text=True, timeout=STREAM_PROGRAM_TIMEOUT_S,
+                           check=False)
+        why = None if r.returncode == 0 else r.stderr.strip() or f"stream-program ended with {r.returncode}"
+        said = " | ".join((r.stdout + r.stderr).split("\n")).strip(" |")
+    except (OSError, subprocess.TimeoutExpired) as e:
+        why = said = f"stream-program: {e}"
+    log(f"obs switch: way back to OBS asked by {caller}: {said}")
+    return why
 
 
 class Switch:
@@ -75,6 +99,9 @@ class Switch:
     def put(self, body, caller, clock):
         """(code, obs-rig's answer) of one change; CLOCK dates an accepted one after it is
         done: a collector pass during the stop saw an OBS that was still closing."""
+        why = end_streamer(body, caller)
+        if why:
+            return 500, {"error": why}
         try:
             code, doc = self._ask("PUT", "/api/state", PUT_TIMEOUT_S, body,
                                   {"Content-Type": "application/json", "User-Agent": caller})

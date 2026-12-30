@@ -5,12 +5,12 @@
 #
 #   stream-program status     what is chosen and what runs (reads only)
 #   stream-program streamer   OBS off, streamer on; when it does not come up, back to OBS
-#   stream-program obs        streamer off, OBS on
+#   stream-program obs        streamer off, OBS on; it goes on with the broadcast that streamer had
 #
 # The broadcast is interrupted from the stop of one until the other sends. rc 0 = done and read back, 1 = not done
-# (what runs is said).
+# (what runs is said). The on/off of OBS on :8899 runs `stream-program obs` for people without a login (issue 1759).
 # OBS is switched through obs-rig, which keeps its "off" over a reboot (issue 1561).
-# Seams (tests): STREAM_PROGRAM_OBS_URL, STREAM_PROGRAM_URL, STREAM_PROGRAM_WAIT_S, STREAM_PROGRAM_STEADY_S; systemctl and
+# Seams (tests): STREAM_PROGRAM_OBS_URL, STREAM_PROGRAM_URL, STREAM_PROGRAM_LIB, STREAM_PROGRAM_WAIT_S, STREAM_PROGRAM_STEADY_S; systemctl and
 # curl on PATH.
 set -euo pipefail
 
@@ -18,6 +18,7 @@ OBS_URL="${STREAM_PROGRAM_OBS_URL:-http://127.0.0.1:8897}"
 URL="${STREAM_PROGRAM_URL:-http://127.0.0.1:8785}"
 WAIT_S="${STREAM_PROGRAM_WAIT_S:-40}"
 STEADY_S="${STREAM_PROGRAM_STEADY_S:-3}"
+LIB="${STREAM_PROGRAM_LIB:-/opt/camera-box}"   # obs_phase2.py, the obs-websocket client
 OBS=strih-obs.service
 ENGINE=streamer-engine.service
 TARGET=streamer.target
@@ -55,6 +56,30 @@ up() {
 
 obs_switch() { curl -fsS -m 130 -o /dev/null -X PUT -H 'Content-Type: application/json' -d "{\"state\":\"$1\"}" "$OBS_URL/api/state"; }
 
+# hands_over -> rc 0 when OBS has to go on with a broadcast of streamer. One that hangs cannot say it: then OBS broadcasts,
+# because it goes to the Restreamer of this box, and out from there only while somebody has an event running.
+hands_over() {
+  runs "$ENGINE" || user is-enabled --quiet "$TARGET" 2>/dev/null || return 1
+  case "$(curl -fsS -m 3 "$URL/api/v1/state" 2>/dev/null | python3 -c 'import json, sys; print(json.load(sys.stdin)["broadcast"]["on"])' 2>/dev/null || true)" in
+    True) return 0 ;;
+    False) return 1 ;;
+  esac
+  say "streamer does not answer whether it broadcasts: OBS will" >&2
+}
+
+# obs_broadcasts -> rc 0 when OBS sends; asks it to begin when it does not. Its websocket comes some seconds after it.
+obs_broadcasts() {
+  timeout 15 python3 - "$LIB" 2>/dev/null <<'PY'
+import sys
+sys.path.insert(0, sys.argv[1])
+import obs_phase2 as obs
+ws = obs._conn("127.0.0.1")
+if not obs._rpc(ws, "GetStreamStatus", timeout_s=5)["outputActive"]:
+    obs._rpc(ws, "StartStream", ignore_err=True, timeout_s=5)
+    sys.exit(1)
+PY
+}
+
 to_obs() {
   if ! user stop "$TARGET" || ! user disable --quiet "$TARGET" || ! wait_for "streamer has ended" streamer_gone; then
     say "streamer could not be ended; OBS is left as it is ($(word "$OBS"))" >&2; return 1
@@ -86,7 +111,12 @@ status() {
 case "${1:-}" in
   status) status ;;
   obs | streamer)
+    live=no
+    if [ "$1" = obs ] && hands_over; then live=yes; fi
     "to_$1" || exit 1
+    if [ "$live" = yes ] && ! wait_for "OBS broadcasts" obs_broadcasts; then
+      say "OBS runs WITHOUT the broadcast: press Start Streaming in OBS" >&2; exit 1
+    fi
     say "$1 makes the broadcast now" ;;
   *) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
