@@ -2604,6 +2604,29 @@ def _vswitcher_recording(host):
     return active if isinstance(active, bool) else None
 
 
+def _streamer_state(host):
+    """issue 1755: streamer's own page on a stream computer; nothing answers there while OBS runs."""
+    import urllib.request
+    with urllib.request.urlopen(f"http://{host}:8785/api/v1/state", timeout=5) as r:
+        return json.load(r)
+
+
+def _streamer_busy(host):
+    """What streamer sends or records there now, as a list; None = it does not say so."""
+    busy = []
+    try:
+        state = _streamer_state(host)
+        for key, word in (("broadcast", "streaming"), ("recording", "recording")):
+            on, how = state[key]["on"], state[key]["state"]
+            if not isinstance(on, bool):
+                return None
+            if on or how != "off":      # one that is ending is not over
+                busy.append(word)
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return busy
+
+
 def _fleet_default_host(name):
     """issue 1584: the address of fleet box NAME from the ONE fleet list (scripts/lib/obs-fleet.sh,
     read by scripts/obs_fleet_table.py next to this script), never a literal here. Imported lazily:
@@ -2641,7 +2664,7 @@ def rig_busy_check(a):
       - busy=false, reasons=[]     -> rig fully idle on both boxes, safe to proceed. Exit 0.
       - busy=true,  reasons=[...]  -> at least one box is streaming and/or recording; the caller must
                                       NOT run the E2E now (exit 0 — the caller decides retry/backoff).
-      - WS unreachable on EITHER box (and no vswitcher that answers on the strih, issue 1656) -> never silently reported as busy=false (a rig we can't
+      - WS unreachable on EITHER box (and no vswitcher on the strih or streamer on the stream that answers, issues 1656 + 1755) -> never silently reported as busy=false (a rig we can't
                                          observe must FAIL CLOSED). Exit 3.
 
     #649 item 3: when busy, ``diagnostics`` carries per-box streaming/recording booleans + the
@@ -2664,6 +2687,11 @@ def rig_busy_check(a):
             if vsw is not None:
                 if vsw:
                     reasons.append("strih is recording (vswitcher)")
+                continue
+            # issue 1755: the same for a stream computer where streamer makes the program
+            made = _streamer_busy(host) if label == "stream" else None
+            if made is not None:
+                reasons += [f"stream is {word} (streamer)" for word in made]
                 continue
             errors.append(f"{label} ({host}) unreachable: {e}")
             continue
