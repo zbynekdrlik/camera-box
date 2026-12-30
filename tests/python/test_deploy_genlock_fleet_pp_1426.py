@@ -215,7 +215,10 @@ def _execute(tmp_path, boxes, extra=None):
     for name, body in (("gh", GH), ("sshpass", SSHPASS), ("ssh", SSH), ("rsync", RSYNC), ("curl", CURL)):
         _write_exec(bin_dir / name, body)
     _write_exec(obs_dir / "obs_phase2.py", OBS_PHASE2)
+    lease = tmp_path / "lease.sh"   # issue 1754: every box is held by this run
+    lease.write_text('rig_lease_atom_holder() { echo "us/x#test-run run_url=x job=y expected_release_at=z"; }\n')
     env = _env({
+        "STRIH_LX_LEASE_LIB": str(lease), "RIG_LEASE_RUN_ID": "test-run",
         "PATH": "%s:%s" % (bin_dir, os.environ["PATH"]),
         "STUB_DIR": str(tmp_path), "STUB_SHA": SHA, "STUB_LIBSHA": LIBSHA,
         "STRIH_LX_SETUP_POLLS": "2", "STRIH_LX_SETUP_POLL_SECS": "0",

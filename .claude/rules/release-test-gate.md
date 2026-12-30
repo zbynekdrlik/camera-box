@@ -11,7 +11,10 @@ The job `release-test` in ci.yml (push to `main` only) starts dcontroller's test
 
 - **It measures what runs on the rig, never a candidate.** The gate compares the report's versions with the
   pins of the commit. `deploy-fleet` installs only the cameras' capture program; every other pin (vswitcher,
-  OBS, intercom, shading, tally) has to run at SNV **before** the merge, or the gate names the box.
+  OBS, intercom, shading, tally) has to run at SNV **before** the merge, also one that is switched off (OBS on
+  strih-snv).
+  `python3 scripts/release_test_gate.py ready` on dev1 names what is missing; run it before the merge.
+  `deploy-fleet` runs it again and ends red before the test is asked for (issue 1754).
 - **An event at SNV** (running, or beginning within 125 min) or a rig held for two hours ends it without a
   measurement. Start the job again afterwards (`gh run rerun <id> --failed`); the tag follows on its pass.
 - **A push to `dev` while it waits cancels the main run** (airuleset's clean-up after a push takes the runs of

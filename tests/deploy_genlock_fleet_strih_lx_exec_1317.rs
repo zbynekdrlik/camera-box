@@ -146,6 +146,14 @@ exit 0
     // the rig-busy read (issue 1317, the broadcast guard): a fake obs_phase2.py on the
     // STRIH_LX_OBS_PHASE2_DIR seam, so no test ever opens a WebSocket to the real rig. It answers
     // `rig-busy-check` in the shape scripts/obs_phase2.py prints, per STUB_RIG_BUSY (default idle).
+    write_exec(
+        &dir.join("lease.sh"),
+        r#"rig_lease_atom_holder() {
+  [ -n "${STUB_LEASE_HOLDER-test-run}" ] || return 1
+  echo "someone/else#${STUB_LEASE_HOLDER-test-run} run_url=x job=y expected_release_at=z"
+}
+"#,
+    );
     let obs = dir.join("obs");
     fs::create_dir_all(&obs).unwrap();
     write_exec(
@@ -592,6 +600,9 @@ fn run_exec_boxes(boxes: &str, extra_env: &[(&str, &str)]) -> Run {
         .env("STRIH_LX_VERIFY_POLL_SECS", "0")
         .env("STRIH_LX_VERIFY_SETTLE_SECS", "0")
         .env("STRIH_LX_OBS_PHASE2_DIR", dir.path().join("obs"))
+        // issue 1754: the lease, held by this run unless a test says otherwise
+        .env("STRIH_LX_LEASE_LIB", dir.path().join("lease.sh"))
+        .env("RIG_LEASE_RUN_ID", "test-run")
         // the guard passes --password "$OBS_PASSWORD" to obs_phase2.py; the fake logs its argv to
         // calls.log (printed by failing asserts) -- never let a real password reach a test log.
         .env_remove("OBS_PASSWORD")
@@ -1209,8 +1220,9 @@ fn strih_lx_setup_runner_reads_the_token_from_stdin_and_writes_the_rc_1317() {
         let args = fs::read_to_string(stub.join("systemd-run.args")).unwrap();
         assert!(
             args.lines().any(|l| l.starts_with("--unit="))
-                && args.lines().any(|l| l == "--collect"),
-            "a named, collected transient unit:\n{args}"
+                && args.lines().any(|l| l == "--collect")
+                && args.lines().any(|l| l == "--nice=10"),
+            "a named, collected, nice transient unit:\n{args}"
         );
         assert!(
             !args.contains("tok42") && !args.contains("campw7"),
@@ -1592,6 +1604,35 @@ fn strih_lx_tree_check_needs_the_fact_file_and_its_intercom_file_1317() {
         out.contains("strih-snv\nrc=0"),
         "prints the fact hostname:\n{out}{err}"
     );
+}
+
+/// 30.12.2026: the script was started to see its plan, began the install, and copied files onto strih-snv
+/// while another project's release test measured it. Without our own hold of the box nothing is touched.
+#[test]
+fn strih_lx_touches_no_box_without_our_own_lease_1754() {
+    for (env, said) in [
+        (("RIG_LEASE_RUN_ID", ""), "RIG_LEASE_RUN_ID"),
+        (("STUB_LEASE_HOLDER", ""), "nobody holds it"),
+        (
+            ("STUB_LEASE_HOLDER", "test-run-2"),
+            "someone/else#test-run-2",
+        ),
+    ] {
+        let r = run_exec(&[env]);
+        assert_eq!(r.code, 4, "{env:?}\nout={}\nerr={}", r.out, r.err);
+        assert!(
+            r.err.contains("lease") && r.err.contains(said),
+            "{env:?}: the refusal says why:\n{}",
+            r.err
+        );
+        for c in ["ssh ", "rsync "] {
+            assert!(
+                !r.calls.lines().any(|l| l.starts_with(c)),
+                "{env:?}: `{c}` must not run:\n{}",
+                r.calls
+            );
+        }
+    }
 }
 
 /// The broadcast guard (issue 1317, `.claude/rules/rig-mutation-broadcast-guard.md`): the deploy

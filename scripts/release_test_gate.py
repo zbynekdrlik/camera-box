@@ -2,6 +2,7 @@
 """issue 1642 -- a release waits for the release test of the rig, which dcontroller owns.
 
   release_test_gate.py start --caller mediabox@X.Y.Z          the one step with START_DCONTROLLER_TOKEN; run_id to $GITHUB_OUTPUT
+  release_test_gate.py ready                                  0 when every pin runs at SNV; before the merge, and before the test
   release_test_gate.py measure --caller .. --run-id N --out D  wait for it and judge its report; 0 only for a proven pass
 
 Contract: dcontroller's rig/README.md, "For a release of another project". The test measures what RUNS on the rig, so a
@@ -14,7 +15,11 @@ import re
 import subprocess
 import sys
 import time
+import urllib.request
 from pathlib import Path
+
+import camera_active_default
+import mediabox_manifest
 
 RIG = "zbynekdrlik/dcontroller"
 VENUE = "snv"
@@ -58,15 +63,52 @@ def judge(report, conclusion, want):
             why += [f"{s.get('step')}: {line}" for line in s.get("lines") or ["failed, no reason given"]]
     if conclusion != "success" and not why:
         why.append(f"the run ended {conclusion}")
-    seen = set()
-    for line in (x for s in steps if s.get("step") == "versions" for x in s.get("lines") or []):
-        box, _, rest = str(line).partition(": ")
+    lines = [str(x) for s in steps if s.get("step") == "versions" for x in s.get("lines") or []]
+    return why + wrong_versions(lines, want)
+
+
+def wrong_versions(lines, want):
+    """What `<box>: <program> <version>, ...` lines say against the pins, a program nobody named included."""
+    why, seen = [], set()
+    for line in lines:
+        box, _, rest = line.partition(": ")
         for name, ver in re.findall(r"([a-z][a-z0-9-]*) v?(\d+\.\d+\.\d+)", rest):
             seen.add(name)
             if name in want and ver != want[name]:
                 why.append(f"{box} runs {name} {ver}, this release pins {want[name]}: install it, then start the test again")
-    why += [f"the report has no version of {name}" for name in MEASURED if name not in seen]
-    return why
+    return why + [f"the report has no version of {name}" for name in MEASURED if name not in seen]
+
+
+def snv_boxes():
+    """The boxes whose programs the test judges -> the status page of their machine service."""
+    _, boxes = mediabox_manifest.load_facts(SCRIPTS)
+    names = [f"strih-{VENUE}", f"stream-{VENUE}", *camera_active_default.active_set_from_env().split()]
+    return {name: mediabox_manifest.agent_url(boxes[name]) for name in names}
+
+
+def read_box(url):
+    try:
+        with urllib.request.urlopen(url, timeout=10) as r:
+            return json.load(r)
+    except (OSError, ValueError):
+        return None
+
+
+def not_ready(docs, want):
+    """docs: box -> its status page (None = no answer). The reasons why the test could only be refused."""
+    silent = [box for box, doc in docs.items() if not isinstance(doc, dict) or not doc.get("services")]
+    if silent:
+        return [f"{box} does not tell its versions" for box in silent]
+    return wrong_versions([f"{box}: " + ", ".join(f"{s['id']} {s['version']}" for s in doc["services"] if s.get("version"))
+                           for box, doc in docs.items()], want)
+
+
+def ready(a):
+    why = not_ready({box: read_box(url) for box, url in snv_boxes().items()}, pins())
+    for line in why:
+        print(f"  {line}")
+    print("::error::the release test could only be refused" if why else "every pin of this release runs at SNV")
+    return 1 if why else 0
 
 
 def gh(*args):
@@ -139,6 +181,7 @@ def main(argv=None):
     sub = ap.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("start")
     s.set_defaults(fn=start)
+    sub.add_parser("ready").set_defaults(fn=ready)
     m = sub.add_parser("measure")
     m.add_argument("--run-id", type=int, required=True)
     m.add_argument("--out", required=True)

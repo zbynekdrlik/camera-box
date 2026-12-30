@@ -2,13 +2,13 @@
 # the sha256 of every file camera-box sources or runs from it. scripts/lib/rig-lease.sh copies these files
 # from /opt/rig-live/<tag> into this account's own cache, checks each one and only then sources the copy.
 # A bump is a reviewed commit: scripts/rig-live-pin.sh <tag> rewrites this file from the tag on GitHub.
-tag v1.14.1
+tag v1.25.0
 77e8cc480b91eabe868db1a32fd96c520d1ebd8e3ccb7f84dc63886c4e922b23  lib/rig-lease.sh
 cd7a921942ce5817247ef64c2436b67c6a40c3f92257d37f088142871edf70cd  lease/rig_lease_holders.py
-8eb502ba62ba79db78413835ed729ba4bf816d3a52b4349ff4060d5d48aed12c  lease/rig_lease_queue.py
+42311a1f3928513f3e7ae06770fe4d5a799b659a9075a7963878c62159ab49d7  lease/rig_lease_queue.py
 8afa73a3afad84199a9cffbc7f4343fb41b5202ae021f6778fa1fdf7cc1b2a12  lease/rig_lease_refresh.py
 4ecacf2d3bd42c0915e165357a3b60cea8f1ab0116c91327b5e5d61f0f7e4d85  lease/rig_lease_resources.py
-8f1fa61dbed338cedf1576593c72534073ebd3aca15c4eafeec1acbe42256a94  lease/rig_lease_sidecar.py
+33f3b04228dd4361e698afa03e23c3d95adc9c7c52bdd178539151af8c2de48d  lease/rig_lease_sidecar.py
 619bf36aaa63f03e38a5af86db3967765de78128ddf383d42e4ef342c8da79be  lease/rig_lease_state.py
 e4051036bb01cbb79637733e8ad7976f8ba4c3483534c60a48ff5ac600d1e523  lease/rig_lease_trust.py
 4c9a0fce0adfc28392ac8c3f86ad9e6b7dbcb9699f4534dc4a55927febbaad2a  lease/rig-lease-resources.txt

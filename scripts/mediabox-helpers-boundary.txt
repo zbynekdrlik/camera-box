@@ -42,6 +42,7 @@ also | scripts/capture-release.pin | dcontroller | the vcapture release its vers
 outside | scripts/lib/rig-lease.sh | dcontroller | the rig lease client goes with the lease server; source yours before a helper that takes the lease, put it at this path for one run as a program
 outside | scripts/lib/strih-snv-deploy.sh | mediabox | the strih / stream install step archives this repo's scripts/ and systemd/ with git, so it runs from a mediabox checkout only
 
+built | scripts/camera_active_default.py | 1 | scripts/strih-boxes/*.env
 built | scripts/lib/display-owner.sh | 1 | scripts/mediabox-boxes/*.env
 built | scripts/lib/genlock-fleet-boxes.sh | 1 | scripts/strih-boxes/*.env
 built | scripts/lib/shading-release.sh | 1 | the two shading pins scripts/shading-release-boxes.txt names

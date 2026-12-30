@@ -367,7 +367,7 @@ rm -f "$S/setup-strih.rc" "$S/setup-strih.log"
   done
 ) > "$S/.runner.env" || { echo "run-setup: cannot write $S/.runner.env" >&2; exit 2; }
 UNIT="$BOX-setup-$(date +%s)"
-if ! systemd-run --unit="$UNIT" --collect --quiet bash "$0" --child; then
+if ! systemd-run --unit="$UNIT" --collect --quiet --nice=10 --property=IOSchedulingClass=idle bash "$0" --child; then
   rm -f "$S/.runner.env"
   echo "run-setup: systemd-run could not start the setup unit" >&2
   exit 2
@@ -652,6 +652,21 @@ _strih_lx_broadcast_guard() {
   _strih_lx_fail "$step" "$grc" 4 "a broadcast is LIVE on strih/stream: $(stray_session_busy_summary "$guard_err") -- refusing to stop the ${STRIH_LX_BOX} OBS; ${kept} (ONLY if the hint above names our own leftover recording -- recording ON, streaming OFF -- stop it over OBS-WS and re-run; never a live production)"
 }
 
+# _strih_lx_lease_guard -> 0 only when the run $RIG_LEASE_RUN_ID holds STRIH_LX_BOX in the rig lease, else 4 with
+# the reason. issue 1754: without it a start by mistake copied onto strih-snv while another project measured there.
+# STRIH_LX_LEASE_LIB = the client to source (tests; default scripts/lib/rig-lease.sh).
+_strih_lx_lease_guard() {
+  local holder rc=0 own="${RIG_LEASE_RUN_ID:-}"
+  [ -n "$own" ] || { _strih_lx_fail preflight 1 4 "no rig lease: take ${STRIH_LX_BOX} first and export its RIG_LEASE_RUN_ID (--plan only prints) -- nothing changed"; return; }
+  # shellcheck source=scripts/lib/rig-lease.sh
+  holder="$(. "${STRIH_LX_LEASE_LIB:-$(dirname "${BASH_SOURCE[0]}")/rig-lease.sh}" && rig_lease_atom_holder "$STRIH_LX_BOX")" || rc=$?
+  case "$rc:$holder" in
+    0:*"#$own "*) return 0 ;;
+    1:) holder="nobody holds it" ;;
+  esac
+  _strih_lx_fail preflight 1 4 "${STRIH_LX_BOX} is not under our rig lease ${own}: ${holder:-the lease could not be read} -- nothing changed"
+}
+
 _strih_lx_start_best_effort() {
   echo "# ${STRIH_LX_BOX}: starting the installed OBS best-effort so the box is not left dark" >&2
   _strih_lx_ssh "$(strih_lx_remote_start_cmd "$STRIH_LX_PREP_STAGE" "$STRIH_LX_BOX")" || true
@@ -782,6 +797,7 @@ strih_lx_apply() {
   cp -f "$w/run-setup.$box.sh" "$w/repo/run-setup.sh" \
     || { _strih_lx_fail preflight 1 4 "cannot stage the run-setup.sh of ${box} -- nothing changed"; return; }
 
+  _strih_lx_lease_guard || return
   # [preflight] the right box (a dial override must not provision another box as ${box}) ...
   out="$(_strih_lx_ssh "$(strih_lx_remote_identity_cmd)")"; rc=$?
   if [ "$rc" != 0 ] && { [ "$rc" = 255 ] || [ "$rc" = 124 ]; } && [ "$(obs_fleet_home_check "$box" 2>/dev/null)" = traveling ]; then

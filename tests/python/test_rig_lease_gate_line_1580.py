@@ -1,6 +1,6 @@
 """issue 1580 (review round 1): the camera-box gate in the line, run for real against a held temp lease.
 
-- While it waits on a live holder it beats ONE camera-box ticket (priority, its declared hold and
+- While it waits on a live holder it beats ONE camera-box ticket (its declared hold and
   reason) and removes it on every exit, so a gate that gave up never keeps the peers out.
 - A declared release is an UPPER bound: a holder may free the rig earlier. So the gate waits its
   budget while the release lies within budget + RIG_LEASE_FAILFAST_SLACK_SECS (default 900 s), and
@@ -78,7 +78,7 @@ def test_a_gate_waiting_on_a_holder_beats_its_ticket_and_leaves_the_line_on_exit
     assert "-- waiting..." in out, "a release within budget + slack is waited for, not failed fast"
     assert tickets, "the ticket must exist while the gate waits"
     [head] = [t for t in tickets[-1]["tickets"] if t["run_id"] == "run-q"]
-    assert head["repo"] == "zbynekdrlik/mediabox" and head["priority"] is True
+    assert head["repo"] == "zbynekdrlik/mediabox" and "priority" not in head
     assert head["reason"] == "camera-box full-path E2E, test run" and head["max_hold_s"] == 5400
     assert not os.path.exists(rlq.queue_path(str(lease))), "the gate removes its own ticket on exit"
     assert json.loads((lease / "holder.json").read_text())["run_id"] == "999", "the holder is untouched"
