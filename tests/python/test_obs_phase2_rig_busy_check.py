@@ -28,6 +28,15 @@ class _FakeWS:
         pass
 
 
+@pytest.fixture(autouse=True)
+def _no_live_vswitcher(monkeypatch):
+    """No test here reads the real strih: a vswitcher that cuts there answered in place of the dead OBS
+    on dev1, while CI, which cannot reach the rig, stayed green. A test that needs one sets its own."""
+    def silent(host):
+        raise OSError(f"no vswitcher in this test: {host}")
+    monkeypatch.setattr(obs_phase2, "_vswitcher_state", silent)
+
+
 def _args(strih_host=STRIH, stream_host=STREAM, password=""):
     return argparse.Namespace(strih_host=strih_host, stream_host=stream_host, password=password)
 

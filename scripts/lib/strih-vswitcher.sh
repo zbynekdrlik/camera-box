@@ -26,10 +26,8 @@
 # prefix of /etc, /usr/local and /run), OBS_BOX_ONLINE_CPUS, STRIH_DANTE_INPUT_IFACE; systemd-tmpfiles on PATH.
 # Tests: tests/python/test_strih_vswitcher_1656.py.
 
-VSWITCHER_RELEASE_REPO_URL="https://github.com/zbynekdrlik/vswitcher/releases/download"
 VSWITCHER_SHARE_GROUP=video
 VSWITCHER_RECORDINGS=/srv/_REC
-VSWITCHER_OBS_RIG=/opt/obs-genlock/bin/obs-rig
 VSWITCHER_UNITS=(vswitcher-engine.service vswitcher-live.service vswitcher-media.service vswitcher-output@.service
   vswitcher-pages.service vswitcher-server.service vswitcher-tray.service vswitcher-view.service vswitcher.target)
 # they run always, whichever program cuts
@@ -40,38 +38,15 @@ if ! declare -F ndi_adapters >/dev/null; then
   # shellcheck source=scripts/lib/ndi-adapters.sh
   . "$(dirname "${BASH_SOURCE[0]}")/ndi-adapters.sh"
 fi
+if ! declare -F released_app_fetch >/dev/null; then
+  # shellcheck source=scripts/lib/released-app.sh
+  . "$(dirname "${BASH_SOURCE[0]}")/released-app.sh"
+fi
 
 # strih_vswitcher_host -> the fact: the page's name, or none.
 strih_vswitcher_host() { strih_box_fact STRIH_VSWITCHER_HOST; }
 
-_vswitcher_pin() {
-  local file="${VSWITCHER_PIN_FILE:-${1%/}/scripts/vswitcher-release.pin}" v
-  v="$(sed -n "s/^${2}=//p" "$file" 2>/dev/null | head -n 1)"
-  [[ "$v" =~ $3 ]] || { echo "vswitcher: no valid $2 in $file (issue 1656)" >&2; return 1; }
-  printf '%s\n' "$v"
-}
-vswitcher_pin_tag() { _vswitcher_pin "$1" VSWITCHER_RELEASE_TAG '^v[0123456789]+\.[0123456789]+\.[0123456789]+$'; }
-vswitcher_pin_sha() { _vswitcher_pin "$1" VSWITCHER_LINUX_AMD64_SHA256 '^[0123456789abcdef]{64}$'; }
-
-# vswitcher_release_fetch ROOT -> the path of the pinned archive, proved by the pin's sha256. An archive already
-# in the cache needs no network. No fallback: rc 1 + a line, and nothing unproved stays.
-vswitcher_release_fetch() {
-  local root="${1:?tree required}" tag want dir file
-  tag="$(vswitcher_pin_tag "$root")" && want="$(vswitcher_pin_sha "$root")" || return 1
-  dir="${VSWITCHER_RELEASE_CACHE:-${root%/}/vswitcher-release}/$tag"
-  file="$dir/vswitcher-$tag-linux-amd64.tar.zst"
-  if [ "$(sha256sum "$file" 2>/dev/null | cut -d' ' -f1)" != "$want" ]; then
-    mkdir -p "$dir" || return 1
-    curl -fsSL --retry 3 --connect-timeout 15 -o "$file.part" \
-      "${VSWITCHER_RELEASE_URL:-$VSWITCHER_RELEASE_REPO_URL}/$tag/${file##*/}" \
-      || { rm -f "$file.part"; echo "vswitcher: the release $tag could not be downloaded (issue 1656)" >&2; return 1; }
-    if [ "$(sha256sum "$file.part" | cut -d' ' -f1)" != "$want" ]; then
-      rm -f "$file.part"; echo "vswitcher: the archive of $tag is not the pinned one (issue 1656)" >&2; return 1
-    fi
-    mv -f "$file.part" "$file" || return 1
-  fi
-  printf '%s\n' "$file"
-}
+vswitcher_pin_tag() { released_app_tag vswitcher "$1"; }
 
 # strih_vswitcher_outputs HOME -> `CONNECTOR=VIEW` per line, what OBS's HDMI output shows today; nothing without
 # a config. rc 1 on a config that is there and does not parse.
@@ -155,81 +130,31 @@ strih_vswitcher_tray_env() {
 # start is no failure to systemd, so Restart= does not try again. Only obs-rig's plain "off" (exit 1) lets them
 # start: with a broken obs-rig OBS starts (strih-obs-rig.sh), so vswitcher must not.
 strih_vswitcher_dropin_text() {
-  local hk online mask
-  hk="$(strih_box_fact STRIH_HOUSEKEEPING_CPUS)" || return 1
-  online="${OBS_BOX_ONLINE_CPUS:-$(cat /sys/devices/system/cpu/online 2>/dev/null)}"
-  if [ "$hk" = none ]; then
-    mask="$(cat "${STRIH_JXS_OBS_MASK_FILE:-/etc/strih-isolated-cpus.conf}" 2>/dev/null)"
-  else
-    mask="$(obs_box_obs_mask_from_housekeeping "" "$online" "$hk")" || return 1
-  fi
-  [ -n "$mask" ] || { echo "vswitcher: the cores of OBS on this box are unreadable (issue 1656)" >&2; return 1; }
+  local mask
+  mask="$(released_app_obs_cores vswitcher)" || return 1
   printf '%s\n' "# camera-box issue 1656: the cores OBS has on this box" "[Service]" "CPUAffinity=${mask}"
   case "$1" in vswitcher-engine.service | vswitcher-output@.service)
-    printf '%s\n' "# never together with OBS: it has the same ports and the same connector" \
-      "ExecCondition=/bin/sh -c 'systemctl --user is-active --quiet strih-obs.service && exit 1; ${VSWITCHER_OBS_RIG} allowed --state-file %S/obs-rig/state.json; [ \$\$? -eq 1 ]'" ;;
+    printf '%s\n' "# never together with OBS: it has the same ports and the same connector" "ExecCondition=${RELEASED_APP_OBS_OFF}" ;;
   esac
 }
 
-strih_vswitcher_tmpfiles_text() {
-  printf '%s\n' "# camera-box issue 1656: where vswitcher passes its pictures to other programs on this box" \
-    "d /run/vstack 0755 root root -" "d /run/vstack/share 0750 ${1:?user required} ${VSWITCHER_SHARE_GROUP} -"
-}
-
-# _strih_vswitcher_unpack ARCHIVE TAG LIB USER -> LIB/vswitcher-TAG, whole or not at all, checked against its own
-# SHA256SUMS; one that is there and proves itself stays.
-_strih_vswitcher_unpack() {
-  local archive="$1" tag="$2" lib="$3" user="$4" dir tmp group
-  dir="$lib/vswitcher-$tag"
-  if (cd "$dir" 2>/dev/null && sha256sum -c --quiet --strict SHA256SUMS) >/dev/null 2>&1; then
-    echo "  vswitcher ${tag} is unpacked in ${dir}"; return 0
-  fi
-  tmp="$(mktemp -d "$lib/.vswitcher-unpack.XXXXXX")" || return 1
-  group="$(id -gn "$user")" || { rm -rf "$tmp"; return 1; }
-  if ! tar --zstd --no-same-owner -xf "$archive" -C "$tmp" \
-      || ! (cd "$tmp/vswitcher-$tag" && sha256sum -c --quiet --strict SHA256SUMS) \
-      || ! chown -R "$user:$group" "$tmp/vswitcher-$tag"; then
-    rm -rf "$tmp"; echo "vswitcher: the archive of ${tag} could not be unpacked into ${lib} (issue 1656)" >&2; return 1
-  fi
-  [ ! -e "$dir" ] || mv "$dir" "$tmp/old" || { rm -rf "$tmp"; return 1; }
-  mv "$tmp/vswitcher-$tag" "$dir" || { rm -rf "$tmp"; return 1; }
-  rm -rf "$tmp"
-  echo "  vswitcher ${tag} unpacked into ${dir}"
-}
-
-# _strih_vswitcher_prune LIB KEEP... -> remove every other vswitcher-vX.Y.Z of LIB (450 MB each).
-_strih_vswitcher_prune() {
-  local lib="$1" d k
-  shift
-  for d in "$lib"/vswitcher-v[0123456789]*; do
-    [ -d "$d" ] && [ ! -L "$d" ] || continue
-    for k in "$@"; do [ "${d##*/}" != "$k" ] || continue 2; done
-    rm -rf "$d" && echo "  removed the older ${d##*/}"
-  done
-  return 0
-}
+strih_vswitcher_tmpfiles_text() { released_app_share_text vswitcher "$1" "$VSWITCHER_SHARE_GROUP"; }
 
 # strih_vswitcher_install ROOT HOME USER -> setup-strih step 16o. rc 1 + a stderr line on the first failure; the
 # running parts keep what they started with until somebody restarts them.
 strih_vswitcher_install() {
   local root="${1:?tree required}" home="${2:?home required}" user="${3:?user required}"
-  local host tag archive group lib before units conf u t ip fs="${STRIH_VSWITCHER_ROOT:-}"
+  local host tag archive group lib units conf u t ip fs="${STRIH_VSWITCHER_ROOT:-}"
   host="$(strih_vswitcher_host)" || return 1
   [ "$host" != none ] || { echo "  no vswitcher on this box (STRIH_VSWITCHER_HOST none)"; return 0; }
   # every text is rendered once before anything is written
   for t in engine_env media_env; do "strih_vswitcher_$t" "$home" >/dev/null || return 1; done
   strih_vswitcher_tray_env >/dev/null && strih_vswitcher_dropin_text "" >/dev/null && ip="$(strih_box_fact STRIH_IP)" || return 1
-  tag="$(vswitcher_pin_tag "$root")" && archive="$(vswitcher_release_fetch "$root")" && group="$(id -gn "$user")" || return 1
+  tag="$(vswitcher_pin_tag "$root")" && archive="$(released_app_fetch vswitcher "$root")" && group="$(id -gn "$user")" || return 1
   lib="$home/.local/lib" units="$home/.config/systemd/user" conf="$home/.config/vswitcher"
   install -d -o "$user" -g "$group" "$home/.local" "$lib" "$home/.local/state" "$home/.local/state/vswitcher" \
     "$home/.config" "$home/.config/systemd" "$units" "$conf" || return 1
-  _strih_vswitcher_unpack "$archive" "$tag" "$lib" "$user" || return 1
-  before="$(readlink "$lib/vswitcher" 2>/dev/null || true)"
-  if [ "$before" != "vswitcher-$tag" ]; then
-    ln -sfn "vswitcher-$tag" "$lib/vswitcher" && chown -h "$user:$group" "$lib/vswitcher" || return 1
-    echo "  ${lib}/vswitcher: ${before:-none} -> vswitcher-${tag}; what runs changes with its next restart"
-    [ -z "$before" ] || _strih_vswitcher_prune "$lib" "vswitcher-$tag" "$before"
-  fi
+  released_app_unpack vswitcher "$archive" "$tag" "$lib" "$user" && released_app_link vswitcher "$tag" "$lib" "$user" || return 1
   for u in "${VSWITCHER_UNITS[@]}"; do
     obs_box_write_if_changed "$units/$u" 0644 "$user:$group" vswitcher < "$lib/vswitcher/systemd/$u" || return 1
     [ "$u" != vswitcher.target ] || continue
@@ -271,14 +196,7 @@ strih_vswitcher_grade_rows() {
   [ "$host" != none ] || { echo "NOTE|(vswitcher) not on this box (STRIH_VSWITCHER_HOST none)"; return 0; }
   tag="$(vswitcher_pin_tag "$root" 2>/dev/null)" || { echo "FAIL|(vswitcher) the pin is unreadable"; return 0; }
   lib="$home/.local/lib"
-  got="$(readlink "$lib/vswitcher" 2>/dev/null || true)"
-  if [ "$got" != "vswitcher-$tag" ]; then
-    echo "FAIL|(vswitcher-release) ~/.local/lib/vswitcher is '${got:-none}', the pin is ${tag} -- re-run setup-strih.sh step 16o"
-  elif ! (cd "$lib/vswitcher" && sha256sum -c --quiet --strict SHA256SUMS) >/dev/null 2>&1; then
-    echo "FAIL|(vswitcher-release) the files of ${tag} are not the release's (SHA256SUMS) -- re-run setup-strih.sh step 16o"
-  else
-    echo "OK|(vswitcher-release) ${tag}, every file as released"
-  fi
+  released_app_grade_row vswitcher "$root" "$home" 16o
   for u in "${VSWITCHER_UNITS[@]}"; do
     t="$(strih_vswitcher_dropin_text "$u" 2>/dev/null)" || t=""
     cmp -s "$home/.config/systemd/user/$u" "$lib/vswitcher/systemd/$u" || bad="$bad $u"

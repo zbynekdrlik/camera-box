@@ -252,8 +252,7 @@ jobs:
         # Pillow + qrcode: test-only, generate REAL fixture QR codes to decode back.
         run: pip install pytest pytest-xdist websocket-client matplotlib opencv-python-headless==4.13.0.92 numpy Pillow qrcode pyyaml
 
-      # ffmpeg: scripts/youtube_leg_verdict.py (issue 1404) decodes its real-session FLAC audio
-      # fixtures and builds its synthetic test videos with ffmpeg. The SAME pinned, sha256-verified
+      # ffmpeg: the A/V measurement's tests (test_avsync_*, test_av_sync_*) read and build their videos with it. The SAME pinned, sha256-verified
       # static binary the Rust test job installs (never apt: see that step for why).
       - name: Install ffmpeg
         run: |
@@ -538,8 +537,7 @@ jobs:
     needs: [lint, test, build, security, shellcheck]
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: [self-hosted, linux, camera-lan]
-    # Share the E2E hardware-serialization slot (loopback-e2e.yml / full-path-e2e.yml's group) so a
-    # deploy NEVER restarts camera-box mid-E2E. cancel-in-progress:false = queue, never cancel.
+    # One deploy to the cameras at a time. cancel-in-progress:false = queue, never cancel.
     concurrency:
       group: loopback-e2e-hardware
       cancel-in-progress: false

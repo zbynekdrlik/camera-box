@@ -951,6 +951,8 @@ step "16o" "vswitcher (issue 1656): the pinned release, its user units and its .
 strih_vswitcher_install "${HERE}/.." "$USER_HOME" "$DESKTOP_USER" || fail "issue 1656: vswitcher could not be installed (above)"
 strih_intercom_vswitcher_install "${HERE}/.." || fail "issue 1658: the intercom hub for vswitcher could not be installed (above)"
 strih_bkshading_picture_install "${HERE}/.." "$DESKTOP_USER" || fail "issue 1660: shading's picture program could not be installed (above)"
+step "16p" "streamer (issue 1744): the pinned release beside OBS, switched off -- stream role"
+stream_streamer_install "${HERE}/.." "$USER_HOME" "$DESKTOP_USER" || fail "issue 1744: streamer could not be installed (above)"
 
 step 17 "Final verification (verify-strih.sh acceptance gate)"
 if [ -x "${HERE}/verify-strih.sh" ]; then

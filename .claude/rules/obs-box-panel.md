@@ -1,5 +1,8 @@
 ---
 paths:
+  - "packaging/tint2/**"
+  - "scripts/lib/obs-box-tint2.sh"
+  - "scripts/tint2-release.pin"
   - "scripts/lib/obs-box-panel.sh"
   - "scripts/obs_box_kbd_layout.py"
   - "scripts/obs_box_recordings.py"
@@ -21,6 +24,12 @@ Everything lives in `scripts/lib/obs-box-panel.sh`:
 - `obs_box_panel_install` is setup-strih step 16h (write-if-changed, enable, try-restart a running panel,
   never a start);
 - `obs_box_panel_grade_rows` is verify-strih item 44 (`OBS_BOX_PANEL_ROWS` rows, the count is pinned).
+
+**tint2 is our own package (issue 1749), never Ubuntu's.** Ubuntu's 17.0.1 dies with signal 11 when a tray program
+ends just as its icon is embedded (42 core dumps on stream-snv in ten days), and newer versions have the same loop.
+`packaging/tint2/` has the one patch, the build and `try.sh`, which has to kill the stock program and must not kill
+ours; a push that changes it builds and releases it (`tint2.yml`). For a new version change it in `build.sh`,
+`tint2.yml` and `scripts/tint2-release.pin`, whose sha256 follows the published release. The package is held on the box.
 
 **An xfce box (issue 1466, `STRIH_DESKTOP=xfce`) runs xfce4-panel instead:** step 16h keeps tint2's
 files, DISABLES its unit and renders the xfce4-panel from the SAME launcher list

@@ -1,0 +1,33 @@
+name: tint2
+
+# issue 1749: the panel of the OBS boxes with our one patch, until Ubuntu has it. A push that changes packaging/tint2
+# builds and tries it; the release is made once per version, and scripts/tint2-release.pin names its sha256.
+on:
+  push:
+    branches: [dev]
+    paths: ['packaging/tint2/**', '.github/workflows/tint2.yml']
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    name: Build and try the package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build it on the boxes' system
+        run: |
+          set -euo pipefail
+          mkdir out
+          docker run --rm -v "$PWD:/src" ubuntu:26.04 /src/packaging/tint2/build.sh /src/out
+      - name: Publish it when this version is new
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: tint2-17.0.1-mediabox1
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then echo "$TAG is published already"; exit 0; fi
+          gh release create "$TAG" out/* --latest=false --target "$GITHUB_SHA" --title "tint2 17.0.1, mediabox 1" \
+            --notes "Ubuntu's tint2 17.0.1-1.2build1 plus packaging/tint2/systray-removed-icon.patch (issue 1749): a tray program that ends does not end the panel."

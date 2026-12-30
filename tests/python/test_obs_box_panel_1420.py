@@ -5,7 +5,9 @@ Owner 13.10.2026: "a nevieme mat pod linuxom nejaku listu s tray ikonkami/appkam
 gets it; after the live look: "1 mame mat jeden typ linux pracovnych zariadeni" (one Linux workstation type). These tests pin the declared config, the install (write-if-changed, enable, never a
 start), the autostart line, the four verify rows and the setup / verify wiring.
 """
+import hashlib
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -140,8 +142,17 @@ class Box:
         self.state = tmp / "state"
         self.state.mkdir()
         _exec(self.bin / "apt-get", '#!/bin/bash\necho "apt-get $*" >> %s\ntouch %s/installed\n' % (self.log, self.state))
-        _exec(self.bin / "dpkg-query", '#!/bin/bash\n[ -e %s/installed ] && printf "install ok installed"\nexit 0\n'
+        # issue 1749: tint2 is asked for its version too, and comes from a pinned package that lies ready here
+        _exec(self.bin / "dpkg-query", '#!/bin/bash\n[ -e %s/installed ] || exit 0\n'
+              'case "$*" in *Version*) printf "installed 17.0.1-1+mediabox1";; *) printf "install ok installed";; esac\n'
               % self.state)
+        _exec(self.bin / "apt-mark", "#!/bin/bash\nexit 0\n")
+        deb = tmp / "tint2" / "tint2-17.0.1-mediabox1-linux-amd64.deb"
+        deb.parent.mkdir()
+        deb.write_bytes(b"deb")
+        self.tint2_pin = tmp / "tint2" / "pin"
+        self.tint2_pin.write_text("TINT2_RELEASE_TAG=tint2-17.0.1-mediabox1\nTINT2_RELEASE_VERSION=17.0.1-1+mediabox1\n"
+                                  "TINT2_RELEASE_SHA256=%s\n" % hashlib.sha256(b"deb").hexdigest())
         _exec(self.bin / "systemctl", '#!/bin/bash\necho "systemctl $*" >> %s\n'
               'case "$*" in *is-enabled*) cat %s/en 2>/dev/null;; *is-active*) cat %s/act 2>/dev/null;;'
               ' *MainPID*) cat %s/pid 2>/dev/null;; esac\nexit 0\n' % (self.log, self.state, self.state, self.state))
@@ -167,6 +178,7 @@ class Box:
 
     def env(self):
         return {"PATH": "%s:%s" % (self.bin, os.environ["PATH"]), "STRIH_SESSION_APPS_EUID": "1000",
+                "OBS_BOX_TINT2_PIN_FILE": str(self.tint2_pin), "OBS_BOX_TINT2_CACHE": str(self.tint2_pin.parent),
                 "OBS_BOX_PANEL_PROC": str(self.proc),
                 "OBS_BOX_PANEL_SYS_UNIT_DIR": str(self.tmp / "no-sys-units"),
                 "OBS_BOX_PANEL_RUSTDESK_BIN": str(self.tmp / "no-rustdesk"),
@@ -206,7 +218,7 @@ def test_install_writes_config_and_unit_enables_and_never_starts(box):
     unit = box.home / ".config" / "systemd" / "user" / "obs-box-panel.service"
     assert unit.read_bytes() == (REPO / "systemd" / "obs-box-panel.service").read_bytes()
     calls = box.calls()
-    assert "apt-get install -y tint2" in calls
+    assert re.search(r"^apt-get install -y .*/tint2-17\.0\.1-mediabox1-linux-amd64\.deb$", calls, re.M)
     assert "systemctl --user enable obs-box-panel.service" in calls
     assert " start " not in calls.replace("try-restart", "")
 

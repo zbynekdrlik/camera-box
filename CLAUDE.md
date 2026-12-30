@@ -29,7 +29,7 @@ python3 -m pytest tests/python/<file>
 - The root package holds only tests. A failing test binary makes `cargo test` skip the rest, so run the whole suite again after every fix.
 - CI publishes the pinned camera program and its tools as artifacts; deploys use those, never a local build. A merge to `main` deploys to the cameras through the CI job `deploy-fleet`.
 - To change the camera program or a measuring tool, change vstack, then move the pin `scripts/capture-release.pin`.
-- The test of the whole path on the real rig runs at dcontroller. A release waits for its verdict (`release-test` in `ci.yml`), and it measures what RUNS on the rig, so deploy first → `release-test-gate.md`
+- The test of the whole path on the real rig runs at dcontroller. A release waits for its verdict (`release-test` in `ci.yml`), and it measures what RUNS on the rig, so deploy first → `release-test-gate.md`. Our own test (`recording-e2e.sh`, `full-path-e2e.yml`) went with 2.4.2: a rule that names it tells why something is as it is, not what to run
 - A deploy worked when the box reports the pinned version and its feed is measured good; `.claude/skills/ops` has the checks.
 
 ## Rules for every ticket
@@ -66,7 +66,7 @@ Rules:
 - Camera box: capture → capture-phase-tracker.md, camera-test-settings.md, cambox-autofocus.md, optical-chain-health-watchdog.md
 - Camera box: sending → jxs-link.md, genlock-emit-gate-pacing.md, emit-gate-skip-triage.md, cambox-egress-pacing.md, ndi-send-stagger.md, cambox-video-stats.md
 - Camera box: system → ro-window.md, provisioning-scripts.md, realtime-isolation.md, cambox-remote-logging.md, camera-box-deadman.md, udev-device-ownership.md, cameraman-preview-source.md, vdisplay-install.md, mediabox-status.md, mediabox-helpers.md
-- Intercom, shading, tally, vswitcher → cambox-intercom-service.md, bkshading.md, strih-tally.md, strih-https.md, strih-vswitcher.md
+- Intercom, shading, tally, vswitcher, streamer → cambox-intercom-service.md, bkshading.md, strih-tally.md, strih-https.md, strih-vswitcher.md, stream-streamer.md
 - cam2 test picture → cam2-painter-lifecycle.md, presenter-drm-selection.md, fb0-blank-on-teardown.md, burn-target-enumeration.md, burn-hold-uniqueness.md
 - Clock → dantesync-fleet.md, dantesync-fleet-upgrade.md, dantesync-clock-offset-gate.md, dantesync-clock-alert-watchdog.md, dantesync-version-reading.md, dsync-rename.md, resolume-dantesync.md, nic-swap-timesync-recovery.md, dscp-nft-provisioning.md
 - Network → netcfg-rules.md, nic-standard.md, network-reach-watchdog.md, wake-on-lan.md, win-ssh-vs-mcp.md

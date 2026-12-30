@@ -1747,6 +1747,11 @@ if ! declare -F strih_vswitcher_install >/dev/null; then
   # shellcheck source=scripts/lib/strih-vswitcher.sh
   . "$(dirname "${BASH_SOURCE[0]}")/strih-vswitcher.sh"
 fi
+# issue 1744: streamer beside the OBS of a stream box, installed and not started (setup step 16p + verify item 52)
+if ! declare -F stream_streamer_install >/dev/null; then
+  # shellcheck source=scripts/lib/stream-streamer.sh
+  . "$(dirname "${BASH_SOURCE[0]}")/stream-streamer.sh"
+fi
 # issue 1658: the intercom hub of vswitcher, beside the one of OBS (setup step 16o + verify item 51)
 if ! declare -F strih_intercom_vswitcher_install >/dev/null; then
   # shellcheck source=scripts/lib/strih-intercom-vswitcher.sh
