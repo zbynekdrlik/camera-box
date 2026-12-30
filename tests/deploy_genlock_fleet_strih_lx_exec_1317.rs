@@ -1612,7 +1612,10 @@ fn strih_lx_touches_no_box_without_our_own_lease_1754() {
     for (env, said) in [
         (("RIG_LEASE_RUN_ID", ""), "RIG_LEASE_RUN_ID"),
         (("STUB_LEASE_HOLDER", ""), "nobody holds it"),
-        (("STUB_LEASE_HOLDER", "test-run-2"), "someone/else#test-run-2"),
+        (
+            ("STUB_LEASE_HOLDER", "test-run-2"),
+            "someone/else#test-run-2",
+        ),
     ] {
         let r = run_exec(&[env]);
         assert_eq!(r.code, 4, "{env:?}\nout={}\nerr={}", r.out, r.err);
