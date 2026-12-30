@@ -35,7 +35,7 @@ class Box:
         self.site = tmp / "dante-input.site.conf"
         self.site.write_text("RX2=R|desk-x|STREAM master R\nRX1=L|desk-x|STREAM master L\nRX3=M|cam2|marker\n")
         self.tool("systemd-tmpfiles", "exit 0")
-        self.tool("dpkg-query", 'grep -qx "${@: -1}" "%s" 2>/dev/null || echo installed' % (tmp / "missing"))
+        self.tool("dpkg-query", 'grep -qx "${@: -1}" "%s" 2>/dev/null || { cat "%s" 2>/dev/null; echo "amd64 installed"; }' % (tmp / "missing", tmp / "i386"))
         self.tool("apt-get", 'echo "$*" >> "%s"' % (tmp / "apt.log"))
 
     def tool(self, name, body):
@@ -220,3 +220,13 @@ def test_setup_installs_it_and_verify_grades_it():
     setup, verify = ((REPO / "scripts" / n).read_text() for n in ("setup-strih.sh", "verify-strih.sh"))
     assert setup.index("\nstrih_vswitcher_install ") < setup.index("\nstream_streamer_install ") < setup.index("step 17 ")
     assert "\nstream_streamer_grade_report " in verify
+
+
+def test_a_library_that_is_there_for_i386_too_is_not_missing(box):
+    """stream-snv 30.12.2026: libgbm1 for both architectures, and verify-strih called it missing. The one of i386 alone is."""
+    (box.tmp / "i386").write_text("i386 installed\n")
+    assert box.install().returncode == 0
+    assert not (box.tmp / "apt.log").exists()
+    box.tool("dpkg-query", "echo 'i386 installed'")
+    box.install()
+    assert "libgbm1" in (box.tmp / "apt.log").read_text()
