@@ -150,7 +150,7 @@ def test_obs_goes_on_with_the_broadcast_of_streamer(stream, was, goes_on):
 def test_a_broadcast_that_obs_does_not_begin_is_said(stream):
     assert stream.run("streamer").returncode == 0
     r = stream.run("obs", live=True, obs_refuses=True)
-    assert r.returncode == 1 and "broadcast" in r.stderr and stream.running == [OBS]
+    assert r.returncode == 4 and "broadcast" in r.stderr and stream.running == [OBS]
 
 
 def test_no_broadcast_where_streamer_had_none_to_hand_over(stream):
