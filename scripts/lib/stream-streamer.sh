@@ -28,6 +28,8 @@ STREAMER_PARTS=(streamer-engine.service streamer-ndi.service streamer-out.servic
   streamer-tray.service streamer-view.service)
 STREAMER_UNITS=("${STREAMER_PARTS[@]}" streamer.target streamerpages.slice)
 STREAMER_SHARE_GROUP=video
+# who may change a running broadcast; dcontroller-page is only the press a person confirmed in its page (streamer issue 30)
+STREAMER_PEOPLE="companion,page,dcontroller-page"
 STREAMER_KEEP_FREE_GB=20   # the recordings lie on the disk of the system
 # Chromium of streamer-pages, then the icon (streamer docs/INSTALL.md)
 STREAMER_PACKAGES=(libasound2t64 libatk-bridge2.0-0t64 libatspi2.0-0t64 libcairo2 libcups2t64 libgbm1 libnss3
@@ -74,7 +76,7 @@ stream_streamer_engine_env() {
     [[ "$v" =~ ^[0123456789]+$ ]] || { echo "streamer: a port or a delay of ${box} is '${v}', not a number (STRIH_JXS_PROGRAM_*, STRIH_PROGRAM_AUDIO_SYNC_MS)" >&2; return 1; }
   done
   printf '%s\n' "# mediabox issue 1744, written by setup-strih step 16p from the facts of this box" \
-    "OPTIONS=--box ${box} --restreamer ${OBS_BOX_STREAM_RTMP_SERVER}/${key} --strih ${strih} --listen 0.0.0.0:${port} --hold-ms ${hold} --latency-ms ${latency} --sound-ms ${sound} --dante ${iface} --dante-name ${box}-streamer --keep-free-gb ${STREAMER_KEEP_FREE_GB}${sends} --hears ${hears}"
+    "OPTIONS=--box ${box} --restreamer ${OBS_BOX_STREAM_RTMP_SERVER}/${key} --strih ${strih} --listen 0.0.0.0:${port} --hold-ms ${hold} --latency-ms ${latency} --sound-ms ${sound} --dante ${iface} --dante-name ${box}-streamer --people ${STREAMER_PEOPLE} --keep-free-gb ${STREAMER_KEEP_FREE_GB}${sends} --hears ${hears}"
 }
 stream_streamer_out_env() {
   printf '%s\n' "# mediabox issue 1744, written by setup-strih step 16p" "FOLDER=$1"
