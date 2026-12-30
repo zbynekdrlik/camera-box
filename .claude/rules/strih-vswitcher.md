@@ -58,3 +58,11 @@ which program cuts, and a new version runs only after `systemctl --user restart 
   the private `/usr/lib/nstack/libnstack.so` put on the box by hand, and `ndi.adapters.allowed = [STRIH_IP]` in both
   NDI configs. OBS reads the user's one too, from its next start. The way back: take the line out, restart
   `vswitcher.target`. What vswitcher sends still goes through `/usr/lib/ndi`.
+
+## The page in a window, the mode of a screen (issue 1760)
+
+- `STRIH_VSWITCHER_PAGE_WINDOW=yes` (strih-pp only) adds `vswitcher-page-app.service` to the windows of step 16d. On 30.12.2026 vswitcher
+  started it there by hand as a TRANSIENT unit of the same name, which hides the installed file: `systemctl --user stop` it before the first install.
+- With that window the native one (`vswitcher-view.service`) stays disabled: `strih-cutter vswitcher` leaves it out, the grade fails on it.
+- `STRIH_VSWITCHER_SCREEN_MODES` is for a screen behind a converter that loses the signal in its own mode.
+- The sound of the vestibule TV is never delayed to fit the picture (owner 14.10.2026): the hall is heard there too.

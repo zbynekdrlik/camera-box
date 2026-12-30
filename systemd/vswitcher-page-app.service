@@ -1,0 +1,24 @@
+[Unit]
+# issue 1760 (owner 30.12.2026) -- vswitcher's page as an app window on the operator's screen, only on a strih with
+# STRIH_VSWITCHER_PAGE_WINDOW=yes: the panel program of the shading and dcontroller windows (scripts/bkshading_panel_app.py).
+# Installed by setup-strih.sh step 16d (scripts/lib/strih-session-apps.sh); step 16o adds the cores OBS has.
+Description=vswitcher: the page in a window on the operator's screen (issue 1760)
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+Environment=DISPLAY=:0
+ExecStart=/usr/bin/python3 /usr/local/bin/bkshading_panel_app.py --title "vswitcher stránka" --prgname vswitcher-page-app --url http://localhost:8780/
+Restart=always
+RestartSec=3
+# Only what nothing else wants: with a share of its own it made four camera pictures late (30.12.2026). No CPUWeight=: one
+# weight gives every other service of the user the same share as the engine.
+Nice=10
+CPUSchedulingPolicy=idle
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=vswitcher-page-app
+
+[Install]
+# openbox never reaches graphical-session.target: the kiosk autostart starts this unit at every login.
+WantedBy=graphical-session.target

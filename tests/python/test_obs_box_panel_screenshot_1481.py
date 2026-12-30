@@ -134,7 +134,7 @@ def test_the_launcher_appears_only_where_flameshot_is_installed(tmp_path):
            "OBS_BOX_PANEL_DISCORD_BIN": str(tmp_path / "x"), "OBS_BOX_PANEL_SHOT_BIN": str(tmp_path / "flameshot")}
     for box in ("stream-pp", "strih-pp"):
         r = _bash('obs_box_panel_launchers "$1"', str(home), env=env, box=box)
-        assert [ln.split("|")[0] for ln in r.stdout.splitlines()] == ["power"], r.stdout
+        assert [ln.split("|")[0] for ln in r.stdout.splitlines()] == ["power"] + (["streamer"] if box.startswith("stream") else []), r.stdout
     _exec(tmp_path / "flameshot", "#!/bin/sh\n")
     for box in ("stream-pp", "strih-pp"):       # every role (one Linux workstation type)
         r = _bash('obs_box_panel_launchers "$1"', str(home), env=env, box=box)

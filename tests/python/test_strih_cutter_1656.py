@@ -132,6 +132,17 @@ def test_to_vswitcher_and_back(strih):
     assert not list(strih.dropins.iterdir()) and w["tally_restarts"] == 2
 
 
+@pytest.mark.parametrize("page", [True, False])
+def test_the_operators_monitor_gets_one_window_of_vswitcher(strih, page):
+    """issue 1760 (owner 30.12.2026): where the page is a window, the native one stays off; elsewhere it is the only one."""
+    if page:
+        (strih.home / ".config/systemd/user/vswitcher-page-app.service").write_text("")
+    assert strih.run("vswitcher").returncode == 0
+    w = strih.get()
+    assert ("vswitcher-view.service" in w["enabled"]) is not page
+    assert "vswitcher-pages.service" in w["enabled"]
+
+
 @pytest.mark.parametrize("fault", ["engine_broken", "engine_restarts"])
 def test_a_vswitcher_that_does_not_come_up_gives_the_picture_back_to_obs(strih, fault):
     strih.set(**{fault: True})

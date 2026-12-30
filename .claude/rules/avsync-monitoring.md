@@ -100,17 +100,13 @@ The full text of this rule is in `.claude/rules-reference/avsync-monitoring.md`,
     - 668: The report fetch seam `AVSYNC_REPORT_FETCH_CMD` receives the venue as `$1`.
   - 670: Rollout order (supervisor) -- dev2 FIRST, before the merge reaches dev1's checkout
   - 685: Tests
-- 693: The A/V message = one sentence, the knob is the program VIDEO delay (issue 1591)
-  - 699: **The text** (`knob_advice(offset_ms, knob_input, current_ms)`, byte-identical in `av_sync_measure.py` (standalone on dev2) and…
-  - 703: **The sign:** SyncNet `offset = vshift - argmin`, image i matches audio i - offset: + = audio leads, - = the sound is late.
-  - 706: **No guessed target:** the current value comes from the OBS pager state (`obs_onair_change.read_pin`, `--pins-state/--pins-box`…
-  - 709: A clip from before a delay change never counts
-  - 712: **The knob input** = `avsync_venue_video_input VENUE`: `JXS PGM src` when the box fact `STRIH_JXS_PROGRAM_PORT` is a port, else `NDI 2ME…
-  - 715: "neistota" is added only when the window's clips spread over more than 80 ms (two SyncNet frames).
-  - 716: **Rollout:** re-run `scripts/avsync-dev2-install.sh --install` from the merged checkout (it ships the measurer, `av_sync_measure.py`, the…
-  - 719: Tests: `tests/python/test_avsync_message_1591.py` (text, sign), `test_avsync_knob_advice_1459.py` (plumbing).
-  - 720: Sourcing the measurer in a test:
-  - 724: Router entry (moved from CLAUDE.md, issue 1552)
+- 693: The A/V message = one sentence that says what is wrong, no advice (issues 1591, 1766)
+  - 699: The text (`offset_sentence`) and its two files
+  - 701: The sign, and the new sound offset from it
+  - 703: A clip from before a change never counts
+  - 706: A saved value wins over the setup
+  - 710: Sourcing the measurer in a test:
+  - 714: Router entry (moved from CLAUDE.md, issue 1552)
 
 <!-- rules-split 13ecce74 5d2106f1 7d5786e6 5989d65e fbfccbe1 9ce6bc9e 9fec0de0 7a88b102 1d70cb5a e0be045e d5355686 adac262c 099dbf4b 22f483e0 b1d4fcde 74d2ccba 0be9eab0 82f22af4 862e40da f7b44f5c 1cf8e7cc 431ad7a4 15ecdb20 d9dd1da0 8b1a2bca 70dac376 e90d764b d4056dc2 7121ff33 7c32d6e6 0b4eb6d1 a4e3f4e3 e833784c 571a8bc3 85efb4d8 62ecd892 e647eea6 ff9b7026 6fbb0dff -->
 
@@ -124,7 +120,7 @@ The full text of this rule is in `.claude/rules-reference/avsync-monitoring.md`,
 
 - **`GET http://10.77.9.12:9898/api/status`** (issue 1642, `scripts/avsync_status.py`, unit `avsync-status`):
   both venues for dcontroller. `no-signal` stays ok there, because a stopped stream looks the same as a stream
-  that cannot be read. The alarms for a reading over the limit and for a measurement that does not run are
+  that cannot be read. A silent clip under `PRE` or `POST` is `no-signal` too (issue 1761). The alarms for a reading over the limit and for a measurement that does not run are
   dcontroller's (issue 1642, both raised for real in the service of 27.12.2026).
 - **One SyncNet run at a time on dev2:** `run_measure` takes the shared flock
   (`avsync_measure_lock_path`, in the clip dir), waiting up to the 180 s cap for the other venue's run;
@@ -167,32 +163,22 @@ The full text of this rule is in `.claude/rules-reference/avsync-monitoring.md`,
 measurer per venue, the symlink, the flock, the template, the installer),
 `test_avsync_report_post_1642.py` (the report program over both venues).
 
-# The A/V message = one sentence, the knob is the program VIDEO delay (issue 1591)
+# The A/V message = one sentence that says what is wrong, no advice (issues 1591, 1766)
 
-On 12.12.2026 the operator read `ZNIZ 'mbc' sync offset o 120` and moved the program video delay the
-wrong way on air (893 -> 773). The issue-1459 audio knob is gone: the audio keeps its delay for the
-sample resend reserve, the operator always turns `JXS PGM src`.
+On 12.12.2026 the operator read `ZNIZ 'mbc' sync offset o 120` and moved the program video delay the wrong way on
+air. Since 30.12.2026 dcontroller has a button that moves the SOUND (dcontroller issue 457), so no text of ours names a
+setting: whoever followed it as well would end on the other side.
 
-- **The text** (`knob_advice(offset_ms, knob_input, current_ms)`, byte-identical in `av_sync_measure.py`
-  (standalone on dev2) and `avsync_lineup.py`, which `avsync_report.py` imports):
-  `Zvuk mešká za obrazom o 120 ms: na stream OBS treba PRIDAŤ 120 ms oneskorenia obrazu „JXS PGM src“,
-  z 893 ms na 1013 ms.` / `Obraz mešká za zvukom o 80 ms: … UBRAŤ 80 ms …, z 893 ms na 813 ms.`
+- **The text** (`offset_sentence(offset_ms)`, byte-identical in `av_sync_measure.py` (standalone on dev2) and
+  `avsync_lineup.py`, which `avsync_report.py` imports): `Zvuk mešká za obrazom o 120 ms.` / `Obraz mešká za zvukom o 80 ms.`
 - **The sign:** SyncNet `offset = vshift - argmin`, image i matches audio i - offset: + = audio leads, - =
-  the sound is late. A larger `genlock_latency_ms` shows an OLDER frame = the picture later. So
-  `target = current - offset`. Never edit it without `tests/python/test_avsync_message_1591.py`.
-- **No guessed target:** the current value comes from the OBS pager state (`obs_onair_change.read_pin`,
-  `--pins-state/--pins-box`, obs-change-watchdog.md). Not readable or older than 5 min = the message says
-  so and gives only the change; a target outside 3..2000 ms is never proposed.
-- **A clip from before a delay change never counts** (`KNOB_SETTLE_S` 240 s after the last change: the
-  dev2 record is written after the grab and SyncNet). Old clips + the new value would ask for 1133
-  after a correct 893 -> 1013. Same rule in the report, the END and the lineup offset alarm.
-- **The knob input** = `avsync_venue_video_input VENUE`: `JXS PGM src` when the box fact
-  `STRIH_JXS_PROGRAM_PORT` is a port, else `NDI 2ME PGM`. dev2 prints the same sentence without a value
-  (it cannot know it); dev1 never copies the dev2 text.
+  the sound is late. So the new sound offset = the old one + offset (30.12.2026: 364 - 80 = 284, then 18 readings of 0).
+- **A clip from before a change never counts** (`KNOB_SETTLE_S` 240 s after the last change of the picture's delay or
+  the sound's offset, `obs_onair_change.last_change` from the pager's state; `avsync_venue_video_input` names the input).
 - "neistota" is added only when the window's clips spread over more than 80 ms (two SyncNet frames).
-- **Rollout:** re-run `scripts/avsync-dev2-install.sh --install` from the merged checkout (it ships the
-  measurer, `av_sync_measure.py`, the libs and the fact files; the template unit needs no change).
-  Until then dev2 logs the old text; no dev1 message uses it.
+- **A saved value wins over the setup:** OBS's `/api/config` over the seed (`obs_rig_seed.py`), streamer's saved `soundMs`
+  over `--sound-ms`. `STRIH_PROGRAM_AUDIO_SYNC_MS` is only the first value of a new box; OBS and streamer keep one each.
+- **Rollout:** re-run `scripts/avsync-dev2-install.sh --install` from the merged checkout.
 - Tests: `tests/python/test_avsync_message_1591.py` (text, sign), `test_avsync_knob_advice_1459.py` (plumbing).
 - **Sourcing the measurer in a test:** `avsync-measure-dev2.sh` parses its own argv even when sourced,
   so a `bash -c 'script' harness A B` that passes values as positional args must take them first and

@@ -105,7 +105,7 @@ def test_the_program_sender_and_venue_close_the_fact_list():
                             "STRIH_RECORDINGS_KEEP_FREE_GB",
                             "STRIH_JXS_PROGRAM_RESEND", "STRIH_JXS_CAMERA_RESEND",
                             "STRIH_JXS_SEND_NICE", "STRIH_JXS_SEND_SLICE_100US",
-                            "STRIH_JXS_CAMERA_SENDER_BIND", "STRIH_X_OPERATOR_OUTPUT", "STRIH_VSWITCHER_HOST", "STRIH_VSWITCHER_DANTE_LABELS", "STRIH_SHADING_LIGHTS_URL", "STRIH_POWER_LIMIT_W"]  # issue 1424 the operator monitor; issues 1553 pacing, 1569 audio sync offset, 1565 recordings keep, 1553 program + camera resend, 1553 sender nice + slice, 1561 camera sender bind
+                            "STRIH_JXS_CAMERA_SENDER_BIND", "STRIH_X_OPERATOR_OUTPUT", "STRIH_VSWITCHER_HOST", "STRIH_VSWITCHER_DANTE_LABELS", "STRIH_SHADING_LIGHTS_URL", "STRIH_POWER_LIMIT_W", "STRIH_VSWITCHER_PAGE_WINDOW", "STRIH_VSWITCHER_SCREEN_MODES"]  # issue 1424 the operator monitor; issues 1553 pacing, 1569 audio sync offset, 1565 recordings keep, 1553 program + camera resend, 1553 sender nice + slice, 1561 camera sender bind
 
 
 def test_stream_pp_loads_as_the_stream_role(boxes):
@@ -202,8 +202,9 @@ def test_strih_pp_keeps_every_session_app_and_lists_the_pp_boxes(boxes):
                                   "dcontroller-panel-app.service",  # issue 1590: the dcontroller window
                                   "companion-satellite.service", "strih-satellite-watch.timer",
                                   "dsync-tray.service", "strih-display-watch.service", "dtray.service",
-                                  "intercom-tray.service"]  # issue 1542: the intercom tray, strih role only
-    assert a["ROWS"] == "16"  # issue 1590: + the dcontroller unit row and its window row
+                                  "intercom-tray.service",  # issue 1542: the intercom tray, strih role only
+                                  "vswitcher-page-app.service"]  # issue 1760: only where the facts say so
+    assert a["ROWS"] == "18"  # issue 1590: + the dcontroller unit row and its window row
     assert a["PINNED"] == "10.77.8.204,10.77.8.202"
 
 

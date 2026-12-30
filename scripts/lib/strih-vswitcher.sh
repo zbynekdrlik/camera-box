@@ -14,6 +14,7 @@
 #                (strih_jxs_program_target), the connectors + views of OBS's own drm-output.json
 #   media.env    /srv/_REC, the room kept free there (STRIH_RECORDINGS_KEEP_FREE_GB) and the `*-vswitcher` device of STRIH_DANTE_DEVICES (its slot from the ARC port)
 #   tray.env     the page's name
+#   output-<connector>.env  the mode of a screen that cannot take its own (STRIH_VSWITCHER_SCREEN_MODES, issue 1760)
 #   /etc/tmpfiles.d/vswitcher-share.conf  /run/vstack/share for the group `video` (the desktop user is in it;
 #                a service that reads the pictures gets SupplementaryGroups=video)
 #   /usr/local/bin/strih-cutter  the change between OBS and vswitcher (scripts/strih-cutter.sh)
@@ -125,6 +126,16 @@ strih_vswitcher_tray_env() {
   printf '%s\n' "# camera-box issue 1656, written by setup-strih step 16o" "OPTIONS=--url https://${host}"
 }
 
+# strih_vswitcher_modes -> `CONNECTOR=WxH@Hz` per line, the screens of this box with a mode of their own (issue 1760).
+strih_vswitcher_modes() {
+  local m
+  m="$(strih_box_fact STRIH_VSWITCHER_SCREEN_MODES)" || return 1
+  [ "$m" = none ] || tr ' ' '\n' <<< "$m"
+}
+strih_vswitcher_output_env() {
+  printf '%s\n' "# camera-box issue 1760, written by setup-strih step 16o: this screen loses the signal in its own mode" "OPTIONS=--mode $1"
+}
+
 # strih_vswitcher_dropin_text UNIT -> the drop-in: the cores OBS has (every online CPU but the housekeeping ones),
 # and for the parts that take the cameras' ports or the connector the refusal while OBS has them. A refused
 # start is no failure to systemd, so Restart= does not try again. Only obs-rig's plain "off" (exit 1) lets them
@@ -160,6 +171,15 @@ strih_vswitcher_install() {
     [ "$u" != vswitcher.target ] || continue
     install -d -o "$user" -g "$group" "$units/$u.d" || return 1
     obs_box_write_if_changed_rendered "$units/$u.d/10-camera-box.conf" 0644 "$user:$group" vswitcher strih_vswitcher_dropin_text "$u" || return 1
+  done
+  if [ "$(strih_box_fact STRIH_VSWITCHER_PAGE_WINDOW)" = yes ]; then   # its unit is a window of step 16d
+    install -d -o "$user" -g "$group" "$units/$STRIH_VSWITCHER_PAGE_UNIT.d" || return 1
+    obs_box_write_if_changed_rendered "$units/$STRIH_VSWITCHER_PAGE_UNIT.d/10-camera-box.conf" 0644 "$user:$group" vswitcher \
+      strih_vswitcher_dropin_text "$STRIH_VSWITCHER_PAGE_UNIT" || return 1
+  fi
+  t="$(strih_vswitcher_modes)" || return 1
+  for u in $t; do
+    obs_box_write_if_changed_rendered "$conf/output-${u%%=*}.env" 0644 "$user:$group" vswitcher strih_vswitcher_output_env "${u#*=}" || return 1
   done
   obs_box_write_if_changed_rendered "$conf/engine.env" 0644 "$user:$group" vswitcher strih_vswitcher_engine_env "$home" || return 1
   obs_box_write_if_changed_rendered "$conf/media.env" 0644 "$user:$group" vswitcher strih_vswitcher_media_env "$home" || return 1
@@ -206,8 +226,15 @@ strih_vswitcher_grade_rows() {
     t="$("strih_vswitcher_${f}_env" "$home" 2>/dev/null)" || t=""
     [ -n "$t" ] && [ "$(cat "$home/.config/vswitcher/$f.env" 2>/dev/null)" = "$t" ] || bad="$bad $f.env"
   done
+  for u in $(strih_vswitcher_modes 2>/dev/null); do
+    [ "$(cat "$home/.config/vswitcher/output-${u%%=*}.env" 2>/dev/null)" = "$(strih_vswitcher_output_env "${u#*=}")" ] || bad="$bad output-${u%%=*}.env"
+  done
+  if [ "$(strih_box_fact STRIH_VSWITCHER_PAGE_WINDOW 2>/dev/null)" = yes ] \
+      && [ -L "$home/.config/systemd/user/vswitcher.target.wants/vswitcher-view.service" ]; then
+    bad="$bad vswitcher-view.service(a second window: systemctl --user disable --now it)"
+  fi
   cmp -s "$fs/usr/local/bin/strih-cutter" "${root%/}/scripts/strih-cutter.sh" || bad="$bad strih-cutter"
-  if [ -z "$bad" ]; then echo "OK|(vswitcher-config) the units, their drop-ins, strih-cutter and the three .env files are as the facts say"
+  if [ -z "$bad" ]; then echo "OK|(vswitcher-config) the units, their drop-ins, strih-cutter and the .env files are as the facts say"
   else echo "FAIL|(vswitcher-config) not as the facts say:${bad} -- re-run setup-strih.sh step 16o"; fi
   bad=""; t="$(strih_box_fact STRIH_IP 2>/dev/null)" || t=unreadable
   while IFS= read -r f; do

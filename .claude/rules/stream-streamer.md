@@ -4,6 +4,8 @@ paths:
   - "scripts/lib/released-app.sh"
   - "scripts/stream-program.sh"
   - "scripts/streamer-release.pin"
+  - "scripts/streamer_rig_facts.py"
+  - "scripts/lib/rig-mode-streamer.sh"
   - "tests/python/test_stream_streamer_1744.py"
   - "tests/python/test_stream_program_1744.py"
 ---
@@ -17,8 +19,12 @@ lies there switched off: setup-strih step 16p installs, verify-strih item 52 gra
   `systemctl start streamer.target`: it goes back to OBS when streamer does not come up. It interrupts the broadcast.
 - **They refuse each other, and OBS wins a doubt.** No part of streamer starts while OBS runs or obs-rig does not say
   plainly `off`; a target has no condition of its own, so `streamer.target` requires `streamer-gate.service`. OBS refuses
-  only while `streamer-engine.service` is active. OBS switched on by hand (dcontroller, `:8899`) under a running streamer
-  does not start, and a streamer that then ends does not start again: use `stream-program`.
+  only while `streamer-engine.service` is active.
+- **The way back for people is the on/off of OBS in dcontroller** (`PUT :8899/api/state` "on", issue 1759): the page runs
+  `stream-program obs` first, outside of streamer, so it works when streamer hangs. OBS goes on with the broadcast that
+  streamer had, and broadcasts too when streamer cannot say it (it goes to the box's own Restreamer; out of there only
+  while an event runs). The scene stays as OBS comes up with it. The answer is a 202 at once; `/api/status` says while it
+  goes on, and is `bad` for 10 minutes when it failed.
 - **A new version runs after `systemctl --user try-restart streamer.target`**, which does nothing while it is off. The setup
   does it by itself when something changed, so an install under a streamer that makes the broadcast interrupts it.
 - **The options come from the facts OBS uses** (delays, port, key, network card); the next setup run overwrites
@@ -30,4 +36,10 @@ lies there switched off: setup-strih step 16p installs, verify-strih item 52 gra
   there, and `~/.local/state/streamer/settings.json` is copied away first (issue 1747; its docs/INSTALL.md).
 - **Back to a version with fewer services** (before 0.10.0 no `streamer-ndi`): `systemctl --user disable --now` that service
   first, else systemd starts it for ever.
+- Its page is a window on the screen, `window-streamer.service` (issue 1762): never a name with `streamer-` in front,
+  `stream-program` waits for the end of all of those.
 - `scripts/lib/released-app.sh` is shared with vswitcher: a change there needs both test files.
+- **TEST, EVENT and the event contract ask the stream computer who makes the broadcast** (issue 1759,
+  `scripts/lib/rig-mode-streamer.sh`): with streamer, the steps of the OBS there fall away and `scripts/streamer_rig_facts.py`
+  reads streamer's API. A code left in the picture is looked for in its live view, PRO included while it is only a small
+  source. EVENT ends a broadcast or recording that a test left; what people began streamer refuses to a tool, and EVENT fails by name.

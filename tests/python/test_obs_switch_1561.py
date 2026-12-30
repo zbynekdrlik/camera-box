@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -130,11 +131,23 @@ def test_switched_off_after_a_crash_is_not_an_alarm(tmp_path, rig):
     assert (doc["state"], doc["health"]) == ("off", "ok")
 
 
+def test_the_last_lines_of_an_obs_that_was_killed_are_no_alarm(tmp_path, rig):
+    """30.12.2026, stream-snv: OBS needed 15 s to go and wrote until then; the page said for 40 s that it still ran."""
+    b = _box(tmp_path, rig.addr)
+    b.run(0, 120, render(), *CAMS)
+    rig.state = "off"
+    for start in (120, 130):
+        assert b.run(start, start + 10, render(), *CAMS)["health"] == "ok"
+    for at in (140, 150, 160, 170):
+        doc = b.sample(at)
+        assert (doc["state"], doc["health"], doc["problems"]) == ("off", "ok", []), at
+
+
 def test_switched_off_but_still_running_is_bad(tmp_path, rig):
     b = _box(tmp_path, rig.addr)
     b.run(0, 120, render(), *CAMS)
     rig.state = "off"
-    doc = b.run(120, 150, render(), *CAMS)
+    doc = b.run(120, 170, render(), *CAMS)
     assert (doc["state"], doc["health"]) == ("off", "bad")
     assert doc["problems"] == ["OBS beží, hoci je vypnuté"]
 
@@ -191,7 +204,7 @@ def server(tmp_path, rig):
     state.output = b.c
     srv = ThreadingHTTPServer(("127.0.0.1", 0), bss.make_handler(SimpleNamespace(obs_log_dir=str(tmp_path)), state))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
-    yield SimpleNamespace(url=f"http://127.0.0.1:{srv.server_address[1]}", box=b, rig=rig)
+    yield SimpleNamespace(url=f"http://127.0.0.1:{srv.server_address[1]}", box=b, rig=rig, dir=tmp_path)
     srv.shutdown()
     srv.server_close()
 
@@ -234,6 +247,57 @@ def test_a_refusal_comes_back_unchanged(server, code, text):
     server.rig.refuse = (code, {"error": text})
     assert _put(server.url, b'{}') == (code, {"error": text})
     assert server.box.status()["state"] == "on"
+
+
+@pytest.fixture
+def program(tmp_path, monkeypatch):
+    """the box's `stream-program`; .ran = what it was asked and what obs-rig had got by then"""
+    def write(text):
+        exe = tmp_path / "stream-program"
+        exe.write_text('#!/bin/sh\necho "$@" >> %s\n%s\n' % (ran, text))
+        exe.chmod(0o755)
+        monkeypatch.setattr(sw, "STREAM_PROGRAM", str(exe))
+        return ran
+    ran = tmp_path / "ran"
+    return write
+
+
+def _settled(server):
+    for _ in range(100):
+        if not server.box.c.status.switch.returning:
+            return server.box.c.status_document()
+        time.sleep(0.05)
+    raise AssertionError("the way back never ended")
+
+
+def test_on_is_the_way_back_from_streamer(server, program):
+    """issue 1759: streamer holds OBS back, so the button ends it first; dcontroller waits 10 s for an answer"""
+    ran = program("while [ ! -e %s/go ]; do sleep 0.05; done" % server.dir)
+    assert _put(server.url, b'{"state":"off"}')[0] == 202 and not ran.exists()
+    code, doc = _put(server.url, b'{"state":"on"}')
+    assert (code, doc["state"], doc["health"]) == (202, "on", "warn") and "zo streamera" in doc["problems"][0]
+    assert _put(server.url, b'{"state":"on"}')[0] == 202   # a second press starts no second change
+    assert _put(server.url, b'{"state":"off"}')[0] == 409
+    (server.dir / "go").touch()
+    assert _settled(server)["state"] == "on" and ran.read_text() == "obs\n"
+    assert [json.loads(p[1])["state"] for p in server.rig.puts] == ["off"]   # stream-program switches obs-rig itself
+
+
+@pytest.mark.parametrize("rc,text", [(1, "nepodaril"), (4, "bez vysielania")])
+def test_a_way_back_that_failed_is_bad_until_the_next_press(server, program, rc, text):
+    program("echo 'stream-program: no' >&2; exit %d" % rc)
+    assert _put(server.url, b'{"state":"on"}')[0] == 202
+    doc = _settled(server)
+    assert doc["health"] == "bad" and text in doc["problems"][0]
+    program("exit 0")
+    _put(server.url, b'{"state":"on"}')
+    assert not any(text in p for p in _settled(server)["problems"])
+
+
+def test_a_body_that_is_no_state_goes_to_obs_rig_as_it_is(server, program):
+    ran = program("exit 0")
+    server.rig.refuse = (400, {"error": "no"})
+    assert _put(server.url, b'["on"]') == (400, {"error": "no"}) and not ran.exists()
 
 
 def test_a_put_without_an_answering_obs_rig_is_refused(server):

@@ -190,6 +190,7 @@ obs_box_venue_sender_ips() {
 #     the real outgoing stream (issue 1436) and the dantesync tray (issue 1429: every Linux workstation
 #     shows the clock state) (STRIH_SESSION_APP_UNITS: step 16d, the kiosk autostart lines, verify items
 #     37-40 + the monitor's rows);
+#   * a strih whose facts say so also runs the window with vswitcher's page (issue 1760);
 #   * a venue other than snv lists its own boxes as the NDI senders (NDI_DISCOVERY_SENDER_HOSTS, read by
 #     scripts/lib/ndi-discovery.sh): never the SNV fleet's addresses on a PP box.
 # rc 1 + a stderr line on a fact that cannot be read.
@@ -200,6 +201,8 @@ obs_box_role_apply() {
   if [ "$role" = stream ]; then
     # shellcheck disable=SC2034  # read cross-file by scripts/lib/strih-session-apps.sh
     STRIH_SESSION_APP_UNITS=("${OBS_BOX_STREAM_SESSION_APP_UNITS[@]}")
+  elif [ "$(strih_box_fact STRIH_VSWITCHER_PAGE_WINDOW)" = yes ] && ! _strih_session_apps_has "$STRIH_VSWITCHER_PAGE_UNIT"; then
+    STRIH_SESSION_APP_UNITS+=("$STRIH_VSWITCHER_PAGE_UNIT")   # issue 1760
   fi
   if [ "$venue" != snv ]; then
     NDI_DISCOVERY_SENDER_HOSTS="$(obs_box_venue_sender_ips "$venue")" || return 1

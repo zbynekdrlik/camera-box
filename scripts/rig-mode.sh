@@ -257,6 +257,8 @@ RIG_MODE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$RIG_MODE_DIR/lib/rig-pin-conformance.sh"
 # shellcheck source=scripts/lib/rig-mode-vswitcher.sh
 . "$RIG_MODE_DIR/lib/rig-mode-vswitcher.sh"   # issue 1676: who cuts on the strih
+# shellcheck source=scripts/lib/rig-mode-streamer.sh
+. "$RIG_MODE_DIR/lib/rig-mode-streamer.sh"   # issue 1759: who makes the broadcast on the stream computer
 
 # --- pinned constants (overridable via env, but DEFAULTS are the single source of truth) -----------
 CAM_PW="${CAM_PW:-newlevel}"                 # dev-rig LAN root pw (same as the sibling e2e scripts)
@@ -724,7 +726,7 @@ RIG_MODE_AUDIO_CHAIN_ENABLE="${RIG_MODE_AUDIO_CHAIN_ENABLE:-1}"
 # obs_burn_targets -> the host=ip=source burn triples, one per line "ip|source|box".
 obs_burn_targets() {
   strih_vswitcher || printf '%s|%s|%s\n' "$STRIH_IP" "$STRIH_PROG_SOURCE" strih
-  printf '%s|%s|%s\n' "$STREAM_IP" "$STREAM_PROG_SOURCE" stream
+  stream_streamer || printf '%s|%s|%s\n' "$STREAM_IP" "$STREAM_PROG_SOURCE" stream
   printf '%s|%s|%s\n' "$IMAG_IP" "$IMAG_PROG_SOURCE" imag
 }
 
@@ -733,7 +735,7 @@ obs_burn_targets() {
 # is excluded (no recording output there, so nothing to guard).
 stray_recording_targets() {
   strih_vswitcher || printf '%s|%s\n' "$STRIH_IP" strih
-  printf '%s|%s\n' "$STREAM_IP" stream
+  stream_streamer || printf '%s|%s\n' "$STREAM_IP" stream
 }
 
 # stop_stray_recordings -> pre-event guard (#524): a stray OBS recording left running fills the
@@ -751,6 +753,7 @@ stop_stray_recordings() {
       2>&1 | sed "s/^/    [${box} stray-rec] /" || rc=$?
   done < <(stray_recording_targets)
   if strih_vswitcher; then vswitcher_facts stop-recordings "$STRIH_IP" 2>&1 | sed 's/^/    [strih vswitcher] /' || rc=$?; fi
+  if stream_streamer; then streamer_facts stop-recordings "$STREAM_IP" 2>&1 | sed 's/^/    [stream streamer] /' || rc=$?; fi
   return $rc
 }
 
@@ -1090,6 +1093,10 @@ set_imag_test_program() {
 # the removed probe scene/input. The idempotent
 # seeder runs first so the switch never false-fails on a missing scene.
 verify_stream_program_dev() {
+  if stream_streamer; then   # issue 1759: streamer has its sources by itself; what comes from the strih is what counts
+    streamer_facts picture "$STREAM_IP" 2>&1 | sed 's/^/    [stream streamer] /'
+    return
+  fi
   local here rc=0 seed_rc=0 switch_rc=0
   here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || here=""
   echo "[obs stream ${STREAM_IP}] issue 1380: ensure the development scene '${STREAM_PROG_SCENE}' nests '${STREAM_PRODUCTION_SCENE_DEFAULT}' (created when missing; '${STREAM_PRODUCTION_SCENE_DEFAULT}' itself is never written or programmed)"
@@ -1139,7 +1146,7 @@ resolve_and_burn_rendered_inputs() {
       continue
     }
     echo "$out" | sed "s/^/    [${box} rendered-burn] /"
-  done < <(strih_vswitcher || printf '%s|%s|%s\n' "$STRIH_IP" "$STRIH_PROG_SOURCE" strih; printf '%s|%s|%s\n' "$STREAM_IP" "$STREAM_PROG_SOURCE" stream)
+  done < <(strih_vswitcher || printf '%s|%s|%s\n' "$STRIH_IP" "$STRIH_PROG_SOURCE" strih; stream_streamer || printf '%s|%s|%s\n' "$STREAM_IP" "$STREAM_PROG_SOURCE" stream)
   return 0
 }
 
@@ -1154,6 +1161,7 @@ verify_optical_qr_visible() {
   here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || here=""
   if strih_vswitcher; then   # issue 1676: what stream-snv receives is the picture of the strih
     vswitcher_facts picture "$STRIH_IP" --cameras "$CAMERA_ACTIVE_SET" 2>&1 | sed 's/^/    [strih vswitcher] /'
+    if stream_streamer_skips "the picture of its program"; then return 0; fi
     python3 "$here/obs_phase2.py" assert-program-nonblack --host "$STREAM_IP" \
       --password "$OBS_WS_PASSWORD" --label "issue 1676 chain-verify" 2>&1 | sed 's/^/    [stream optical] /'
     return 0
@@ -1170,6 +1178,7 @@ verify_optical_qr_visible() {
 # fatal as a dead card" (issue 901). On a Linux stream box (issue 1462) the same one-call read
 # grades the obs-vban receive source against the box facts' VBAN stream + port instead.
 verify_mbc_dante_transport() {
+  if stream_streamer_skips "the sound input (streamer's own sound was read above)"; then return 0; fi
   local here expect vban_stream vban_port vban_input
   local -a vban_args=()
   here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || here=""
@@ -1220,6 +1229,7 @@ verify_mbc_dante_transport() {
 # (the current, known issue-976 mbc degradation must never wedge a rig-mode restore); "audible"
 # -> PASS.
 verify_measurement_audio_arrives() {
+  if stream_streamer_skips "the short recording of the measuring sound"; then return 0; fi
   if [ "$RIG_MODE_AUDIO_CHAIN_ENABLE" != "1" ]; then
     echo "[#901] measurement-audio-arrival check SKIPPED (RIG_MODE_AUDIO_CHAIN_ENABLE=0)"
     return 0
@@ -1289,6 +1299,7 @@ verify_measurement_audio_arrives() {
 # already on program (issue 1380), so this is a cheap re-assert plus the non-black proof. Both use
 # --prod-floor: the development program is production content (the #677 floor prod-scene uses).
 park_stream_program_dev() {
+  if stream_streamer_skips "the development scene"; then return 0; fi
   local here rc=0
   here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || here=""
   echo "[obs stream ${STREAM_IP}] #985 park PROGRAM on the development scene '${STREAM_PROG_SCENE}' (the calibrated hold, never a measurement-only scene)"
@@ -1426,6 +1437,7 @@ do_test() {
   # aborting the whole TEST switch on 'No route to host'.
   resolve_imag_offline_leg
   strih_cutter_resolve "$STRIH_IP"
+  stream_program_resolve "$STREAM_IP"
   # #281 Fix#3: mark the rig as deliberately in a TEST state so the rig-restore watchdog does not
   # fight an in-progress test (until the marker goes stale — see the lib-source note above).
   rig_heartbeat_write "rig-mode:test" 2>/dev/null \
@@ -1616,9 +1628,16 @@ event_mode_assert() {
 
   local vsw_json=""
   strih_cutter_resolve "$STRIH_IP"
+  stream_program_resolve "$STREAM_IP"
   if strih_vswitcher; then
     vsw_json="$(vswitcher_facts event "$STRIH_IP" --cameras "$CAMERA_ACTIVE_SET")" || vsw_json='{"burns":{"strih:measurement-code":true},"recordings":{"strih:record":true},"mismatches":["unread"]}'
     echo "    [vswitcher] $vsw_json"
+  fi
+  local str_json=""
+  if stream_streamer; then   # issue 1759
+    str_json="$(streamer_facts event "$STREAM_IP")" \
+      || str_json='{"qr":{"streamer":null},"recordings":{"stream:record":true},"output":{"verdict":"UNKNOWN","reasons":["unread"]}}'
+    echo "    [streamer] $str_json"
   fi
 
   # --- item 1 + part of item 5: fleet paint-process / service / stray-unit sweep -------------
@@ -1652,7 +1671,9 @@ event_mode_assert() {
 
   # --- item 2: pixel proof (strih's canonical 4 camera scenes, #399) -------------------------
   local qr_json
-  if [ -n "$vsw_json" ]; then   # issue 1676: the program of the strih, as stream-snv receives it
+  if [ -n "$str_json" ]; then
+    qr_json="$(jq -c '.qr' <<<"$str_json")"
+  elif [ -n "$vsw_json" ]; then   # issue 1676: the program of the strih, as stream-snv receives it
     qr_json="$(python3 "$here/qr_screenshot_check.py" --host "$STREAM_IP" --password "$OBS_WS_PASSWORD" \
       --scene "$STREAM_PROG_SOURCE" 2>/dev/null || true)"
   else
@@ -1718,6 +1739,7 @@ event_mode_assert() {
   for hb in "strih=$STRIH_IP" "stream=$STREAM_IP"; do
     box="${hb%%=*}"; ip="${hb#*=}"
     if [ "$box" = strih ] && [ -n "$vsw_json" ]; then rec_json="$(jq -n --argjson v "$vsw_json" '$v.recordings')"; continue; fi
+    if [ "$box" = stream ] && [ -n "$str_json" ]; then rec_json="$(jq -n --argjson j "$rec_json" --argjson v "$str_json" '$j + $v.recordings')"; continue; fi
     out="$(python3 "$here/obs_phase2.py" record --action status --host "$ip" --password "$OBS_WS_PASSWORD" 2>/dev/null || true)"
     active="$(printf '%s' "$out" | grep -oP 'active=\K(True|False)' || true)"
     rv="$(_bool_or_failclosed "$active")"
@@ -1735,7 +1757,10 @@ event_mode_assert() {
   calibrated_ms="$(jq -r '.applied_latency_ms // empty' "$HOME/.camera-box/av-sync-last.json" 2>/dev/null || true)"
   # issue 1387: on the JPEG XS path the stream program pin is the box fact STRIH_JXS_PROGRAM_PIN_MS
   program_path_ndi || calibrated_ms="${PROGRAM_INPUTS_STREAM_PIN_MS:-}"
-  if [ -n "$calibrated_ms" ]; then
+  if [ -n "$str_json" ] && [ -n "$calibrated_ms" ]; then
+    current_ms="$(jq -r '.latency_ms // empty' <<<"$str_json")"
+    latency_detail="streamer=${current_ms:-neznama}ms, kalibrovana=${calibrated_ms}ms"
+  elif [ -n "$calibrated_ms" ]; then
     latency_out="$(python3 "$here/obs_phase2.py" latency-check --host "$STREAM_IP" --password "$OBS_WS_PASSWORD" \
       --source "$STREAM_PROG_SOURCE" --calibrated-ms "$calibrated_ms" 2>/dev/null || true)"
     current_ms="$(printf '%s' "$latency_out" | grep -oP 'final=\K-?[0-9]+' || true)"
@@ -1768,7 +1793,9 @@ event_mode_assert() {
   # Owner hard rule 27.9.2026: our tooling never programs the production scene; EVENT leaves the
   # stream program to the owner, who cuts to it himself. This line only names what is live.
   local stream_program_scene
+  if [ -n "$str_json" ]; then stream_program_scene="streamer: $(jq -r '.program // "unreadable"' <<<"$str_json")"; else
   stream_program_scene="$(stream_program_scene_read "$here" "$STREAM_IP" "$OBS_WS_PASSWORD")"
+  fi
   echo "    [stream program] '${stream_program_scene:-unreadable}' (report-only, issue 1380: EVENT never switches the stream program; the owner cuts to '${STREAM_PRODUCTION_SCENE_DEFAULT}' himself)"
 
   # --- issue 1387: every JPEG XS link delivers (its newest 5 s window on strih + stream) ---------
@@ -1781,6 +1808,7 @@ event_mode_assert() {
   [ -n "$jxs_json" ] || jxs_json="null"
   jxs_json="$(event_jxs_declared_add "$jxs_json" "$STRIH_IP" "$STREAM_IP")"
   [ -z "$vsw_json" ] || jxs_json="$(jq -n -c --argjson j "$jxs_json" --argjson v "$vsw_json" '($j // {}) + {strih: $v.jxs}')"
+  [ -z "$str_json" ] || jxs_json="$(jq -n -c --argjson j "$jxs_json" --argjson v "$str_json" '($j // {}) + {stream: $v.jxs}')"
   echo "    [jpeg-xs] $jxs_json"
 
   # --- issue 1575: the stream output zero-loss window (render, GPU, program input, consumers) ------
@@ -1789,6 +1817,7 @@ event_mode_assert() {
   local so_json
   so_json="$(event_stream_output_json "$here" strih "$STRIH_IP" stream "$STREAM_IP")" || so_json="{}"
   [ -z "$vsw_json" ] || so_json="$(jq -n -c --argjson j "$so_json" --argjson v "$vsw_json" '$j + {strih: $v.output}')"
+  [ -z "$str_json" ] || so_json="$(jq -n -c --argjson j "$so_json" --argjson v "$str_json" '$j + {stream: $v.output}')"
   echo "    [stream-output] $so_json"
 
   # --- issue 1565: room for the next service's recording, from the same server ---------------------
@@ -1796,6 +1825,7 @@ event_mode_assert() {
   space_json="$(event_recording_space_json strih "$STRIH_IP" stream "$STREAM_IP")" || space_json="{}"
   # issue 1676: the :8899 page asks the strih's OBS for the directory; where vswitcher cuts that OBS is off.
   [ -z "$vsw_json" ] || space_json="$(jq -n -c --argjson j "$space_json" --argjson v "$vsw_json" '$j + {strih: $v.free_bytes}')"
+  [ -z "$str_json" ] || space_json="$(jq -n -c --argjson j "$space_json" --argjson v "$str_json" '$j + {stream: $v.free_bytes}')"
   echo "    [recording-space] $space_json"
 
   # --- assemble the facts JSON + decide -------------------------------------------------------
@@ -1856,6 +1886,7 @@ do_event() {
     && echo "[#281] rig-active heartbeat CLEARED" \
     || true
   strih_cutter_resolve "$STRIH_IP"
+  stream_program_resolve "$STREAM_IP"
   echo "===== rig-mode EVENT (#247/#257/#291) — stop QR, restore clean broadcast, genlock_burn OFF ====="
   echo "[obs] #531 pre-event genlock-staleness check on imag-nb (advisory, never blocks going live):"
   warn_imag_genlock_stale

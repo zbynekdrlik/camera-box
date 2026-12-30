@@ -28,7 +28,7 @@ Issue 1441 (owner 28.10.2026: "nech to nebol spam ale len podstatne hlasky"): th
 post and the 1st-clip START post are gone. A session posts at most:
   FIRST VERDICT -- once, the first time the 20-min window holds >= 3 confident clips;
   CHANGE        -- each SEDÍ<->NESEDÍ flip after that, once, and (issue 1591) a still wrong A/V once
-                   more after the operator changed the delay, with the new target;
+                   more after somebody changed a delay;
   BLIND         -- (issue 1591) once per delay change that nobody could measure for WINDOW_S; the next verdict
                    is then posted even if unchanged. Without a change it stays silent: songs with no speaking
                    face last longer than that at every service (28.10.2026: over an hour);
@@ -64,10 +64,10 @@ from avsync_lineup import (  # noqa: E402
     OFFSET_ALARM_MS_DEFAULT,
     OFFSET_CONF_FLOOR,
     is_measured_heartbeat,
-    knob_advice,
+    offset_sentence,
     parse_offset,
 )
-from obs_onair_change import read_pin  # noqa: E402
+from obs_onair_change import last_change  # noqa: E402
 
 try:
     from zoneinfo import ZoneInfo
@@ -193,16 +193,16 @@ def _after_change(rows, knob_since):
     return [r for r in rows if r.epoch >= knob_since + KNOB_SETTLE_S]
 
 
-def _live_sentence(verdict, offsets, knob_input, knob_ms):
+def _live_sentence(verdict, offsets):
     """PURE: the one sentence of a live verdict + a short note when the clips disagree widely."""
     if verdict == "SEDI":
-        return "obraz a zvuk sedia, nič nemeň."
+        return offset_sentence(0)
     s = sorted(offsets)
     spread = _percentile(s, 90) - _percentile(s, 10)
     note = ""
     if spread > WIDE_SPREAD_MS:
         note = " (neistota: merania sa líšia o {} ms)".format(int(round(spread)))
-    return knob_advice(_median(offsets), knob_input, knob_ms) + note
+    return offset_sentence(_median(offsets)) + note
 
 
 def _blind_message(now, knob_since, clips):
@@ -246,14 +246,12 @@ def _end_worth_posting(session_rows, st):
     return session_rows[-1].epoch - session_rows[0].epoch >= WINDOW_S
 
 
-def decide(rows, state, now_epoch, knob_input=None, production="yes", knob_ms=None, knob_since=None):
+def decide(rows, state, now_epoch, production="yes", knob_since=None):
     """PURE: given the fetched rows [(epoch, status)...], the previous report state (a dict), and the
     evaluation time now_epoch, return (messages, new_state). IDEMPOTENT: a second call with the same
     rows and the returned state emits nothing new. See the module docstring for the message kinds.
-    knob_input = the venue's stream program VIDEO input the advice names, knob_ms = its current delay
-    (None = unreadable: the message gives only the change), knob_since = when that delay last changed
-    (issue 1591: older clips do not count, and a verdict that still does not fit is told again with the
-    new target). production (issue 1441) = this pass's reading of the venue: "yes",
+    knob_since = when the picture's or the sound's delay last changed (None = not known; issue 1591: older
+    clips do not count, and a verdict that still does not fit is told again). production (issue 1441) = this pass's reading of the venue: "yes",
     "no" or "unknown"; anything else is read as "unknown"."""
     st = dict(DEFAULT_STATE)
     if state:
@@ -335,7 +333,7 @@ def decide(rows, state, now_epoch, knob_input=None, production="yes", knob_ms=No
     else:
         head = ", po zmene oneskorenia to stále nesedí"
     messages.append("📐 A/V overené {}{}: {}".format(
-        _hm(now), head, _live_sentence(verdict, w_conf, knob_input, knob_ms)))
+        _hm(now), head, _live_sentence(verdict, w_conf)))
     st["last_verdict_at"] = now
     st["last_verdict"] = verdict
     return messages, st
@@ -387,9 +385,9 @@ def main(argv=None):
     ap.add_argument("--rows", required=True, help="path to the TSV rows file (<epoch>\\t<status>)")
     ap.add_argument("--now", type=int, default=None, help="evaluation epoch (default: time.time())")
     ap.add_argument("--knob-input", default=None,
-                    help="the venue's stream program video input, the knob the advice names")
+                    help="the venue's stream program video input, whose last change is looked up")
     ap.add_argument("--pins-state", default=None,
-                    help="issue 1591: the dev1 OBS pager state holding the knob's current value")
+                    help="issue 1591: the dev1 OBS pager state, which knows when a delay last changed")
     ap.add_argument("--pins-box", default=None, help="the venue's stream box in that state")
     ap.add_argument("--production", default="yes", choices=PRODUCTION_VALUES,
                     help="issue 1441: is the venue in a production this pass "
@@ -399,9 +397,8 @@ def main(argv=None):
     now = args.now if args.now is not None else int(time.time())
     rows = _read_rows(args.rows)
     state = _read_state(args.state)
-    knob_ms, knob_since = read_pin(args.pins_state, args.pins_box, args.knob_input, now)
-    messages, new_state = decide(rows, state, now, knob_input=args.knob_input,
-                                 production=args.production, knob_ms=knob_ms, knob_since=knob_since)
+    knob_since = last_change(args.pins_state, args.pins_box, args.knob_input)
+    messages, new_state = decide(rows, state, now, production=args.production, knob_since=knob_since)
     for m in messages:
         sys.stdout.write(m + "\n")
     _write_state(args.state, new_state)

@@ -43,7 +43,7 @@ PIP_DEPS=(scenedetect python_speech_features)
 # in the remote heredoc's own loop below (a single-quoted heredoc cannot interpolate this array):
 #   torch numpy scipy cv2 scenedetect python_speech_features tqdm websocket
 # the python helper files the measurer + av_sync_measure.py need co-located at dev2:~/avsync/
-PY_FILES=(av_sync_measure.py avsync_freshness.py av_sync_outer_loop_guard.py obs_phase2.py avsync_status.py avsync_lineup.py)
+PY_FILES=(av_sync_measure.py avsync_freshness.py av_sync_outer_loop_guard.py obs_phase2.py avsync_status.py avsync_lineup.py avsync_program_scene.py)
 UNITS=(avsync-measure-dev2@.service avsync-measure-dev2@.timer)
 # issue 1441: the measurer's sourced libs (scripts/lib/ -> dev2:~/avsync/scripts/lib/). The venue
 # table needs obs-fleet.sh (the dial host) and strih-box-facts.sh (the fact-file parser), and the fact

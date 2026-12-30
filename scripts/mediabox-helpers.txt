@@ -174,6 +174,7 @@ scripts/mediabox-services/intercom-cambox.env
 scripts/mediabox-services/intercom-hub.env
 scripts/mediabox-services/mediabox-status.env
 scripts/mediabox-services/obs.env
+scripts/mediabox-services/streamer.env
 scripts/mediabox-services/strih-tally.env
 scripts/mediabox-services/vcapture.env
 scripts/mediabox-services/vdisplay.env
@@ -244,6 +245,7 @@ systemd/strih-display-watch.service
 systemd/strih-satellite-watch.service
 systemd/strih-satellite-watch.timer
 systemd/strih-stream-monitor.service
+systemd/vswitcher-page-app.service
 vendor/README.md
 vendor/av-sync-dock/src/camera-box-audio.hpp
 vendor/av-sync-dock/src/camera-box-marker-scan.hpp

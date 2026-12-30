@@ -184,7 +184,7 @@ def test_offset_ALARM_when_live_measured_over_threshold_and_confident():
     action, reason, sig = al.offset_alarm(_offset_facts())
     assert action == "ALARM" and sig == "offset"
     # issue 1591: the operator sentence, made here, never the dev2 text of the heartbeat
-    assert reason.startswith("Obraz mešká za zvukom o 80 ms") and "UBRAŤ 80 ms" in reason
+    assert reason == "Obraz mešká za zvukom o 80 ms."
     assert "ZNIZ" not in reason
 
 
@@ -193,7 +193,7 @@ def test_offset_ALARM_negative_video_leading():
     f["heartbeat_status"] = HB_MISALIGNED_NEG
     action, reason, sig = al.offset_alarm(f)
     assert action == "ALARM" and sig == "offset"
-    assert reason.startswith("Zvuk mešká za obrazom o 120 ms") and "PRIDAŤ 120 ms" in reason
+    assert reason == "Zvuk mešká za obrazom o 120 ms."
     assert "ZVYS" not in reason
 
 

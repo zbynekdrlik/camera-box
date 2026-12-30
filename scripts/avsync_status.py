@@ -59,7 +59,7 @@ def judge(venue, epoch, status, now):
     if not lineup.audio_present(status):
         return "bad", f"{name}: vysielanie nemá zvuk", fields
     if lineup.offset_alarm(facts)[0] == "ALARM":
-        return "bad", f"{name}: {lineup.knob_advice(offset)}", fields
+        return "bad", f"{name}: {lineup.offset_sentence(offset)}", fields
     return "ok", None, fields
 
 

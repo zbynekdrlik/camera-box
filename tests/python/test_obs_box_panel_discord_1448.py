@@ -43,8 +43,8 @@ def test_a_box_with_discord_gets_a_discord_launcher_that_starts_the_binary(tmp_p
     home, env = _home(tmp_path)
     r = _bash('obs_box_panel_launchers "$1"', str(home), env=env)
     rows = [ln.split("|") for ln in r.stdout.splitlines()]
-    assert [x[0] for x in rows] == ["power", "obs", "discord"], r.stdout + r.stderr   # issue 1464: power first
-    discord = rows[2]
+    assert [x[0] for x in rows] == ["power", "obs", "streamer", "discord"], r.stdout + r.stderr   # issue 1464: power first
+    discord = rows[-1]
     assert discord[1] == "Discord"
     # single-instance: a click focuses a running one; issue 1465 item 7: in its own scope
     assert discord[2] == "/usr/bin/systemd-run --user --scope --collect --quiet --description=obs-box-panel-app-%s -- " % "discord" + str(tmp_path / "discord")
@@ -54,7 +54,7 @@ def test_a_box_with_discord_gets_a_discord_launcher_that_starts_the_binary(tmp_p
 def test_a_box_without_discord_gets_no_discord_launcher(tmp_path):
     home, env = _home(tmp_path, discord=False)
     r = _bash('obs_box_panel_launchers "$1"', str(home), env=env)
-    assert [ln.split("|")[0] for ln in r.stdout.splitlines()] == ["power", "obs"], r.stdout + r.stderr
+    assert [ln.split("|")[0] for ln in r.stdout.splitlines()] == ["power", "obs", "streamer"], r.stdout + r.stderr
 
 
 def test_the_config_lists_discord_on_the_left_with_the_other_launchers(tmp_path):
@@ -65,4 +65,4 @@ def test_the_config_lists_discord_on_the_left_with_the_other_launchers(tmp_path)
     assert "panel_items = LTSEEC" in cfg
     apps = [ln.split(" = ", 1)[1] for ln in cfg if ln.startswith("launcher_item_app = ")]
     assert apps == [str(home / (".local/share/applications/obs-box-panel-%s.desktop" % i))
-                    for i in ("power", "obs", "discord")]
+                    for i in ("power", "obs", "streamer", "discord")]

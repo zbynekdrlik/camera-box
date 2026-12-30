@@ -240,10 +240,10 @@ def test_the_panel_carries_the_tint2_launchers_in_order_and_the_standard_plugins
     home = _home_with_obs(tmp_path)
     r = _bash('obs_box_xfce_panel_plugins "$1"', str(home), env=_seams(tmp_path))
     rows = [ln.split("|") for ln in r.stdout.splitlines()]
-    assert [x[1] for x in rows] == ["applicationsmenu", "launcher", "launcher", "tasklist", "separator",
+    assert [x[1] for x in rows] == ["applicationsmenu", "launcher", "launcher", "launcher", "tasklist", "separator",
                                     "xkb", "systray", "pulseaudio", "clock", "actions"], r.stdout + r.stderr
-    assert [x[2] for x in rows if x[1] == "launcher"] == ["power", "obs"]
-    assert [int(x[0]) for x in rows] == list(range(1, 11))
+    assert [x[2] for x in rows if x[1] == "launcher"] == ["power", "obs", "streamer"]
+    assert [int(x[0]) for x in rows] == list(range(1, 12))
 
 
 def test_every_role_shows_the_keyboard_layout_on_the_panel_1466(tmp_path):

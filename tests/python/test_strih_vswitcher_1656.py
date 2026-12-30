@@ -171,6 +171,40 @@ def test_the_room_kept_free_is_a_sane_number(role, gb, ok):
     assert ok or "STRIH_RECORDINGS_KEEP_FREE_GB" in r.stderr
 
 
+def test_a_screen_gets_the_mode_that_the_box_says(box):
+    """issue 1760: the TV of the vestibule at Poprad loses the signal at its own 1920x1080@60."""
+    assert box.install().returncode == 0
+    assert not list((box.home / ".config/vswitcher").glob("output-*"))
+    r = box.install(box="strih-pp")
+    assert r.returncode == 0, r.stderr
+    assert _options(box.read(".config/vswitcher/output-HDMI-1.env")) == ["OPTIONS=--mode 1280x720@60"]
+    row = lambda: _state(box.rows(box="strih-pp"), "vswitcher-config")
+    before = row()
+    (box.home / ".config/vswitcher/output-HDMI-1.env").write_text("OPTIONS=\n")
+    assert "output-HDMI-1.env" not in before[1] and row()[0] == "FAIL" and "output-HDMI-1.env" in row()[1]
+
+
+def test_the_window_with_the_page_has_the_cores_of_obs_where_the_box_has_one(box):
+    dropin = ".config/systemd/user/vswitcher-page-app.service.d/10-camera-box.conf"
+    assert box.install().returncode == 0
+    assert not (box.home / dropin).exists()
+    assert box.install(box="strih-pp").returncode == 0
+    assert "\n[Service]\nCPUAffinity=2-7,10-15\n" in box.read(dropin) and "ExecCondition" not in box.read(dropin)
+
+
+@pytest.mark.parametrize("role,window,modes,ok", [
+    ("strih", "yes", "HDMI-1=1280x720@60", True), ("strih", "no", "none", True), ("stream", "no", "none", True),
+    ("strih", "yes", "HDMI-1=1280x720@60 HDMI-0=1920x1080@30", True), ("stream", "yes", "none", False),
+    ("stream", "no", "HDMI-1=1280x720@60", False), ("strih", "", "none", False), ("strih", "no", "", False),
+    ("strih", "no", "HDMI-1=720p", False), ("strih", "no", "../x=1280x720@60", False)])
+def test_the_screens_of_the_box_are_said_well(role, window, modes, ok):
+    r = subprocess.run(["bash", "-c", '. "$1"; _strih_box_vswitcher_screens_ok box "$2" "$3" "$4"', "t",
+                        str(REPO / "scripts/lib/strih-box-recordings-facts.sh"), role, window, modes],
+                       capture_output=True, text=True)
+    assert (r.returncode == 0) is ok
+    assert ok or "STRIH_VSWITCHER_" in r.stderr
+
+
 def test_it_gets_the_cores_of_obs_and_the_shared_folder(box):
     assert box.install().returncode == 0
     for u in UNITS[:-1]:
@@ -280,6 +314,19 @@ def _state(rows, name):
     hit = [(s, t) for t, s in rows.items() if t.startswith("(%s)" % name)]
     assert len(hit) == 1, rows
     return hit[0]
+
+
+def test_the_grade_sees_a_second_window_of_vswitcher(box):
+    """issue 1760: only on the box whose window is the page."""
+    wants = box.home / ".config/systemd/user/vswitcher.target.wants"
+    for name, want in (("strih-snv", "OK"), ("strih-pp", "FAIL")):
+        assert box.install(box=name).returncode == 0
+        wants.mkdir(exist_ok=True)
+        (wants / "vswitcher-view.service").unlink(missing_ok=True)
+        assert _state(box.rows(box=name), "vswitcher-config")[0] == "OK"
+        (wants / "vswitcher-view.service").symlink_to("../vswitcher-view.service")
+        state, text = _state(box.rows(box=name), "vswitcher-config")
+        assert state == want and (want == "OK" or "vswitcher-view.service" in text)
 
 
 def test_the_grade_sees_each_kind_of_drift(box):

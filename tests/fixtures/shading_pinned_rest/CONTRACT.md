@@ -968,6 +968,9 @@ UseDomains=no
   - The NEW file `bkshading-presets.json` lives next to `--layout-file`, else next to `--config`
     (`--presets-file` moves it; none of the three = memory only). For camera-box: the strih unit's
     state directory gets one more file the service writes; nothing to provision.
+  - Since v1.10.0 (shading#146, additive) a recall takes `lookFrom: <id>`: every target gets the
+    stored `color` of that one camera and nothing else. A preset without colours of it answers
+    200 `{"error": "no-look"}`.
 - **Colour wheels (since v0.2.44, shading#83, additive).** Service<->panel only.
   - `CameraView.state.color` and the `color` key of `PUT /api/cameras/<id>/params` are the relay's,
     passed through.
@@ -1018,7 +1021,7 @@ UseDomains=no
     target?: {hue, saturation, brightness}, picture?, proposal?: [{key, from, to}], undo?: [...],
     log: [{atMs, event, onAir, changes?}], faces?: "autofocus"|"own", face?, ride?}`. `faces` and `face`
     as with the skin helper (since v0.2.49). `status`: `off`, `in-look`,
-    `correcting`, `locked` (since v1.4.0: it would change something, but not while live), `proposal`, `at-limit`, `not-helping`, `measuring`, `changing`,
+    `correcting`, `locked` (since v1.4.0: it would change something, but not while live), `ready` (since v1.11.0, `propose` only: nobody has asked for a suggestion), `proposal`, `at-limit`, `not-helping`, `measuring`, `changing`,
     `no-picture`, `no-face`, `face-too-small`, `too-dark`, `overexposed`, `coloured-light`,
     `camera-offline`, `no-white-balance`, `write-failed`, `service-off`, `no-look`, `failed`. `key`:
     `kelvin`, `tint`, `contrast.adjust`, `contrast.pivot`, `hue`, `saturation`, `lumaMix`,
@@ -1028,6 +1031,10 @@ UseDomains=no
     `picture` = `{black, middle, white, clippedBlack, clippedWhite, saturation, shadows, midtones,
     highlights}`. In `propose` the question is the demand, as with the skin helper.
   - `PUT /api/cameras/<id>/grade {mode?, look?, strength?, ride?}` -> the same report.
+  - **Since v1.11.0 (shading#152)** `propose` suggests nothing by itself. `POST /api/cameras/<id>/grade/suggest`
+    -> the same report; the search goes on while somebody asks for the report. What it finds (`proposal`, or `in-look`, `at-limit`,
+    `not-helping`, `no-white-balance`) stays until it is applied, the look changes or the next `suggest`; ten minutes after the
+    last question it is gone. `apply` writes it also when the camera's values have changed since.
   - `POST /api/cameras/<id>/grade/apply|undo|stop {"confirm": bool}` -> the same report. `apply` may
     carry `proposal` (the list that was on the screen); with another one now it is `nothing-to-do`. For a camera
     in program, or when the tally cannot tell that ANOTHER camera is, they need `confirm: true`. `stop`

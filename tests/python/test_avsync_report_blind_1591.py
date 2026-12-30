@@ -38,7 +38,7 @@ def _replay(rows, production="yes", change_at=None):
     for now in range(rows[0][0], rows[-1][0] + 1800, 300):
         since = change_at if change_at is not None and now >= change_at else None
         msgs, st = ar.decide([r for r in rows if r[0] <= now], st, now, production=production,
-                             knob_input="NDI strih", knob_ms=893, knob_since=since)
+                             knob_since=since)
         posts += [((now - BASE) // 60, m) for m in msgs]
     return posts
 

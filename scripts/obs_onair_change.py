@@ -22,9 +22,8 @@ A found change waits in `pending` until its page was delivered. airuleset lets o
 through per 10-min bucket, so `page_due()` holds a second change until the next bucket; the page then
 lists every step.
 
-The state (`pins` of the pager's state file) is also where the two avsync watchdogs get the CURRENT
-program video delay for their message (`read_pin`), with the time it last changed: clips measured
-before that change must never be combined with the new value.
+The state (`pins` of the pager's state file) also tells the avsync report when the picture's or the sound's
+delay last changed (`last_change`): clips measured before that must never count for the new value.
 
 Nothing here writes to an OBS.
 
@@ -40,8 +39,6 @@ import json
 import os
 import sys
 
-# the pager runs every 60 s; a value not read for this long is not "current" any more
-PIN_FRESH_S = 300
 # airuleset: one page per check per this many seconds (its key bucket is epoch // 600)
 PAGE_BUCKET_S = 600
 _WHAT = {"latency": "oneskorenie obrazu", "audio": "oneskorenie zvuku"}
@@ -128,23 +125,17 @@ def page_body(box: str, venue: str, pending: list, tz) -> str:
             f"{'; '.join(steps)} (issue 1591)")
 
 
-def read_pin(path, box, name, now: float) -> tuple:
-    """(current ms or None, epoch of the last change or None) of video input NAME on BOX, from the
-    pager's state file. The change is the later of this delay's and the program audio offset's: both
-    move the A/V, so a clip from before either is no base for a target. An old read gives no value. Never raises: the message then says the value could
-    not be read, the A/V alarm itself must not depend on this file."""
+def last_change(path, box, name):
+    """The epoch of the last change of video input NAME's delay on BOX or of the program audio offset, whichever
+    is later (both move the A/V), from the pager's state file; None when it cannot be read. Never raises: the
+    A/V alarm must not depend on this file."""
     try:
         with open(path, encoding="utf-8") as fh:
             values = json.load(fh)["pins"][box]["values"]
-        entry = values[f"latency:{name}"]
-        value, read_at = entry["value"], entry["read_at"]
-        since = max([entry["since"]] + [v["since"] for k, v in values.items() if k.startswith("audio:")])
-        if type(value) is not int or not _num(since) or not _num(read_at):
-            return None, None
-        # abs: the pager may write its read a moment after the caller took its clock
-        return (value if abs(now - read_at) <= PIN_FRESH_S else None), since
+        since = max([values[f"latency:{name}"]["since"]] + [v["since"] for k, v in values.items() if k.startswith("audio:")])
+        return since if _num(since) else None
     except (OSError, ValueError, KeyError, TypeError):
-        return None, None
+        return None
 
 
 def read_audio(host: str, name: str) -> int:

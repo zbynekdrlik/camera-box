@@ -18,6 +18,8 @@ PARTS = ["streamer-%s.service" % p for p in ("engine", "ndi", "out", "pages", "s
 UNITS = [*PARTS, "streamer.target", "streamerpages.slice"]
 USER = subprocess.run(["id", "-un"], capture_output=True, text=True, check=True).stdout.strip()
 TRY = "--user try-restart streamer.target"
+WINDOW = "window-streamer.service"
+WINDOW_TRY = "--user restart " + WINDOW
 
 
 def _sha(data):
@@ -110,7 +112,7 @@ def box(tmp_path):
     ("stream-snv", "--box stream-snv --restreamer rtmp://127.0.0.1:1234/live/stream-snv --strih strih-snv --listen 0.0.0.0:7100"
      " --hold-ms 800 --latency-ms 893 --sound-ms 147 --dante rig0.70 --dante-name stream-snv-streamer", ' --sends "PGM L" "PGM R"'),
     ("stream-pp", "--box stream-pp --restreamer rtmp://127.0.0.1:1234/live/stream-pp --strih strih-pp --listen 0.0.0.0:7100"
-     " --hold-ms 70 --latency-ms 163 --sound-ms 364 --dante rig0.70 --dante-name stream-pp-streamer", "")])   # nobody mixes there from the broadcast
+     " --hold-ms 70 --latency-ms 163 --sound-ms 284 --dante rig0.70 --dante-name stream-pp-streamer", "")])   # nobody mixes there from the broadcast
 def test_both_stream_boxes_get_the_options_from_the_facts_of_obs(box, name, options, sends):
     old = box.home / ".config/streamer/pages.env"
     old.parent.mkdir(parents=True)
@@ -118,6 +120,7 @@ def test_both_stream_boxes_get_the_options_from_the_facts_of_obs(box, name, opti
     r = box.install(box=name)
     assert r.returncode == 0, r.stderr
     engine = box.home / ".config/streamer/engine.env"
+    options += ' --people companion,page,dcontroller-page'   # issue 1766: the confirmed press in dcontroller's page is a person
     options += ' --keep-free-gb 20' + sends + ' --hears "STREAM master L@desk-x" "STREAM master R@desk-x"'   # RX1 and RX2 of OBS, the marker is not sound
     assert "OPTIONS=" + options in engine.read_text().splitlines()
     assert engine.stat().st_mode & 0o777 == 0o600          # it holds the key of the broadcast
@@ -128,7 +131,7 @@ def test_both_stream_boxes_get_the_options_from_the_facts_of_obs(box, name, opti
 
 def test_it_is_enabled_for_its_target_and_nothing_is_started(box):
     assert box.install().returncode == 0
-    assert box.asked() == ["--user daemon-reload", "--user enable --quiet " + " ".join(PARTS), TRY]
+    assert box.asked() == ["--user daemon-reload", "--user enable --quiet " + " ".join(PARTS + [WINDOW]), TRY]
     before = box.tree()
     assert box.install().returncode == 0
     assert box.tree() == before
@@ -199,6 +202,33 @@ def test_a_strih_gets_nothing(box):
     assert [x.split("|")[0] for x in box.rows(box="strih-snv")] == ["NOTE"]
 
 
+def test_the_page_is_a_window_that_never_stands_in_the_way_of_the_picture(box):
+    """issue 1762 (owner 30.12.2026)."""
+    assert box.install().returncode == 0
+    lines = box.unit(WINDOW).splitlines()
+    run = next(x for x in lines if x.startswith("ExecStart="))
+    assert "google-chrome-stable --app=http://127.0.0.1:8785/ " in run and " --class=streamer-window " in run
+    assert "--ignore-gpu-blocklist" in run                 # without the card it takes two cores
+    for want in ("PartOf=streamer.target", "WantedBy=streamer.target", "Restart=always", "CPUSchedulingPolicy=idle"):
+        assert want in lines
+    assert "CPUWeight" not in box.unit(WINDOW)             # one weight changes the share of every other service
+    assert box.unit(WINDOW + ".d/10-mediabox.conf") == box.unit("streamer-view.service.d/10-mediabox.conf")
+    # stream-program waits for the end of every streamer-* unit on the way back to OBS
+    assert not WINDOW.startswith("streamer-")
+
+
+@pytest.mark.parametrize("on", [True, False])
+def test_a_changed_window_restarts_only_itself_and_only_while_streamer_runs(box, on):
+    assert box.install().returncode == 0
+    box.asked()
+    (box.home / ".config/systemd/user" / WINDOW).write_text("made by hand")
+    if not on:
+        box.tool("systemctl", 'echo "$*" >> "%s"\n[ "$2" != is-active ]' % (box.tmp / "systemctl.log"))
+    assert box.install().returncode == 0
+    asked = box.asked()
+    assert (WINDOW_TRY in asked) is on and TRY not in asked
+
+
 def test_the_grade_sees_each_kind_of_drift(box):
     assert box.row("streamer-release").startswith("FAIL")
     assert box.install().returncode == 0
@@ -209,9 +239,12 @@ def test_the_grade_sees_each_kind_of_drift(box):
     (box.home / ".config/systemd/user/strih-obs.service.d/30-streamer.conf").unlink()
     (box.home / ".config/systemd/user/streamer.target.wants/streamer-out.service").unlink()
     (box.home / ".local/lib/streamer/bin/streamer-engine").write_text("another")
+    (box.home / ".config/systemd/user/streamer.target.wants" / WINDOW).unlink()
+    (box.home / ".config/systemd/user" / WINDOW).write_text("made by hand")
     row = box.row("streamer-config")
     assert row.startswith("FAIL")
-    for want in ("streamer/engine.env", "strih-obs.service.d/30-streamer.conf", "streamer-out.service(not enabled)"):
+    for want in ("streamer/engine.env", "strih-obs.service.d/30-streamer.conf", "streamer-out.service(not enabled)",
+                 WINDOW + "(not enabled)", "systemd/user/" + WINDOW + " "):
         assert want in row
     assert box.row("streamer-release").startswith("FAIL")
 

@@ -250,6 +250,21 @@ def test_event_mode_without_a_sampler_hears_the_silence_in_obs_itself(tmp_path):
     assert broadcast(tmp_path / "d", -23.5, extra=mix("-200.0"), connected=False, **event) == ("ok", [])
 
 
+def test_a_box_that_sends_no_dante_has_no_level_and_no_warning_1765(tmp_path):
+    """stream-pp, 30.12.2026: OBS measures the level in its Dante sender only, without one it says `none` for ever."""
+    def line(track, peak):
+        return every(10, lambda s: f"[dante-input] dante-input status: rx_packets=1 tx_track={track} tx_played=0 "
+                                   f"mix_peak_dbfs={peak} mix_rms_dbfs={peak}")
+    for d in "abc":
+        (tmp_path / d).mkdir()
+    event = {"written_until": 100, "test_mode": False}
+    assert broadcast(tmp_path / "a", -23.5, extra=line(0, "none"), **event) == ("ok", [])
+    assert broadcast(tmp_path / "b", -23.5, extra=line(1, "none"), **event) == (
+        "warn", ["Nevie sa, či má vysielaný program zvuk: jeho meranie nič neprijíma"])
+    assert broadcast(tmp_path / "c", -23.5, extra=line(0, "-200.0"), **event) == (
+        "bad", ["Vysielaný program nemá zvuk už 290 s"])
+
+
 def test_a_level_line_that_stopped_is_said_and_an_older_obs_without_levels_is_not(tmp_path):
     for d in "ab":
         (tmp_path / d).mkdir()
