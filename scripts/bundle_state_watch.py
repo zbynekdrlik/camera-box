@@ -113,9 +113,7 @@ class Watch:
                 self.lags[m.group(1)] = (t, int(m.group(2)))
         elif "dante-input status:" in line and self.role == "stream":
             m = _MIX.search(line)
-            # issue 1765: OBS measures the level in its Dante sender (obs#223); a box without one is not measured here.
-            unmeasured = m and m.group(1) == "none" and " tx_track=0 " in line
-            t = epoch_of(line) if m and not unmeasured else None
+            t = epoch_of(line) if m else None
             if t is not None:
                 self.mix = (t, None if m.group(1) == "none" else float(m.group(1)))
         elif "audio-telemetry #800 mix:" in line:
