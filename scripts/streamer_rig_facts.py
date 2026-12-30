@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+"""issue 1759: what streamer says of a stream computer that it has, in the shapes the rig tools already judge.
+
+    event             the facts of the EVENT contract (scripts/event_assert.py) as one JSON object
+    picture           rc 0 = the picture and the sound of the strih come and streamer keeps up; else the reasons
+    stop-recordings   ends a broadcast and a recording that a test left, and reads it back. What people began is
+                      refused by streamer itself, and is named here.
+
+The API is streamer's docs/API.md. The picture is one key picture of its live view (`/api/v1/view`, the messages of
+wstack-view, format 1): the program and the preview at 1280x720 and each source small. No answer never passes."""
+
+import argparse
+import json
+import subprocess
+import sys
+import time
+
+from vswitcher_rig_facts import Api
+
+VIEW = (1280, 1620)     # Part in streamer's crates/st-api/src/view.rs
+PARTS = {"program": (0, 0, 1280, 720), "preview": (0, 720, 1280, 720), "PRO": (320, 1440, 320, 180)}
+HEAD = 32               # PICTURE_HEAD in wstack-view's message.rs
+MISSED_WINDOW_S = 300   # as long as the window of an OBS box's stream-output.json
+
+
+def key_picture(host, port):
+    """The H.264 bytes of one whole picture."""
+    import websocket
+    ws = websocket.create_connection(f"ws://{host}:{port}/api/v1/view", timeout=5)
+    try:
+        until = time.monotonic() + 10
+        while time.monotonic() < until:
+            m = ws.recv()
+            if isinstance(m, bytes) and len(m) > HEAD and m[:2] == b"\x01\x01" and m[2] & 1:
+                return m[HEAD:]
+    finally:
+        ws.close()
+    raise ValueError("no whole picture within 10 s")
+
+
+def codes(stream):
+    """{part: [the QR codes in it]} of one encoded picture."""
+    import cv2
+    import numpy as np
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", "-", "-frames:v", "1", "-pix_fmt", "bgr24", "-f", "rawvideo", "-"],
+                         input=stream, capture_output=True, check=True, timeout=20).stdout
+    img = np.frombuffer(raw, np.uint8).reshape(VIEW[1], VIEW[0], 3)
+    out = {}
+    for name, (x, y, w, h) in PARTS.items():
+        part = img[y:y + h, x:x + w]
+        if w < 1280:
+            part = cv2.resize(part, (1280, 720), interpolation=cv2.INTER_CUBIC)
+        found, texts, _, _ = cv2.QRCodeDetector().detectAndDecodeMulti(part)
+        # A code that is seen and cannot be read is a code on the air all the same.
+        out[f"streamer {name}"] = [t or "?" for t in texts] if found else []
+    return out
+
+
+def read(api, between):
+    """Every page once and what comes twice, `between` seconds apart; None when streamer does not have the computer."""
+    try:
+        status = api.get("/api/status")
+        if status.get("app") != "streamer" or status.get("state") != "on":
+            return None
+        first = api.get("/api/v1/inputs")
+        time.sleep(between)
+        return {"status": status, "first": first, "second": api.get("/api/v1/inputs"),
+                "state": api.get("/api/v1/state"), "outputs": api.get("/api/v1/outputs")}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
+def came(doc):
+    """Pictures of the strih between the two reads; None when the part that makes the picture began anew."""
+    a, b = doc["first"], doc["second"]
+    return b["picture"]["received"] - a["picture"]["received"] if a["sinceMs"] == b["sinceMs"] else None
+
+
+def trouble(doc, now_ms):
+    out = []
+    if doc["status"].get("health") != "ok":
+        out.append("streamer: " + ("; ".join(str(p) for p in doc["status"].get("problems") or []) or "health is not ok"))
+    out += [a.get("text") or a["code"] for a in doc["state"].get("alerts") or []]
+    out += [f"the {part} of the strih: {doc['second'][part]['signal']}" for part in ("picture", "sound")
+            if doc["second"][part]["signal"] != "ok"]
+    at = doc["outputs"]["pictures"].get("leftOutAtMs")
+    if at and now_ms - at < MISSED_WINDOW_S * 1000:
+        out.append(f"a picture was left out {int((now_ms - at) / 1000)} s ago")
+    out += [f"{way}: {doc['outputs'][way]['signal']}" for way in ("ndi", "dante")
+            if way in doc["outputs"] and doc["outputs"][way]["signal"] != "ok"]
+    return out
+
+
+def recordings(state):
+    return {"stream:record": bool(state["recording"]["on"]), "stream:stream": bool(state["broadcast"]["on"])}
+
+
+def event_facts(doc, qr, now_ms):
+    if doc is None:
+        return {"qr": {"streamer": None}, "jxs": None, "latency_ms": None, "free_bytes": None, "program": "",
+                "recordings": {"stream:record": True, "stream:stream": True},
+                "output": {"verdict": "UNKNOWN", "reasons": ["streamer does not answer"]}}
+    reasons = trouble(doc, now_ms)
+    return {"qr": qr, "jxs": {"streamer": {"PGM": came(doc)}}, "latency_ms": doc["second"]["picture"].get("latencyMs"),
+            "free_bytes": (doc["outputs"].get("recording") or {}).get("freeBytes"), "program": doc["state"]["program"],
+            "recordings": recordings(doc["state"]),
+            "output": {"verdict": "FAIL" if reasons else "PASS", "reasons": reasons}}
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("action", choices=("event", "picture", "stop-recordings"))
+    p.add_argument("--host", required=True)
+    p.add_argument("--port", type=int, default=8785)
+    p.add_argument("--between", type=float, default=3.0, help="seconds between the two reads of what comes")
+    a = p.parse_args(argv)
+    api = Api(a.host, a.port)
+    if a.action == "stop-recordings":
+        for name, way in (("stream:stream", "broadcast"), ("stream:record", "recording")):
+            if recordings(api.get("/api/v1/state"))[name]:
+                try:
+                    api.post(f"/api/v1/{way}", {"on": False})
+                    print(f"stopped: {name}")
+                except OSError as e:
+                    print(f"{name} was not stopped: {e}", file=sys.stderr)
+        left = [n for n, on in recordings(api.get("/api/v1/state")).items() if on]
+        if left:
+            sys.exit(f"still on: {', '.join(left)}")
+        print("no broadcast and no recording runs")
+        return
+    doc = read(api, a.between)
+    now_ms = time.time() * 1000
+    if a.action == "event":
+        qr = {"streamer": None}
+        if doc is not None:
+            try:
+                qr = codes(key_picture(a.host, a.port))
+            except Exception as e:  # noqa: BLE001 -- whatever is wrong with the picture, the fact is "not checked" and fails
+                print(f"the picture of streamer could not be read: {e}", file=sys.stderr)
+        print(json.dumps(event_facts(doc, qr, now_ms)))
+        return
+    if doc is None:
+        sys.exit("streamer does not answer")
+    bad = trouble(doc, now_ms) + ([] if (came(doc) or 0) > 0 else ["no picture of the strih comes"])
+    if bad:
+        sys.exit("; ".join(bad))
+    print(f"the picture and the sound of the strih come, program {doc['state']['program']}")
+
+
+if __name__ == "__main__":
+    main()

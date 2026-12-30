@@ -4,6 +4,8 @@ paths:
   - "scripts/lib/released-app.sh"
   - "scripts/stream-program.sh"
   - "scripts/streamer-release.pin"
+  - "scripts/streamer_rig_facts.py"
+  - "scripts/lib/rig-mode-streamer.sh"
   - "tests/python/test_stream_streamer_1744.py"
   - "tests/python/test_stream_program_1744.py"
 ---
@@ -35,3 +37,7 @@ lies there switched off: setup-strih step 16p installs, verify-strih item 52 gra
 - **Back to a version with fewer services** (before 0.10.0 no `streamer-ndi`): `systemctl --user disable --now` that service
   first, else systemd starts it for ever.
 - `scripts/lib/released-app.sh` is shared with vswitcher: a change there needs both test files.
+- **TEST, EVENT and the event contract ask the stream computer who makes the broadcast** (issue 1759,
+  `scripts/lib/rig-mode-streamer.sh`): with streamer, the steps of the OBS there fall away and `scripts/streamer_rig_facts.py`
+  reads streamer's API. A code left in the picture is looked for in its live view, PRO included while it is only a small
+  source. EVENT ends a broadcast or recording that a test left; what people began streamer refuses to a tool, and EVENT fails by name.
