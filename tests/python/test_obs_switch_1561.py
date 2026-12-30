@@ -131,6 +131,18 @@ def test_switched_off_after_a_crash_is_not_an_alarm(tmp_path, rig):
     assert (doc["state"], doc["health"]) == ("off", "ok")
 
 
+def test_the_last_lines_of_an_obs_that_was_killed_are_no_alarm(tmp_path, rig):
+    """30.12.2026, stream-snv: OBS needed 15 s to go and wrote until then; the page said for 40 s that it still ran."""
+    b = _box(tmp_path, rig.addr)
+    b.run(0, 120, render(), *CAMS)
+    rig.state = "off"
+    for start in (120, 130):
+        assert b.run(start, start + 10, render(), *CAMS)["health"] == "ok"
+    for at in (140, 150, 160, 170):
+        doc = b.sample(at)
+        assert (doc["state"], doc["health"], doc["problems"]) == ("off", "ok", []), at
+
+
 def test_switched_off_but_still_running_is_bad(tmp_path, rig):
     b = _box(tmp_path, rig.addr)
     b.run(0, 120, render(), *CAMS)

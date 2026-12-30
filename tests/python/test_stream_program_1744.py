@@ -29,7 +29,7 @@ if Path(sys.argv[0]).name == "curl":
         else:
             w["rig"] = want
             if want == "on": start(OBS)
-            else: w["units"][OBS] = "inactive"
+            else: w["units"][OBS] = "inactive"; w["killed"] = w["obs_live"] or w["obs_records"]; w["obs_live"] = w["obs_records"] = False
     elif url.endswith(":8897/api/status"): print(json.dumps({"state": w["rig"]}))
     elif w["units"].get(ENGINE) != "active" or w["hangs"]: rc = 7
     elif url.endswith("/api/v1/state"): print(json.dumps({"broadcast": {"on": w["live"], "state": "retrying" if w["live"] else "off"}}))
@@ -59,12 +59,15 @@ from pathlib import Path
 P = Path(os.environ["WORLD"])
 def _conn(host, password="", port=None):
     w = json.loads(P.read_text()); w["asked"] += 1; P.write_text(json.dumps(w))
-    if w["units"].get("strih-obs.service") != "active" or w["asked"] < 2: raise ConnectionRefusedError("no OBS yet")
+    if w["units"].get("strih-obs.service") != "active" or w["asked"] < w["obs_after"]: raise ConnectionRefusedError("no OBS yet")
 def _rpc(ws, kind, data=None, ignore_err=False, timeout_s=None):
     w = json.loads(P.read_text())
     if kind == "GetStreamStatus": return {"outputActive": w["obs_live"]}
-    assert kind == "StartStream", kind
-    w["obs_live"] = not w["obs_refuses"]; P.write_text(json.dumps(w))
+    if kind == "GetRecordStatus": return {"outputActive": w["obs_records"]}
+    assert kind in ("StartStream", "StopStream", "StopRecord"), kind
+    if kind == "StopRecord": w["obs_records"] = False
+    else: w["obs_live"] = kind == "StartStream" and not w["obs_refuses"]
+    P.write_text(json.dumps(w))
     return {}
 '''
 
@@ -84,7 +87,7 @@ class Stream:
             p.write_text("OPTIONS=x\n")
         self.w = dict(units={OBS: "active"}, enabled=False, rig="on", log=[], pid=100, engine_restarts=False,
                       engine_broken=False, rig_broken=False, stop_broken=False, hangs=False, live=False, obs_live=False,
-                      obs_refuses=False, asked=0)
+                      obs_refuses=False, asked=0, obs_after=2, obs_records=False, killed=False)
 
     def run(self, arg, **kw):
         self.world.write_text(json.dumps({**self.w, **kw}))
@@ -159,6 +162,25 @@ def test_no_broadcast_where_streamer_had_none_to_hand_over(stream):
     assert stream.running == [OBS] and not stream.w["obs_live"]
     assert stream.run("streamer", engine_broken=True).returncode == 1
     assert stream.running == [OBS] and not stream.w["obs_live"]
+
+
+@pytest.mark.parametrize("busy", ["obs_live", "obs_records"])
+def test_obs_ends_what_it_sends_before_it_is_switched_off(stream, busy):
+    """An OBS that broadcasts or records does not close when it is asked to: on 30.12.2026 it was killed after 15 s, 4 of 4
+    times, and ended by itself in 6 s the 13 times that it sent nothing."""
+    r = stream.run("streamer", obs_after=0, **{busy: True})
+    assert r.returncode == 0 and stream.running == [ENGINE] and not stream.w["killed"], r.stderr
+
+
+def test_an_obs_that_does_not_answer_is_switched_off_all_the_same(stream):
+    r = stream.run("streamer", obs_after=99, obs_live=True)
+    assert r.returncode == 0 and stream.running == [ENGINE]
+
+
+@pytest.mark.parametrize("broken", ["engine_broken", "rig_broken"])
+def test_the_broadcast_that_was_ended_for_nothing_begins_again(stream, broken):
+    r = stream.run("streamer", obs_after=0, obs_live=True, **{broken: True})
+    assert r.returncode == 1 and stream.running == [OBS] and stream.w["obs_live"], r.stderr
 
 
 def test_help_changes_nothing(stream):
