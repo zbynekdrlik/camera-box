@@ -5,8 +5,7 @@ set -euo pipefail
 # Usage: render.sh REPO_ROOT BOX WORKDIR
 #
 # Prints, section by section, every text the device name of BOX reaches: the program Dante facts, the rendered
-# dante-input.toml and seed manifest, the dtray names, the verify rows (good, wrong and missing TOML), the
-# E2E marks / labels / folded block. The committed strih-snv.golden / stream-snv.golden were captured from
+# dante-input.toml and seed manifest, the dtray names, the verify rows (good, wrong and missing TOML). The committed strih-snv.golden / stream-snv.golden were captured from
 # origin/dev 70bba4894c (before the name came from the facts); the test renders today's tree against them.
 # The SNV line of issue 1570 (9.12.2026) regenerated both from the new facts: the same text with only the
 # device name renamed (strih-obs -> strih-snv-obs, stream-obs -> stream-snv-obs), checked word for word.
@@ -26,8 +25,6 @@ LIB="${ROOT}/scripts/lib"
 . "${LIB}/strih-pipewire-purge.sh"
 # shellcheck source=scripts/lib/program-audio-rx.sh
 . "${LIB}/program-audio-rx.sh"
-# shellcheck source=scripts/lib/program-audio-continuity.sh
-. "${LIB}/program-audio-continuity.sh"
 
 ok() { printf 'OK|%s\n' "$*"; }
 bad() { printf 'BAD|%s\n' "$*"; }
@@ -37,10 +34,6 @@ ROWS=$'Program L\tfake-tx\tMIX L\nProgram R\tfake-tx\tMIX R'
 
 status_line() { # TIME DELIVERED
   printf '%s: dante-input status: clock=media holdover=0 gm=00aabb polls=1 re_anchors=0 rx_packets=1 rx_loss=0 rx_gaps=0 rx_late=0 socket_drops=0 blocks=1 underruns=0 overruns=0 delivered_frames=%s rx_holes=0 rx_written_late=0 late_blocks=0 rebootstraps=0 max_process_us=40 obs_dropped=0 max_obs_us=30\n' "$1" "$2"
-}
-
-block_line() {
-  python3 -c 'import json,sys; b=json.load(open(sys.argv[1])); print(sorted((k, v["device"], v["verdict"]) for k, v in b.items() if isinstance(v, dict)))' "${WORK}/block.json"
 }
 
 main() {
@@ -75,32 +68,6 @@ main() {
       STRIH_DANTE_INPUT_KIND_FILE="${WORK}/kind" STRIH_PROGRAM_VBAN_CHANNELS_FILE="${WORK}/channels" \
       strih_dante_input_grade scn 127.0.0.1 "${WORK}/obs.log"
   done
-  section e2e
-  local host; host="$(obs_fleet_host "$BOX")"
-  { echo x; status_line 10:00:00.000 1000; echo x; echo x; status_line 10:00:10.000 2000; status_line 10:00:20.000 3000; } >"${WORK}/win.log"
-  if [ "$(strih_box_role)" = strih ]; then
-    printf '#!/bin/bash\nif [ "$1" = count ]; then echo 3; else cat "%s/win.log"; fi\n' "$WORK" >"${WORK}/read.sh"
-    printf '#!/bin/bash\nexit 1\n' >"${WORK}/noread.sh"
-    chmod +x "${WORK}/read.sh" "${WORK}/noread.sh"
-    export STRIH="$host" PROGRAM_AUDIO_CONTINUITY_READ_CMD="${WORK}/noread.sh" \
-      PROGRAM_AUDIO_CONTINUITY_STRIH_READ_CMD="${WORK}/read.sh" PROGRAM_AUDIO_CONTINUITY_STEP_S=0 PROGRAM_AUDIO_CONTINUITY_WAIT_S=0
-    program_audio_continuity_mark start "$WORK" fake 2>/dev/null
-    program_audio_continuity_mark stop "$WORK" fake 2>/dev/null
-    echo '{}' >"${WORK}/block.json"
-    _program_audio_continuity_strih_gate "$WORK" "${WORK}/block.json" 2>/dev/null
-    block_line
-    rm -f "${WORK}"/program-audio-continuity-strih-*.mark
-    echo '{}' >"${WORK}/block.json"
-    _program_audio_continuity_strih_gate "$WORK" "${WORK}/block.json" 2>/dev/null
-    block_line
-  else
-    stream_program_dante_input "$host"
-    local dev; dev="$(stream_program_dante_input "$host")"; dev="${dev%% *}"
-    echo '{}' >"${WORK}/block.json"
-    PROGRAM_AUDIO_CONTINUITY_STEP_S=0 PROGRAM_AUDIO_CONTINUITY_WAIT_S=0 \
-      _program_audio_continuity_stream_dante "${ROOT}/scripts" "$dev" "${WORK}/win.log" 1 3 3 "${WORK}/block.json"
-    block_line
-  fi
 }
 
 # the media clock row names the pinned dstack version, which moves with every obs pin

@@ -16,9 +16,6 @@ _COMMON = _SCRIPTS / "lib" / "watchdog-common.sh"
 
 # path -> how many /bundle-state.json requests it makes; every one follows a change
 FRESH_READERS = {
-    "recording-e2e.sh": 1,
-    "lib/bundle-state-selfheal.sh": 1,
-    "lib/av-sync-apply-guard.sh": 2,
     "lib/strih-snv-deploy.sh": 1,
     "verify-imag.sh": 1,
 }

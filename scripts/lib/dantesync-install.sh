@@ -203,6 +203,15 @@ dantesync_install_tray_release_file() {
   printf '%s' "${DANTESYNC_INSTALL_TRAY_RELEASE_FILE:-$DANTESYNC_TRAY_DEFAULT_RELEASE_FILE}"
 }
 
+# dantesync_install_tray_version -> the Linux tray's version: DSYNC_TRAY_LINUX_VERSION (dsync-release.sh, issue 1441)
+# while the fleet stands on the pinned dsync, else the fleet's own pin. rc 1 when the pin is unreadable.
+dantesync_install_tray_version() {
+  local pin
+  pin="$(dantesync_install_pinned_version)" || return 1
+  [ "$pin" != "$DSYNC_PINNED_SHA_VERSION" ] || pin="$DSYNC_TRAY_LINUX_VERSION"
+  printf '%s' "$pin"
+}
+
 # dantesync_install_tray_record VERSION SHA256 -> write `v<VERSION> <SHA256>` to the release record (0644,
 # temp + rename; an unchanged record is not rewritten). rc 1 + a stderr line on a failed write.
 dantesync_install_tray_record() {
@@ -223,7 +232,7 @@ dantesync_install_tray_record() {
 # dantesync_install_tray_state [PIN] -> ONE token, rc 0 iff ok, read with NO network (verify-strih's
 # (dsync-tray) row): `absent` (no executable tray), `stale:<why>` (no release record, the record names
 # another version than the pin -- a pin bump setup has not followed --, or the binary's sha256 is not the
-# recorded release's -- replaced by hand), `ok`. PIN defaults to dantesync_install_pinned_version.
+# recorded release's -- replaced by hand), `ok`. PIN defaults to dantesync_install_tray_version.
 dantesync_install_tray_state() {
   local bin file pin rec rv rs have
   bin="$(dantesync_install_tray_bin)"
@@ -231,7 +240,7 @@ dantesync_install_tray_state() {
   [ -x "$bin" ] || { printf 'absent'; return 1; }
   pin="${1-}"
   if [ -z "$pin" ]; then
-    pin="$(dantesync_install_pinned_version 2>/dev/null)" || { printf 'stale:pin-unreadable'; return 1; }
+    pin="$(dantesync_install_tray_version 2>/dev/null)" || { printf 'stale:pin-unreadable'; return 1; }
   fi
   rec="$(head -n 1 "$file" 2>/dev/null || true)"
   [ -n "$rec" ] || { printf 'stale:no-release-record'; return 1; }
@@ -280,7 +289,7 @@ dantesync_install_version_ge() {
 dantesync_install_tray() {
   local bin pin url tmp want have cur
   bin="$(dantesync_install_tray_bin)"
-  pin="$(dantesync_install_pinned_version)" || return 1
+  pin="$(dantesync_install_tray_version)" || return 1
   if ! dantesync_install_version_ge "$pin" "$DANTESYNC_TRAY_FIRST_VERSION"; then
     echo "  WARN: dantesync v${pin} ships no Linux tray (dsync-tray-linux-amd64 first in v${DANTESYNC_TRAY_FIRST_VERSION}) -- ${bin} not installed; it arrives with the fleet roll to v${DANTESYNC_TRAY_FIRST_VERSION}+ and the DANTESYNC_VERSION_PIN bump"
     if [ -e "$bin" ] || [ -e "$(dantesync_install_tray_release_file)" ]; then

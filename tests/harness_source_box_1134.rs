@@ -188,64 +188,6 @@ printf 'SCENE=%s\nSOURCE=%s\n' "${CAMERA_STRIH_SCENE:-}" "${CAMERA_STRIH_SOURCE:
     );
 }
 
-// --- recording-e2e.sh must READ the source role, never the literal cam1 --------------------------
-
-#[test]
-fn recording_e2e_source_default_derives_from_camera_source_box() {
-    // L305: the SOURCE-camera default must be $(camera_source_box), not the literal cam1 — so an
-    // un-overridden gate run selects the derived source (cam3) instead of the retired cam1.
-    let s = read("scripts/recording-e2e.sh");
-    assert!(
-        s.contains("camera_resolve \"${CAM:-$(camera_source_box)}\"")
-            || s.contains("camera_resolve \"${CAM:-$E2E_SOURCE_BOX}\""),
-        "#1134: recording-e2e.sh must default the SOURCE camera to $(camera_source_box) \
-         (camera-set.sh), never the literal cam1."
-    );
-    assert!(
-        !s.contains("camera_resolve \"${CAM:-cam1}\""),
-        "#1134: recording-e2e.sh must no longer hard-pin the SOURCE default to the literal cam1."
-    );
-}
-
-#[test]
-fn recording_e2e_all_cambox_guard_reads_the_source_role_not_literal_cam1() {
-    // L326: the ALL_CAMBOX-with-non-default-source guard must compare $CAMERA_NAME against the
-    // DERIVED source box, not the literal cam1 (else it would wrongly reject the new default
-    // source cam3, or wrongly accept a stale cam1).
-    let s = read("scripts/recording-e2e.sh");
-    assert!(
-        s.contains(r#"[ "$CAMERA_NAME" != "$(camera_source_box)" ]"#)
-            || s.contains(r#"[ "$CAMERA_NAME" != "$E2E_SOURCE_BOX" ]"#),
-        "#1134: the ALL_CAMBOX guard must reject a source != the derived source box, not != cam1."
-    );
-    assert!(
-        !s.contains(r#"[ "$CAMERA_NAME" != "cam1" ]"#),
-        "#1134: the ALL_CAMBOX guard must no longer be pinned to the literal cam1."
-    );
-}
-
-#[test]
-fn recording_e2e_fleet_preflight_labels_the_source_with_camera_name() {
-    // L961-962: the ALL_CAMBOX fleet preflight target list must label the source node with
-    // $CAMERA_NAME (the resolved source), never the literal "cam1" — otherwise, with cam1 acked
-    // in rig-fleet.txt, the preflight would treat the resolved source IP under the name "cam1"
-    // and the stale-ack guard would fire on a healthy cam3.
-    let s = read("scripts/recording-e2e.sh");
-    let idx = s
-        .find("PREFLIGHT_TARGETS=(")
-        .expect("#1134: recording-e2e.sh must define PREFLIGHT_TARGETS");
-    let window = &s[idx..(idx + 200).min(s.len())];
-    assert!(
-        window.contains("\"$CAMERA_NAME=$CAM1_IP\""),
-        "#1134: PREFLIGHT_TARGETS must label the source node with $CAMERA_NAME, not the literal \
-         cam1. Window:\n{window}"
-    );
-    assert!(
-        !window.contains("\"cam1=$CAM1_IP\""),
-        "#1134: PREFLIGHT_TARGETS must no longer hard-label the source node as cam1."
-    );
-}
-
 // --- restoration (issue 1198, 2026-08-27): default set regains cam1+cam2, rig-fleet.txt's cam1
 // ack is REMOVED (owner ruling: both cards are healthy, the swap is off the table) ---------------
 
@@ -311,8 +253,7 @@ fn every_python_camera_active_set_default_mirror_matches_camera_set_sh_1134() {
     // the shared literal is now the SNV rig's "cam2 cam3 cam5".
     // issue 1569: no literal any more -- camera-set.sh READS the default from strih-snv.env
     // (_camera_set_home_cameras) and every python mirror reads the same file through ONE module,
-    // scripts/camera_active_default.py, so none can diverge. tests/python/test_rig_layout_1569.py runs
-    // all five against camera-set.sh in both rig layouts.
+    // scripts/camera_active_default.py, so none can diverge.
     let sh = read("scripts/camera-set.sh");
     assert!(
         sh.contains("CAMERA_ACTIVE_SET=\"$(_camera_set_home_cameras)\""),
@@ -322,16 +263,10 @@ fn every_python_camera_active_set_default_mirror_matches_camera_set_sh_1134() {
         !sh.contains("CAMERA_ACTIVE_SET=\"${CAMERA_ACTIVE_SET:-cam"),
         "issue 1569: no second, literal default in camera-set.sh"
     );
-    for py in [
-        "scripts/set-ndi-mapping.py",
-        "scripts/phase_sync_calibrate.py",
-        "scripts/phase_sync_active_floor_check.py",
-        "scripts/phase_sync_reanchor.py",
-        "scripts/latency_pins_snapshot.py",
-    ] {
+    for py in ["scripts/set-ndi-mapping.py", "scripts/mv_skew_snapshot.py"] {
         let text = read(py);
         assert!(
-            text.contains("camera_active_default.active_set_from_env()"),
+            text.contains("active_set_from_env()") && text.contains("camera_active_default"),
             "issue 1569: {py} must read the default through scripts/camera_active_default.py"
         );
         assert!(

@@ -153,18 +153,6 @@ camera_resolve "$CAM" >/dev/null 2>&1 || true
     );
 }
 
-#[test]
-fn loopback_e2e_routes_through_camera_set() {
-    // loopback-e2e.sh already had CAM_IP/SOURCE overrides; #24 adds NAME-based selection
-    // (CAM=cam3) so an operator drives any camera by name, resolved through the shared set.
-    let s = read("scripts/loopback-e2e.sh");
-    assert!(
-        s.contains("camera-set.sh"),
-        "#24: loopback-e2e.sh must source scripts/camera-set.sh so a CAM name (cam1-4) \
-         resolves its IP + NDI source from the single source of truth."
-    );
-}
-
 // --- #827 (2026-07-27): cam5/cam6/cam7 RETIRED from the ACTIVE fleet -- but REVERSIBLY --------
 // Binding owner directive (posted on #827): retiring cam5/cam6/cam7 must be a ONE-LINE reversal
 // when the boxes come back (grabber cards returned to their owner today). So camera_resolve() /

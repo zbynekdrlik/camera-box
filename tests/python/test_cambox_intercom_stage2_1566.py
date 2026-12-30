@@ -23,8 +23,6 @@ from cambox_intercom_fakes_1566 import Box  # noqa: E402
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 SWITCH = REPO / "scripts" / "lib" / "cambox-intercom-switch.sh"
-BURN = REPO / "scripts" / "lib" / "cambox-intercom-burn.sh"
-E2E = REPO / "scripts" / "recording-e2e.sh"
 ASSET = "intercom-cambox-linux-amd64.tar.gz"
 UNIT = ("[Service]\nExecStart=/usr/local/bin/intercom-cambox --config /etc/intercom-cambox/config.toml\n"
         "Nice=10\nLimitRTPRIO=0\nDynamicUser=yes\n")
@@ -376,69 +374,6 @@ def test_provision_refuses_a_package_it_cannot_stage_and_writes_nothing(tmp_path
 
 
 # --- the E2E burn unit takes production's intercom value ---------------------------------------------------
-
-def _burn(environment, rc=0, load="loaded"):
-    stub = (f'systemctl() {{ case "$*" in *LoadState*) printf "%s\\n" "$FAKE_LOAD" ;; *) printf "%s\\n" "$FAKE_ENV" ;; esac;'
-            f' return {rc}; }}\nhostname() {{ echo cam7; }}\n')
-    body = (f'. "{BURN}"\n{stub}CAMBOX_INTERCOM_BURN_SETENV=unset\n'
-            # the caller embeds it mid-string through $(...): the next statement must stay its own
-            'eval "$(cambox_intercom_burn_setenv_resolve_cmd) echo NEXT"\nprintf "SETENV=[%s]\\n" "$CAMBOX_INTERCOM_BURN_SETENV"\n')
-    return subprocess.run(["/bin/bash", "-c", "set -euo pipefail\n" + body], env={"PATH": "/usr/bin:/bin", "FAKE_ENV": environment, "FAKE_LOAD": load},
-                          capture_output=True, text=True, timeout=30)
-
-
-@pytest.mark.parametrize("environment, rc, load, setenv, warn", [
-    ("CAMERA_BOX_GENLOCK_FPS=60", 0, "loaded", "", False),
-    ("CAMERA_BOX_GENLOCK_FPS=60 CAMERA_BOX_INTERCOM=off", 0, "loaded", "--setenv=CAMERA_BOX_INTERCOM=off", False),
-    ('"CAMERA_BOX_INTERCOM=off" CAMERA_BOX_X=1', 0, "loaded", "--setenv=CAMERA_BOX_INTERCOM=off", False),
-    ("CAMERA_BOX_INTERCOM=on", 0, "loaded", "--setenv=CAMERA_BOX_INTERCOM=off", True),
-    ("CAMERA_BOX_INTERCOM_TARGET=hub.example", 0, "loaded", "", False),
-    ("", 0, "loaded", "", False),  # a loaded unit with no Environment: camera-box's default, in-program
-    ("", 0, "not-found", "--setenv=CAMERA_BOX_INTERCOM=off", True),
-    ("", 0, "", "--setenv=CAMERA_BOX_INTERCOM=off", True),
-    ("CAMERA_BOX_INTERCOM=off", 1, "loaded", "--setenv=CAMERA_BOX_INTERCOM=off", True),
-])
-def test_the_burn_unit_runs_without_the_intercom_whenever_production_does(environment, rc, load, setenv, warn):
-    r = _burn(environment, rc, load)
-    assert r.returncode == 0, r.stderr
-    assert f"SETENV=[{setenv}]" in r.stdout and "NEXT" in r.stdout.splitlines(), r.stdout
-    assert ("WARNING: [intercom-burn]" in r.stderr) is warn, r.stderr
-
-
-LOOPBACK = REPO / "scripts" / "loopback-e2e.sh"
-
-
-@pytest.mark.parametrize("environment, intercom", [("CAMERA_BOX_INTERCOM=off", "off"), ("CAMERA_BOX_X=1", "")])
-def test_the_loopback_manual_camera_box_takes_the_intercom_value_through_its_remote_env(tmp_path, environment, intercom):
-    stub = tmp_path / "systemctl"
-    stub.write_text('#!/bin/sh\nprintf "%s\\n" "$FAKE_ENV"\n')
-    stub.chmod(0o755)
-    # the remote side, as loopback-e2e.sh's heredoc runs it: the eval, then the export before the start
-    remote = ('CAMBOX_INTERCOM_BURN_SETENV=""; eval "${CAMBOX_INTERCOM_RESOLVE:-}"; '
-              'if [ -n "$CAMBOX_INTERCOM_BURN_SETENV" ]; then export CAMERA_BOX_INTERCOM=off; fi; '
-              'printf "VALUE=[%s]\\n" "${CAMERA_BOX_INTERCOM-}"')
-    harness = ('set -uo pipefail\n. "$1"\nprefix="$(build_remote_env)"\n'
-               'eval "$prefix bash -c \\"\\$2\\" remote \\"\\$2\\""\n')
-    r = subprocess.run(["/bin/bash", "-c", harness, "h", str(LOOPBACK), remote],
-                       env={"PATH": f"{tmp_path}:/usr/bin:/bin", "FAKE_ENV": environment, "HOME": str(tmp_path)},
-                       capture_output=True, text=True, timeout=60)
-    assert f"VALUE=[{intercom}]" in r.stdout, (r.stdout, r.stderr)
-    s = LOOPBACK.read_text()
-    for line in ('eval "${CAMBOX_INTERCOM_RESOLVE:-}"', 'then export CAMERA_BOX_INTERCOM=off; fi'):
-        assert s.count(line) == 1 and line in s.split("<<'REMOTE'", 1)[1], line
-    assert (s.index('eval "${CAMBOX_INTERCOM_RESOLVE:-}"') < s.index('echo ">> stop camera-box (release')
-            < s.index("then export CAMERA_BOX_INTERCOM=off; fi") < s.index("nohup /usr/local/bin/vcapture"))
-
-
-def test_both_burn_launches_carry_the_intercom_value():
-    s = E2E.read_text()
-    assert s.count('. "$HERE/lib/cambox-intercom-burn.sh"') == 1
-    assert s.count("$(cambox_intercom_burn_setenv_resolve_cmd)") == 2
-    assert s.count("\\$CAMBOX_INTERCOM_BURN_SETENV") == 2
-    for jxs in [m.start() for m in re.finditer(re.escape("\\$CAMBOX_JXS_BURN_SETENV \\"), s)]:
-        assert s[jxs:jxs + 120].split("\n")[1].strip() == "\\$CAMBOX_INTERCOM_BURN_SETENV \\"
-    for resolve in [m.start() for m in re.finditer(re.escape("$(cambox_jxs_burn_setenv_resolve_cmd) \\"), s)]:
-        assert s[resolve:resolve + 140].split("\n")[1].strip() == "$(cambox_intercom_burn_setenv_resolve_cmd) \\"
 
 
 # --- the narrow live deploy --------------------------------------------------------------------------------

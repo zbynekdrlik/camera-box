@@ -21,17 +21,6 @@
 # imag_leg_marker.sh's IMAG-LEG-NOT-VERIFIED marker (the #798 extract twin): the note fires at each
 # SKIPPED step, the marker fires ONCE at [8/8c] with the same acked reason.
 
-# imag_leg_skip_note LABEL REASON -> ONE distinct, greppable run-log line for a SKIPPED imag step.
-# Pure (a single printf) — no network, no mutation; safe to unit-test by sourcing + calling.
-#   LABEL  — the harness step being skipped (e.g. "[4d/8] render-budget gate").
-#   REASON — the operator-acked reason string (from CAMBOX_OFFLINE_ACK, via
-#            cambox_offline_ack_reason "imag"); an empty reason degrades to "unspecified".
-imag_leg_skip_note() {
-  local label="${1:-}" reason="${2:-}"
-  printf 'IMAG-LEG-SKIPPED: %s — imag acked offline (%s); the imag leg is SKIPPED this run (report-only, issue 1013). A green run that skips the imag leg is a NAMED partial, never a silent pass (ONE full test, no partials, issue 798).\n' \
-    "$label" "${reason:-unspecified}"
-}
-
 # imag_service_reachable HOST -> exit 0 (reachable) iff a SERVICE answers on HOST, exit 1 otherwise.
 # This is the STALE-ACK liveness probe for the issue-1013 offline-ack (issue 1317). It replaces the
 # old bare `ping -c1 -W2` used by rig-mode.sh's two sites (resolve_imag_offline_leg /

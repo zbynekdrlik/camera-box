@@ -133,93 +133,6 @@ def test_the_lib_reads_each_box_over_http_into_one_json(tmp_path):
     assert ea.stream_output_ok({"strih": out["strih"], "stream": out["strih"]}) is True
 
 
-def test_the_gate_fails_an_unreachable_box():
-    dead = _lib('if event_stream_output_gate "$1" strih 192.0.2.1; then echo RC=0; else echo "RC=$?"; fi\n',
-                str(SCRIPTS))
-    assert "strih: stream output UNKNOWN" in dead.stdout and "RC=1" in dead.stdout, dead.stdout
-
-
-class _Sequence:
-    """A :8899 server whose window FILLS: the first N answers are a short window, then a full one."""
-
-    def __init__(self, short, full, n_short):
-        outer = self
-        self.count = 0
-
-        class H(BaseHTTPRequestHandler):
-            def log_message(self, *a):
-                pass
-
-            def do_GET(self):
-                outer.count += 1
-                body = short if outer.count <= n_short else full
-                self.send_response(200)
-                self.end_headers()
-                self.wfile.write(body)
-
-        self.srv = HTTPServer(("127.0.0.1", 0), H)
-        self.port = str(self.srv.server_address[1])
-        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
-
-    def close(self):
-        self.srv.shutdown()
-        self.srv.server_close()
-
-
-def _present(p):
-    """Shift a fixture window (ending at NOW) to the real present, so the CLI's own clock grades it."""
-    import time
-    shift = time.time() - NOW
-    for k in ("now_epoch", "collector_start_epoch", "run_start_epoch"):
-        p[k] += shift
-    for series in ("render", "mix", "gpu", "restreamer", "vlc"):
-        for r in p[series]:
-            r["t"] += shift
-    for per in (p["inputs"], p["jxs"]):
-        for rows in per.values():
-            for r in rows:
-                r["t"] += shift
-    return p
-
-
-def test_the_gate_waits_while_the_window_fills_then_grades():
-    full = _present(_clean())
-    short = json.loads(json.dumps(full))
-    short["collector_start_epoch"] = short["now_epoch"] - 30  # the server restarted 30 s ago
-    srv = _Sequence(json.dumps(short).encode(), json.dumps(full).encode(), n_short=2)
-    try:
-        r = _lib('if event_stream_output_gate "$1" stream 127.0.0.1; then echo RC=0; else echo "RC=$?"; fi\n',
-                 str(SCRIPTS), port=srv.port, settle="10")
-    finally:
-        srv.close()
-    assert "RC=0" in r.stdout and r.stdout.count("still filling (UNKNOWN)") == 2, r.stdout
-    assert srv.count == 3
-
-
-def test_the_gate_wait_is_bounded_and_a_lasting_unknown_fails():
-    short = _present(_clean())
-    short["collector_start_epoch"] = short["now_epoch"] - 30
-    srv = _Sequence(json.dumps(short).encode(), b"", n_short=10**6)
-    try:
-        r = _lib('if event_stream_output_gate "$1" stream 127.0.0.1; then echo RC=0; else echo "RC=$?"; fi\n',
-                 str(SCRIPTS), port=srv.port, settle="3")
-    finally:
-        srv.close()
-    assert "RC=1" in r.stdout and r.stdout.count("still filling") == 3 and srv.count == 4, r.stdout
-
-
-def test_a_fail_is_final_without_waiting():
-    bad = _present(_clean())
-    bad["render"][-1]["lagged"] = 1
-    srv = _Sequence(json.dumps(bad).encode(), b"", n_short=10**6)
-    try:
-        r = _lib('if event_stream_output_gate "$1" stream 127.0.0.1; then echo RC=0; else echo "RC=$?"; fi\n',
-                 str(SCRIPTS), port=srv.port, settle="30")
-    finally:
-        srv.close()
-    assert "RC=1" in r.stdout and "still filling" not in r.stdout and srv.count == 1, r.stdout
-
-
 def test_the_lib_survives_a_missing_verdict_script_as_null():
     r = _lib('event_stream_output_json "$1" strih 127.0.0.1\n', "/nonexistent")
     assert r.returncode == 0, r.stderr
@@ -237,15 +150,6 @@ def test_rig_mode_event_reads_the_facet_into_the_facts():
     # read after the JPEG XS facet and before the facts are assembled
     assert s.index('echo "    [jpeg-xs] $jxs_json"') < s.index(call) < s.index('--argjson stream_output "$so_json"')
     assert "ABSENT_OK" not in s  # the contract never accepts a server without the window
-
-
-def test_the_e2e_preflight_runs_the_gate_before_the_dantesync_gate():
-    s = (SCRIPTS / "recording-e2e.sh").read_text()
-    assert s.count('. "$HERE/lib/event-stream-output-facet.sh"') == 1
-    gate = 'event_stream_output_gate "$HERE" strih "$STRIH" stream "$STREAM" || exit 1'
-    assert s.count(gate) == 1
-    assert s.index(gate) < s.index("DanteSync NTP+PTP precondition gate")
-    assert s.index('. "$HERE/lib/event-stream-output-facet.sh"') < s.index(gate)
 
 
 def test_the_lib_is_passive():

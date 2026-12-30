@@ -33,23 +33,6 @@ fn obs_phase2() -> String {
     read("scripts/obs_phase2.py")
 }
 
-fn recording_e2e() -> String {
-    read("scripts/recording-e2e.sh")
-}
-
-/// The body of cleanup() — from `cleanup()` to the `\ntrap ` that installs it (same slice every
-/// sibling cleanup test uses).
-fn cleanup_body(s: &str) -> String {
-    let start = s
-        .find("cleanup()")
-        .expect("recording-e2e.sh must define cleanup()");
-    let end = s[start..]
-        .find("\ntrap ")
-        .map(|i| start + i)
-        .expect("recording-e2e.sh must install the cleanup trap after cleanup()");
-    s[start..end].to_string()
-}
-
 // ---------------------------------------------------------------------------------------------
 // (1) The snapshot MUST be saved BEFORE the "already at target" short-circuit — the actual bug.
 // ---------------------------------------------------------------------------------------------
@@ -136,56 +119,6 @@ fn cli_test_latency_ms_default_is_env_or_none_not_a_forced_1000() {
     assert!(
         !window.contains("int(os.environ.get(\"GENLOCK_TEST_LATENCY_MS\", \"1000\"))"),
         "#691: the OLD forced-1000 default must be gone. Window:\n{window}"
-    );
-}
-
-// ---------------------------------------------------------------------------------------------
-// (3) AV_SYNC_CALIBRATED_MS declared BEFORE the cleanup trap; threaded through conditionally.
-// ---------------------------------------------------------------------------------------------
-
-#[test]
-fn av_sync_calibrated_ms_is_declared_before_the_cleanup_trap() {
-    let s = recording_e2e();
-    let decl_pos = s
-        .find("AV_SYNC_CALIBRATED_MS=\"${AV_SYNC_CALIBRATED_MS:-}\"")
-        .expect(
-            "#691: recording-e2e.sh must declare AV_SYNC_CALIBRATED_MS with a safe empty \
-             default (mirrors every other cleanup()-referenced config var in this file)",
-        );
-    let trap_pos = s
-        .find("\ntrap cleanup EXIT HUP INT TERM")
-        .expect("recording-e2e.sh must install the cleanup trap");
-    assert!(
-        decl_pos < trap_pos,
-        "#691: AV_SYNC_CALIBRATED_MS must be declared BEFORE `trap cleanup EXIT ...` installs -- \
-         cleanup() reads it, so an early abort before this line would otherwise `set -u`-abort \
-         the trap (same ordering reason every *_PROG_SOURCE var precedes the trap)."
-    );
-}
-
-#[test]
-fn cleanup_passes_calibrated_latency_ms_to_stream_teardown_only_when_set() {
-    let body = cleanup_body(&recording_e2e());
-    assert!(
-        body.contains("_stream_teardown_args=(teardown --host \"$STREAM\")"),
-        "#691: cleanup() must build the stream teardown call as an args array so \
-         --calibrated-latency-ms can be added conditionally. Body:\n{body}"
-    );
-    assert!(
-        body.contains("if [ -n \"$AV_SYNC_CALIBRATED_MS\" ]; then"),
-        "#691: cleanup() must only add --calibrated-latency-ms when AV_SYNC_CALIBRATED_MS is \
-         actually set (empty by default -- the common unattended-CI case must not pass an \
-         empty/invalid value to obs_phase2.py's int argument). Body:\n{body}"
-    );
-    assert!(
-        body.contains("--calibrated-latency-ms \"$AV_SYNC_CALIBRATED_MS\""),
-        "#691: cleanup() must pass --calibrated-latency-ms through when set. Body:\n{body}"
-    );
-    // The STRIH teardown call is unaffected -- only the STREAM box carries the A/V-align latency.
-    assert!(
-        body.contains("teardown --host \"$STRIH\""),
-        "#691: the strih teardown call must remain a plain (non-array) call -- unaffected by \
-         this fix. Body:\n{body}"
     );
 }
 

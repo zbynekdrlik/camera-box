@@ -1,7 +1,6 @@
 ---
 paths:
   - "vendor/av-sync-dock/src/camera-box-marker-scan.hpp"
-  - "scripts/lib/marker-decodability-preflight.sh"
   - "vendor/av-sync-dock/src/camera-box-audio.hpp"
   - "tests/qpsk_channel_pick_parity_1367.rs"
   - "tests/fixtures/qpsk_channel_pick_parity.tsv"

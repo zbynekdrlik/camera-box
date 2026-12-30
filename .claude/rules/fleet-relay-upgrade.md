@@ -4,7 +4,6 @@ paths:
   - "scripts/lib/bkshading-relay-version.sh"
   - "scripts/rig-dev-handover-check.sh"
   - "scripts/rig_dev_handover_decision.py"
-  - "scripts/lib/camera-box-parity-align.sh"
 ---
 
 # The fleet upgrade also upgrades the bkshading relay (issue 1452)

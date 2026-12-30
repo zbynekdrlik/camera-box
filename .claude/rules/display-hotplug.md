@@ -1,6 +1,5 @@
 ---
 paths:
-  - "tests/drm_output_retry_1424.rs"
   - "scripts/lib/obs-box-panel.sh"
   - "scripts/strih_display_watch.py"
   - "systemd/strih-display-watch.service"

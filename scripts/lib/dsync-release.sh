@@ -14,7 +14,10 @@
 DSYNC_PINNED_SHA_VERSION="${DSYNC_PINNED_SHA_VERSION-2.0.1}"
 DSYNC_SHA256_LINUX="7065fe105a377e4e083e719220ed6fe30ffab233243cd8ae6b5e6aa7cc74843f"
 DSYNC_SHA256_WINDOWS="eb5b35f4f3553290db2723689a09dad705caa79ec17529290a2efb9c1f67114d"
-DSYNC_SHA256_TRAY_LINUX="f8cdc86182398a9f3d0d7998b69d13732ea049e16b9c5bfa190df1757f91e66b"
+# issue 1441: the Linux tray has a version of its own: 2.0.2 changed only the tray (dsync#256), and a clock is not
+# restarted for an icon. It counts while the fleet stands on the pinned version above; a pin bump sets both alike.
+DSYNC_TRAY_LINUX_VERSION="2.0.2"
+DSYNC_SHA256_TRAY_LINUX="ae3e9dd16153588dc66a236ed66e562034cca9be77b04f4b315cfe1228d17000"
 DSYNC_SHA256_TRAY_WINDOWS="e60cda41285f9dd5b4a2fc6c31e10ba2bbc6d00eeac5d0ea5e7740d54e28c3c1"
 
 # dsync_release_pinned_sha ASSET VERSION -> the pinned sha256 of ASSET (dsync-linux-amd64,
@@ -22,11 +25,14 @@ DSYNC_SHA256_TRAY_WINDOWS="e60cda41285f9dd5b4a2fc6c31e10ba2bbc6d00eeac5d0ea5e774
 # pinned version; empty for any other version (a --target roll then has only the release's own
 # `.sha256`) or an unknown asset. Always rc 0.
 dsync_release_pinned_sha() {
+  if [ "${1:-}" = dsync-tray-linux-amd64 ]; then
+    [ -z "${2:-}" ] || [ "$2" != "${DSYNC_TRAY_LINUX_VERSION:-}" ] || printf '%s' "$DSYNC_SHA256_TRAY_LINUX"
+    return 0
+  fi
   [ "${2:-}" = "$DSYNC_PINNED_SHA_VERSION" ] || return 0
   case "${1:-}" in
     dsync-linux-amd64) printf '%s' "$DSYNC_SHA256_LINUX" ;;
     dsync-windows-amd64.exe) printf '%s' "$DSYNC_SHA256_WINDOWS" ;;
-    dsync-tray-linux-amd64) printf '%s' "$DSYNC_SHA256_TRAY_LINUX" ;;
     dsync-tray-windows-amd64.exe) printf '%s' "$DSYNC_SHA256_TRAY_WINDOWS" ;;
   esac
 }

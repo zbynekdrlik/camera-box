@@ -251,15 +251,6 @@ rig_test_feed_intercom_dropin_cmds() {
   fi
 }
 
-# rig_test_feed_burn_setenv -> the systemd-run argument the E2E's cam2 burn camera-box needs: a transient unit
-# never reads vcapture.service's drop-ins, so in the direct feed its intercom would open the jack and the QPSK
-# marker fails "Device or resource busy". Empty in the optical feed. Ends in a space (it prefixes the next arg).
-rig_test_feed_burn_setenv() {
-  local f
-  f="$(rig_test_feed)" || return 2
-  if [ "$f" = direct ]; then printf '%s' '--setenv=CAMERA_BOX_INTERCOM=off '; fi
-}
-
 # The A/V offset the direct feed reads when PRODUCTION A/V is 0. The direct feed differs from production only at the
 # SOURCE (cam2 HDMI instead of the camera, the QPSK marker from the jack instead of a mic); every hop after it
 # (splitter, grabber, cambox, JPEG XS, strih, stream, mbc) is shared, so this value does not move with any pin.
@@ -337,13 +328,6 @@ rig_test_feed_jack_present() {
   card="${dev#hw:CARD=}"; card="${card%%,*}"; pcm="${dev##*DEV=}"
   [ -n "$card" ] && [ -n "$pcm" ] || return 1
   grep -Eq "^card [0-9]+: ${card} .*, device ${pcm}:" <<<"$text"
-}
-
-# rig_test_feed_skips_test_camera -> rc 0 (and one line naming why) when the E2E must skip the test-camera
-# exposure enforce: the direct feed has no camera in the path.
-rig_test_feed_skips_test_camera() {
-  [ "$(rig_test_feed 2>/dev/null)" = direct ] || return 1
-  echo "[0/8] test-camera exposure enforce SKIPPED: RIG_TEST_FEED=direct -- cam2's HDMI goes straight into the splitter, no camera in the path (issue 1482)"
 }
 
 # rig_test_feed_dropin_reload_cmds DROPIN... -> remote bash (cam2, root): for every unit whose drop-in

@@ -1,7 +1,6 @@
 """Issue 1404 -- shared helpers for the YouTube-leg tool tests (not a test module).
 
-Loads scripts/youtube_leg_verdict.py once (it re-exports the tick, timeline and audio parts), and
-builds synthetic painter frames / videos: real QR codes carrying CRC-valid painter payloads
+Loads scripts/youtube_leg_ticks.py and builds synthetic painter frames / videos: real QR codes carrying CRC-valid painter payloads
 (vstack:cambox/src/probe/payload.rs), the left QR optionally in equal-gray colours only the blue channel reads.
 """
 import importlib.util
@@ -13,16 +12,16 @@ import zlib
 import numpy as np
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-SCRIPT = ROOT / "scripts" / "youtube_leg_verdict.py"
+SCRIPT = ROOT / "scripts" / "youtube_leg_ticks.py"
 FIX = ROOT / "tests" / "fixtures" / "youtube_leg_1404"
 
 
 def _load():
-    mod = sys.modules.get("youtube_leg_verdict")
+    mod = sys.modules.get("youtube_leg_ticks")
     if mod is None:
-        spec = importlib.util.spec_from_file_location("youtube_leg_verdict", SCRIPT)
+        spec = importlib.util.spec_from_file_location("youtube_leg_ticks", SCRIPT)
         mod = importlib.util.module_from_spec(spec)
-        sys.modules["youtube_leg_verdict"] = mod
+        sys.modules["youtube_leg_ticks"] = mod
         spec.loader.exec_module(mod)
     return mod
 

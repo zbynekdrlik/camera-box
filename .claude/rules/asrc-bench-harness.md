@@ -2,7 +2,6 @@
 paths:
   - "scripts/av_sync_outer_loop_guard.py"
   - "scripts/av_sync_measure.py"
-  - "tests/asrc_compensator_stamp_parity_1425.rs"
 ---
 
 # ASRC bench harness (#804, epic #800 A/V-desync endgame round)

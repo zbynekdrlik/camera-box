@@ -149,80 +149,6 @@ def test_glk_wire_still_programs_its_own_scene(monkeypatch):
 # ---- frozen-camera-gate.py (own transport; exit 2 = ERROR, never 1 = FROZEN) --------------------
 
 
-def _gate():
-    return _load(SCRIPTS / "frozen-camera-gate.py", "frozen_camera_gate_pro_guard_1380")
-
-
-def test_frozen_gate_rpc_refuses_the_production_scene():
-    gate = _gate()
-    for request in _SELECTS:
-        ws = ScriptedWS()
-        with pytest.raises(RuntimeError) as exc:
-            gate._rpc(ws, request, {"sceneName": "PRO"}, ignore_err=True)
-        assert _is_refusal(exc.value)
-        assert ws.sent == []
-    ws = ScriptedWS()
-    with pytest.raises(RuntimeError) as exc:
-        gate._rpc(ws, "SetCurrentPreviewScene", {"sceneUuid": "pro-uuid"}, ignore_err=True)
-    assert _is_refusal(exc.value)
-    assert ws.sent == []
-
-
-def _run_gate(gate, monkeypatch, capsys, preview):
-    ws = ScriptedWS({
-        "GetStudioModeEnabled": {"studioModeEnabled": True},
-        "GetCurrentPreviewScene": {"currentPreviewSceneName": preview},
-    })
-    monkeypatch.setattr(gate, "_conn", lambda host, password="": ws)
-    monkeypatch.setattr(gate, "_screenshot_hash", lambda ws_, src: "h")
-    monkeypatch.setattr(gate.time, "sleep", lambda s: None)
-    monkeypatch.setattr(gate, "_run_verdict", lambda timeline, binary, threshold: (0, "PASS"))
-    monkeypatch.setattr(sys, "argv", ["frozen-camera-gate.py", "--host", "10.77.9.202",
-                                      "--sources", "NDI cam1", "--samples", "1",
-                                      "--verdict-bin", "/nonexistent", "--warm-settle", "0.5"])
-    with pytest.raises(SystemExit) as exc:
-        gate.main()
-    return exc.value.code, ws, capsys.readouterr().err
-
-
-def test_frozen_gate_refused_warm_target_is_an_error_never_a_frozen_verdict(monkeypatch, capsys):
-    gate = _gate()
-    monkeypatch.setattr(gate, "_scene_for_input", lambda source: "PRO")
-    code, ws, err = _run_gate(gate, monkeypatch, capsys, preview="Multiview")
-    assert code == 2, "a refused selection is an ERROR (2), never read as a frozen camera (1)"
-    assert _selects_of(ws.sent, "PRO") == []
-    assert "PRO" in err
-    # the operator's own preview is still put back
-    assert _selects_of(ws.sent, "Multiview") == [("SetCurrentPreviewScene",
-                                                   {"sceneName": "Multiview"})]
-
-
-def test_frozen_gate_a_broken_guard_import_is_an_error_never_frozen(monkeypatch, capsys):
-    # review round 1: ANY failure to load the guard exits 2 (ERROR); 1 would read as FROZEN.
-    gate = _gate()
-
-    def broken():
-        raise RuntimeError("obs_phase2 failed to load")
-
-    monkeypatch.setattr(gate, "_obs_phase2", broken)
-    monkeypatch.setattr(gate, "_conn", lambda host, password="": pytest.fail("connected"))
-    monkeypatch.setattr(sys, "argv", ["frozen-camera-gate.py", "--host", "10.77.9.202",
-                                      "--verdict-bin", "/nonexistent"])
-    with pytest.raises(SystemExit) as exc:
-        gate.main()
-    assert exc.value.code == 2
-    assert "obs_phase2" in capsys.readouterr().err
-
-
-def test_frozen_gate_never_restores_a_production_preview(monkeypatch, capsys):
-    gate = _gate()
-    code, ws, err = _run_gate(gate, monkeypatch, capsys, preview="PRO")
-    assert code == 0, "the verdict still stands"
-    assert _selects_of(ws.sent, "PRO") == []
-    assert _selects_of(ws.sent, "Cam 1") == [("SetCurrentPreviewScene", {"sceneName": "Cam 1"})]
-    assert "never" in err and "PRO" in err
-
-
 # ---- imag_scenes.py (own transport Obs.req; the --bootstrap program restore) --------------------
 
 
@@ -369,29 +295,9 @@ def test_imag_bootstrap_reuses_the_connection_guard(monkeypatch, tmp_path):
 # ---- warm_cam_scenes.py (rides obs_phase2._rpc; its preview restore) ----------------------------
 
 
-def test_warm_cam_scenes_never_restores_a_production_preview(monkeypatch, capsys):
-    warm = _load(SCRIPTS / "warm_cam_scenes.py", "warm_cam_scenes_pro_guard_1380")
-    calls = []
-
-    def guarded(ws, rtype, rdata=None, ignore_err=False):
-        warm.op._refuse_forbidden_scene(rtype, rdata)
-        calls.append((rtype, dict(rdata or {})))
-        if rtype == "GetStudioModeEnabled":
-            return {"studioModeEnabled": True}
-        if rtype == "GetCurrentPreviewScene":
-            return {"currentPreviewSceneName": "PRO"}
-        return {}
-
-    monkeypatch.setattr(warm.op, "_rpc", guarded)
-    monkeypatch.setattr(warm.time, "sleep", lambda s: None)
-    assert warm.warm_all(object(), ["Cam 1"], 0.0) == ["Cam 1"]
-    assert _selects_of(calls, "PRO") == []
-    assert "never" in capsys.readouterr().err
-
-
 # ---- the rule lives in obs_phase2 only; every scene-selecting client is covered -----------------
 
-_CLIENTS = ("glk_wire.py", "frozen-camera-gate.py", "imag_scenes.py", "warm_cam_scenes.py", "vban_bench_obs.py")
+_CLIENTS = ("glk_wire.py", "imag_scenes.py", "vban_bench_obs.py")
 
 
 @pytest.mark.parametrize("name", _CLIENTS)

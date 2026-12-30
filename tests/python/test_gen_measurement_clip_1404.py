@@ -93,15 +93,11 @@ def _log_rows(path):
 
 
 def test_the_tick_decoder_reads_the_painters_tick_on_every_frame(clip):
-    import youtube_leg_timeline as ytl
-
     rows = ylt.decode_ticks(str(clip[0]), workers=4, runs=ylt.CLIP_RUNS)
     assert len(rows) == CLIP_SECONDS * gen.FPS == ylt.container_frames(str(clip[0]))
     right = sum(1 for r in rows if r[2] == 2 * r[0])  # the painter's 60 Hz tick: 2 per 30 fps frame
     assert right >= 0.99 * len(rows), f"only {right}/{len(rows)} frames read their tick"
     assert all(r[2] in (None, 2 * r[0]) for r in rows), "a frame read a WRONG tick"
-    cont = ytl.continuity([r[:3] for r in rows])  # the YouTube-leg timeline's own cadence proof
-    assert (cont["cadence_proven"], cont["events"]) == (len(rows), 0), cont
 
 
 def test_the_default_tick_decode_still_refuses_the_clip_id():
@@ -437,9 +433,7 @@ def test_the_tone_bed_is_the_guards_tone_line_at_minus_30_dbfs():
 
 
 def test_the_marker_index_is_the_painters_and_sits_on_the_guards_timecode_line():
-    import youtube_leg_timeline as ytl
-
-    assert gen.TICK_HZ == pa.MARKER_INDEX_RATE_HZ == ytl.PAINTER_HZ
+    assert gen.TICK_HZ == pa.MARKER_INDEX_RATE_HZ == 60
     sched = gen.marker_schedule(gen.SECONDS * gen.FPS)
     assert sched[0] == (15, 30, 30) and sched[1] == (30, 60, 60)
     assert all(idx == tick & 0xFF and tick == gen.TICKS_PER_FRAME * f for f, tick, idx in sched)
@@ -474,9 +468,7 @@ def test_the_audio_is_int16_stereo_with_identical_channels_and_headroom():
 
 def test_911016_is_a_reserved_tick_excluded_origin_id_everywhere_the_ids_are_listed():
     import mv_skew_snapshot as mvs
-    import qr_align_pins as qa
 
-    assert gen.RUN_ID in qa.NODE_BURN_RUN_IDS
     assert gen.RUN_ID in mvs.RESERVED_RUN_IDS
     assert _rust_const(vstack_src.cambox("src/probe/recording_latency.rs"), "MEASUREMENT_CLIP_RUN_ID") == gen.RUN_ID
     rec = vstack_src.cambox("src/probe/recording.rs")

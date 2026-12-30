@@ -106,15 +106,6 @@ fn run_bash_bytes(script: &str) -> (i32, Vec<u8>, String) {
     )
 }
 
-fn run_bash(script: &str) -> (i32, String, String) {
-    let (rc, stdout, stderr) = run_bash_bytes(script);
-    (
-        rc,
-        String::from_utf8_lossy(&stdout).trim().to_string(),
-        stderr,
-    )
-}
-
 // ---- 1. mv_fps_extract_audit_lines (scripts/lib/mv-fps-health.sh) ------------------------------
 
 fn mv_fps_extract_bytes(fixture: &Path) -> (Vec<u8>, String) {
@@ -188,41 +179,4 @@ fn mv_fps_extract_audit_lines_is_not_blinded_by_corruption_on_separate_lines_126
 fn mv_fps_extract(fixture: &Path) -> (String, String) {
     let (stdout, err) = mv_fps_extract_bytes(fixture);
     (String::from_utf8_lossy(&stdout).trim().to_string(), err)
-}
-
-// ---- 2. mv_fps_preflight_probe (scripts/lib/mv-fps-preflight.sh) -- uses the SAME shared helper --
-
-#[test]
-fn mv_fps_preflight_probe_survives_a_glued_corrupted_line_1262() {
-    let dir = TempDir::new().expect("tempdir");
-    let mut data = glued_prefix().to_vec();
-    data.extend_from_slice(
-        b"21:15:00.456: multiview-audit: monitor=3 divisor=1 rendered_fps=27.90 target=30.00 \
-          floor=28.00 cx=1920 cy=1080\r\n",
-    );
-    let fixture = write_bytes(dir.path(), "fixture.bin", &data);
-    let stub = dir.path().join("stub_probe.sh");
-    std::fs::write(
-        &stub,
-        format!("#!/usr/bin/env bash\ncat \"{}\"\n", fixture.display()),
-    )
-    .unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    let mut perms = std::fs::metadata(&stub).unwrap().permissions();
-    perms.set_mode(0o755);
-    std::fs::set_permissions(&stub, perms).unwrap();
-
-    let lib = manifest_dir().join("scripts/lib/mv-fps-preflight.sh");
-    let script = format!(
-        "set -uo pipefail\nMV_FPS_PREFLIGHT_PROBE_CMD=\"{stub}\"\nexport MV_FPS_PREFLIGHT_PROBE_CMD\n\
-         . \"{lib}\" 2>/dev/null\nmv_fps_preflight_probe 10.0.0.1 linux u p 2000",
-        stub = stub.display(),
-        lib = lib.display(),
-    );
-    let (_rc, out, err) = run_bash(&script);
-    assert!(
-        out.contains("multiview-audit: monitor=3"),
-        "#1262: mv_fps_preflight_probe must return the multiview-audit line even when a corrupted \
-         genlock-fifo line is glued directly onto it -- got out={out:?} stderr={err:?}"
-    );
 }

@@ -1,13 +1,6 @@
 ---
 paths:
-  - "tests/genlock_audio_pairing_parity.rs"
-  - "scripts/lib/genlock-forced-table-audit.sh"
   - "tests/genlock_forced_table_audit_1303.rs"
-  - "tests/genlock_audio_step_hold_parity_1381.rs"
-  - "tests/genlock_audio_pairing_lift/mod.rs"
-  - "tests/genlock_audio_relabel_pending_parity_1381.rs"
-  - "tests/genlock_audio_asrc_basis_parity_1425.rs"
-  - "tests/asrc_compensator_stamp_parity_1425.rs"
 ---
 
 # Receiver-side AUDIO genlock parity (#1303)

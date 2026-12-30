@@ -31,7 +31,6 @@ import netcfg_rules as nr  # noqa: E402
 FIX = pathlib.Path(__file__).resolve().parent / "fixtures" / "netcfg_rules_1554"
 FACTS = _SCRIPTS / "netcfg-venues.json"
 SH = _SCRIPTS / "netcfg-rules.sh"
-E2E = _SCRIPTS / "recording-e2e.sh"
 
 
 def _venue(name, only=None):
@@ -417,11 +416,6 @@ def test_the_committed_snv_baseline_names_every_snv_device():
     base = json.loads((_SCRIPTS / "netcfg-export-baseline.json").read_text())
     assert sorted(base["snv"]) == sorted(d["name"] for d in _venue("snv")["devices"])
     assert all(re.fullmatch(r"[0-9a-f]{64}", h) for h in base["snv"].values())
-
-
-def test_the_e2e_reads_no_switch():
-    # issue 1642: mikrotik-nlm watches the SNV network every 10 min and opens its own ticket
-    assert "netcfg" not in E2E.read_text()
 
 
 # ------------------------------------------------------------- review round 1

@@ -19,7 +19,6 @@ import subprocess
 REPO = pathlib.Path(__file__).resolve().parents[2]
 SCRIPTS = REPO / "scripts"
 GATE = SCRIPTS / "version-integrity-gate.sh"
-E2E = SCRIPTS / "recording-e2e.sh"
 
 # A synthetic, well-formed build sha (never a real one: the secret scan reads a 40-hex run as a key).
 SHA = "b" * 40
@@ -144,57 +143,4 @@ def test_a_windows_stream_box_is_graded_exactly_as_before(tmp_path):
 
 # --- recording-e2e.sh wiring ----------------------------------------------------------------------
 
-def _e2e():
-    return E2E.read_text()
 
-
-def _gate_block(s):
-    start = s.index('if [ "$IMAG_OFFLINE_ACKED" = 1 ]; then\n  "$HERE/version-integrity-gate.sh" \\\n')
-    end = s.index("\nfi\n", s.index('\nelse\n"$HERE/version-integrity-gate.sh" \\\n', start)) + len("\nfi\n")
-    return start, s[start:end]
-
-
-def test_the_gate_region_resolves_the_stream_platform_before_the_gate():
-    s = _e2e()
-    banner = s.index("[0/8] version-integrity gate")
-    gate_at, block = _gate_block(s)
-    region = s[banner:gate_at]
-    assert 'stream_box_platform "$STREAM"' in region, region
-    assert 'STREAM_LINUX_GATE_ARG="1"' in region, region
-    assert block.count("${STREAM_LINUX_GATE_ARG:+--linux stream}") == 2, block
-
-
-def _run_block(tmp_path, acked, stream_linux):
-    _, block = _gate_block(_e2e())
-    here = tmp_path / "here"
-    here.mkdir(exist_ok=True)
-    stub = here / "version-integrity-gate.sh"
-    stub.write_text('#!/usr/bin/env bash\nfor a in "$@"; do echo "GATEARG=$a"; done\n')
-    stub.chmod(0o755)
-    script = (
-        "set -euo pipefail\n"
-        f'HERE="{here}"\n'
-        f'IMAG_OFFLINE_ACKED="{1 if acked else 0}"\n'
-        'IMAG_OFFLINE_ACK_REASON="acked"\n'
-        'AUTO_WIN_MANIFEST="" AUTO_WIN_ALT_MANIFEST="" AUTO_IMAG_MANIFEST="" IMAG_SO_CSV=""\n'
-        'VERSION_STRIH_STATE=/s.json VERSION_STREAM_STATE=/t.json IMAG_GENLOCK_SHA=abc\n'
-        'STRIH_LINUX_GATE_ARG="1"\n'
-        + ('STREAM_LINUX_GATE_ARG="1"\n' if stream_linux else 'STREAM_LINUX_GATE_ARG=""\n')
-        + f"{block}"
-        'echo "BLOCK-DONE"\n'
-    )
-    r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=30)
-    assert r.returncode == 0, r.stdout + r.stderr
-    assert "BLOCK-DONE" in r.stdout and "unbound variable" not in r.stderr, r.stdout + r.stderr
-    return [ln[len("GATEARG="):] for ln in r.stdout.splitlines() if ln.startswith("GATEARG=")]
-
-
-def test_the_real_gate_block_passes_linux_stream_only_for_a_linux_stream_box(tmp_path):
-    for acked in (True, False):
-        got = _run_block(tmp_path, acked, True)
-        i = got.index("--linux")
-        assert got[i:i + 2] == ["--linux", "stream"], got
-        assert got[-1] == "--strih-linux", got
-        got = _run_block(tmp_path, acked, False)
-        assert "--linux" not in got and "stream" not in got, got
-        assert got[-1] == "--strih-linux", got

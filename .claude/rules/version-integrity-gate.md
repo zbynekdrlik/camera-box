@@ -15,7 +15,6 @@ paths:
   - "tests/python/test_bundle_state_server_port4455.py"
   - "scripts/lib/manifest-autosource.sh"
   - "tests/harness_manifest_autosource_1082.rs"
-  - "scripts/lib/e2e-linux-bytes.sh"
   - "tests/python/test_linux_bytes_gate_1474.py"
 ---
 

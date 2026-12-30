@@ -17,7 +17,6 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 #[path = "support/snv_facts.rs"]
 mod snv_facts;
-use snv_facts::snv;
 
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -29,7 +28,6 @@ fn read(rel: &str) -> String {
 }
 
 const DSK_LIB: &str = "scripts/lib/obs-downstream-keyer.sh";
-const PLATFORM_LIB: &str = "scripts/lib/strih-platform.sh";
 
 /// Source `lib` under the callers' strict mode and run `body` with `env`. (exit, stdout, stderr)
 fn run(lib: &str, env: &[(&str, &str)], body: &str) -> (i32, String, String) {
@@ -273,74 +271,4 @@ fn verify_strih_grades_the_dsk_plugin_before_the_baseline_item() {
             && body.contains("bad \""),
         "{body}"
     );
-}
-
-// ------------------------------------------------------------------------------------------------
-// G4 -- the Windows-strih remnants in the zero-loss restart mode + the calibrate scripts
-// ------------------------------------------------------------------------------------------------
-
-#[test]
-fn strih_obs_restart_hint_follows_the_platform() {
-    let (c, out, err) = run(
-        PLATFORM_LIB,
-        &[],
-        &snv("strih_obs_restart_hint @STRIH_SNV@"),
-    );
-    assert_eq!(c, 0, "stderr={err}");
-    assert!(
-        out.contains("systemctl --user restart strih-obs.service")
-            && !out.contains("launch-obs-genlock"),
-        "{out}"
-    );
-    let (c, out, err) = run(PLATFORM_LIB, &[], "strih_obs_restart_hint 192.0.2.10");
-    assert_eq!(c, 0, "stderr={err}");
-    assert!(
-        out.contains("launch-obs-genlock.sh") && !out.contains("systemctl"),
-        "{out}"
-    );
-}
-
-#[test]
-fn zero_loss_restart_text_goes_through_the_platform_helpers() {
-    let s = read("scripts/recording-e2e.sh");
-    let start = s
-        .find("zero_loss_record_and_emit_plan() {")
-        .expect("the zero-loss planner");
-    let end = start + s[start..].find("[4f/8]").expect("the next step");
-    let region = &s[start..end];
-    assert!(
-        region.contains("($(strih_access_label \"$STRIH\")), in place ---"),
-        "the [label 8a] banner"
-    );
-    assert!(
-        region.contains("$(strih_obs_restart_hint \"$STRIH\")"),
-        "the OBS restart instruction"
-    );
-    assert!(
-        !region.contains("the win-strih/win-stream-snv"),
-        "the holder line names the platform"
-    );
-    let win: Vec<&str> = region.lines().filter(|l| l.contains("win-strih")).collect();
-    assert_eq!(
-        win.len(),
-        1,
-        "only the byte-pinned pull-back line keeps its Windows text: {win:?}"
-    );
-    assert!(
-        win[0].contains("(win-strih FileDownload $strih_partial_win -> $strih_partial)"),
-        "{win:?}"
-    );
-}
-
-#[test]
-fn calibrate_scripts_carry_no_windows_strih_mcp_name() {
-    for script in [
-        "scripts/phase_sync_calibrate.py",
-        "scripts/av_sync_calibrate.py",
-    ] {
-        assert!(
-            !read(script).contains("win-strih"),
-            "{script} still names the retired win-strih MCP"
-        );
-    }
 }

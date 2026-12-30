@@ -171,95 +171,6 @@ def test_python_fleet_reader_matches_the_bash_table(monkeypatch):
 
 # --- item 1: the mv-reverify strih-OBS restart routes by platform -----------------------------------
 
-def _escalate(body: str, env: dict | None = None, extra_path: str | None = None):
-    return _bash(f'HERE="{SCRIPTS}"\n. "{LIB}/mv-reverify-escalate.sh"\n{_RESOLVER_STUB}\n{body}',
-                 env=env, extra_path=extra_path)
-
-
-def test_linux_restart_cmd_checks_the_unit_then_restarts_it():
-    r = _escalate("mv_reverify_obs_restart_linux_cmd")
-    cmd = r.stdout
-    assert r.returncode == 0 and cmd, r
-    assert "systemctl --user" in cmd and "strih-obs.service" in cmd
-    # review round 1: the restart must BLOCK. strih-obs.service is Type=simple, so a blocking restart
-    # returns once ExecStop (strih-obs-stop.sh, <=15 s) finished and the new ExecStart forked -- it
-    # never waits on the launcher's own :4455 loop. --no-block returned while the OLD OBS still
-    # answered :4455, so the dev1 wait accepted the dying instance and the burn sweep-off hit it.
-    assert "restart strih-obs.service" in cmd and "--no-block" not in cmd, cmd
-    assert cmd.index("list-unit-files") < cmd.index("restart strih-obs.service"), (
-        "the unit must be proven installed BEFORE anything restarts OBS")
-    assert "MV_REVERIFY_NO_UNIT" in cmd
-    for win in ("powershell", "Stop-Process", "AutoHotkey", "EncodedCommand"):
-        assert win not in cmd, f"no Windows text on the Linux restart: {win}"
-
-
-def _fake_sshpass(tmp_path: pathlib.Path) -> str:
-    bindir = tmp_path / "bin"
-    bindir.mkdir()
-    fake = bindir / "sshpass"
-    fake.write_text("#!/usr/bin/env bash\nprintf '%s\\n' \"$@\" >>\"$FAKE_ARGV\"\n"
-                    "printf '%s\\n' \"${FAKE_OUT:-}\"\n")
-    fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
-    return str(bindir)
-
-
-def test_restart_run_on_strih_lx_uses_plain_ssh_systemctl(tmp_path):
-    argv = tmp_path / "argv"
-    r = _escalate(f'mv_reverify_obs_restart_run {STRIH}; echo "rc=$?"',
-                  env={"FAKE_ARGV": str(argv), "FAKE_OUT": "MV_REVERIFY_OBS_RESTART: ok"},
-                  extra_path=_fake_sshpass(tmp_path))
-    sent = argv.read_text()
-    assert "rc=0" in r.stdout, r
-    assert "systemctl --user" in sent and "strih-obs.service" in sent, sent
-    assert "EncodedCommand" not in sent and "powershell" not in sent, (
-        "issue 1317: a PowerShell program must never be sent to the Linux strih")
-
-
-def test_restart_run_reports_a_missing_unit_as_not_performed(tmp_path):
-    argv = tmp_path / "argv"
-    r = _escalate(f'mv_reverify_obs_restart_run {STRIH}; echo "rc=$?"',
-                  env={"FAKE_ARGV": str(argv), "FAKE_OUT": "MV_REVERIFY_NO_UNIT: missing"},
-                  extra_path=_fake_sshpass(tmp_path))
-    assert "rc=2" in r.stdout, f"a missing strih-obs.service means the restart was NOT performed: {r!r}"
-
-
-@pytest.mark.parametrize("fake_out", ["", "ssh: connect to host 10.77.9.202 port 22: No route to host",
-                                      "Permission denied, please try again."])
-def test_restart_run_without_the_positive_marker_is_a_failed_restart(tmp_path, fake_out):
-    # review round 1: an ssh/auth failure on the Linux path prints no marker; it must NOT count as a
-    # performed restart (the orchestrator would burn the restart budget and wait on nothing).
-    argv = tmp_path / "argv"
-    r = _escalate(f'mv_reverify_obs_restart_run {STRIH}; echo "rc=$?"',
-                  env={"FAKE_ARGV": str(argv), "FAKE_OUT": fake_out},
-                  extra_path=_fake_sshpass(tmp_path))
-    assert "rc=3" in r.stdout, f"no MV_REVERIFY_OBS_RESTART marker must read as a failed restart: {r!r}"
-
-
-def test_wait_and_failure_messages_are_platform_correct():
-    text = (LIB / "mv-reverify-escalate.sh").read_text()
-    wait = text[text.index("mv_reverify_wait_obs_ws() {"):text.index("mv_reverify_reopen_multiview_run() {")]
-    assert "after the AHK respawn" not in wait, "the :4455 wait runs on strih-snv too (no AHK there)"
-    orch = text[text.index("mv_reverify_or_escalate() {"):text.index("mv_reverify_resolve_wait() {")]
-    i = orch.index("restart FAILED")
-    assert "_lx" in orch[max(0, i - 400):i], "the strih-snv restart-FAILED text must be gated on the platform"
-
-
-def test_restart_run_on_a_windows_strih_keeps_the_powershell_program(tmp_path):
-    argv = tmp_path / "argv"
-    r = _escalate('mv_reverify_obs_restart_run 192.0.2.10; echo "rc=$?"',
-                  env={"FAKE_ARGV": str(argv), "FAKE_OUT": "MV_REVERIFY_OBS_RESTART: ok"},
-                  extra_path=_fake_sshpass(tmp_path))
-    sent = argv.read_text()
-    assert "rc=0" in r.stdout, r
-    assert "EncodedCommand" in sent and "systemctl" not in sent, sent
-
-
-def test_orchestrator_names_the_linux_unit_when_the_restart_is_impossible():
-    text = (LIB / "mv-reverify-escalate.sh").read_text()
-    orch = text[text.index("mv_reverify_or_escalate() {"):text.index("mv_reverify_resolve_wait() {")]
-    assert "strih-obs.service" in orch, (
-        "the escalation's restart-impossible message must name the Linux unit on strih-snv")
-
 
 # --- item 3: the handover check routes strih-snv through the dantesync --linux arm --------------------
 # issue 1372: the routing now lives in the ONE dantesync fleet list (strih-snv is a `linux` row), and the
@@ -274,22 +185,6 @@ def test_handover_check_uses_the_fleet_routed_nodes():
 
 
 # --- item 4: recording-e2e platform-correct plan text ----------------------------------------------
-
-def test_access_label_is_platform_correct():
-    assert _platform(f"strih_access_label {STRIH}").stdout == "strih-snv, plain ssh/scp"
-    assert _platform("strih_access_label 192.0.2.10").stdout == "win-strih"
-
-
-def test_linux_pullback_note_names_scp_not_a_win_strih_download():
-    # The Windows FileDownload text stays INLINE in recording-e2e.sh (its else-branch) because
-    # tests/harness_recording_e2e_paths.rs pins `FileDownload $STRIH_PIXELS_WIN` in that file; the
-    # helper owns only the strih-snv text.
-    lx = _platform("strih_lx_partial_pullback_note '/o/p.json' '/o/p-pixels'").stdout
-    # issue 1425: the strih-snv recording is decoded on dev1 from a paced copy, so the partial is
-    # written on dev1 by recording-verdict-on-strih-snv.sh itself; no scp pull-back is left to name.
-    assert "win-strih" not in lx and "FileDownload" not in lx, lx
-    assert "decoded on dev1" in lx and "recording-verdict-on-strih-snv.sh" in lx, lx
-    assert "/o/p.json" in lx and "/o/p-pixels" in lx, lx
 
 
 def test_linux_cleanup_note_is_an_exact_path_rm_never_a_sweep():
@@ -313,32 +208,6 @@ def test_linux_cleanup_note_is_an_exact_path_rm_never_a_sweep():
         remote = _bash('rm() { printf "%s\\0" "$@"; }\n' + parts[2])
         assert remote.stdout.split("\0")[:-1] == ["-f", "--", path], (
             f"the remote shell must see exactly one path argument for {path!r}: {remote.stdout!r}")
-
-
-def test_planner_holder_note_is_platform_correct():
-    lx = _platform(f"strih_planner_holder_note {STRIH}").stdout
-    assert "8/8a" in lx and "8/8b on stream" in lx and "strih-snv" in lx, lx
-    win = _platform("strih_planner_holder_note 192.0.2.10").stdout
-    assert win.startswith("    The win-* MCP holder runs 8/8a + 8/8b on strih+stream"), win
-
-
-def test_recording_e2e_routes_every_strih_plan_line_through_the_platform():
-    s = (SCRIPTS / "recording-e2e.sh").read_text()
-    assert 'strih_access_label "$STRIH"' in s
-    assert 'strih_planner_holder_note "$STRIH"' in s
-    assert "The win-* MCP holder runs 8/8a" not in s
-    lines = s.splitlines()
-    start = next(i for i, ln in enumerate(lines) if ln.startswith("  run_strih_extract() {"))
-    end = next(i for i, ln in enumerate(lines) if "[8/8b-pre] PUSH" in ln)
-    # Every win-strih plan line in the [8/8a] region and at each #652 cleanup site must be the
-    # WINDOWS branch of a strih_platform split whose linux branch calls the strih-snv helper.
-    sites = [i for i, ln in enumerate(lines)
-             if ("win-strih FileDownload" in ln and start < i < end) or "win-strih Shell:" in ln]
-    assert len(sites) == 5, sites
-    for i in sites:
-        window = "\n".join(lines[max(0, i - 5):i])
-        assert "strih_platform" in window and "else" in window and "strih_lx_" in window, (
-            f"the win-strih plan line at {i + 1} must be the Windows branch of a platform split")
 
 
 # --- item 5: the retired strih's AHK defaults are gone -----------------------------------------------

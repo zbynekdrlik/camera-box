@@ -212,41 +212,6 @@ class TestStalenessReport:
         assert rep["threshold_ms"] == pytest.approx(50.0, abs=0.1)
 
 
-class TestLoadProfile:
-    def test_loads_the_checked_in_config_and_it_is_coherent(self):
-        path = os.path.join(_SCRIPTS, "e2e-measurement-pins.json")
-        prof = mp.load_profile(path)
-        assert mp.coherence_check(prof) == [], "the checked-in profile must always be coherent"
-        assert mp.resolve_pins(prof) == {"NDI cam1": 90, "NDI cam2": 160, "NDI cam3": 184}
-        assert mp.resolve_hold(prof) == 791
-
-    def test_missing_file_fails_loud(self, tmp_path):
-        with pytest.raises(SystemExit):
-            mp.load_profile(str(tmp_path / "nope.json"))
-
-    def test_malformed_json_fails_loud(self, tmp_path):
-        p = tmp_path / "bad.json"
-        p.write_text("{not json")
-        with pytest.raises(SystemExit):
-            mp.load_profile(str(p))
-
-    def test_missing_required_key_fails_loud(self, tmp_path):
-        prof = _profile()
-        del prof["target_delivery_ms"]
-        p = tmp_path / "partial.json"
-        p.write_text(json.dumps(prof))
-        with pytest.raises(SystemExit):
-            mp.load_profile(str(p))
-
-    def test_camera_missing_a_measured_field_fails_loud(self, tmp_path):
-        prof = _profile()
-        del prof["cameras"]["NDI cam2"]["production_delivery_p50_ms"]
-        p = tmp_path / "partial.json"
-        p.write_text(json.dumps(prof))
-        with pytest.raises(SystemExit):
-            mp.load_profile(str(p))
-
-
 # --------------------------------------------------------------------------- #
 # #1124 -- report-only diagnostics wired on top of the #1003 profile: the
 # staleness-from-verdict key mapping (item 1) and the edge-oscillation FIFO
@@ -370,26 +335,6 @@ class TestEdgeOscillationReport:
         assert rep["threshold"]["min_both"] == mp.EDGE_OSC_MIN_BOTH
         assert rep["threshold"]["max_magnitude"] == mp.EDGE_OSC_MAX_MAGNITUDE
         assert rep["threshold"]["min_windows"] == mp.EDGE_OSC_MIN_WINDOWS
-
-
-class TestStalenessFromVerdictCLI:
-    def test_reads_a_verdict_and_reports_report_only_exit_0(self, tmp_path, capsys):
-        prof_p = os.path.join(_SCRIPTS, "e2e-measurement-pins.json")
-        v = {"all_cambox_delivery_latency": {"cam1": {"p50_ms": 270.0}, "cam3": {"p50_ms": 205.0}}}
-        vp = tmp_path / "verdict.json"
-        vp.write_text(json.dumps(v))
-        rc = mp.main(["staleness-from-verdict", "--profile", prof_p, "--verdict", str(vp)])
-        out = capsys.readouterr()
-        assert rc == 0  # report-only never fails the caller
-        rep = json.loads(out.out)
-        assert rep["stale"] is True  # cam1 270 vs expected 207
-
-    def test_missing_delivery_block_is_report_only_not_error(self, tmp_path, capsys):
-        prof_p = os.path.join(_SCRIPTS, "e2e-measurement-pins.json")
-        vp = tmp_path / "verdict.json"
-        vp.write_text(json.dumps({"nodes": {}}))
-        rc = mp.main(["staleness-from-verdict", "--profile", prof_p, "--verdict", str(vp)])
-        assert rc == 0
 
 
 class TestEdgeOscillationCLI:

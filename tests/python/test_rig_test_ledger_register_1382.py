@@ -94,26 +94,6 @@ def test_register_passes_a_literal_unit_name_through_unchanged_1382(tmp_path):
     assert "pid_or_unit=cam2-painter.service" in proc.stdout, proc.stdout
 
 
-def test_register_passes_the_recording_e2e_literal_pid_through_unchanged_1382(tmp_path):
-    # scripts/recording-e2e.sh resolves the painter PID on dev1 (pgrep over ssh) and passes the
-    # NUMBER, with its RUN_ID spliced into `what` -- the other production caller.
-    ledger = tmp_path / "rig-tests.jsonl"
-    text = _register_text(
-        "frame-probe --paint-only (recording-e2e run 1234567890)",
-        "31337",
-        "cam2",
-        "recording-e2e.sh",
-        "360",
-        str(ledger),
-    )
-    _run_remote(text)
-    row = _only_row(ledger)
-    assert row["pid_or_unit"] == "31337", row
-    assert row["what"] == "frame-probe --paint-only (recording-e2e run 1234567890)"
-    assert row["started_by"] == "recording-e2e.sh"
-    assert row["max_duration_secs"] == 360
-
-
 def test_register_keeps_the_row_valid_json_when_text_needs_escaping_1382(tmp_path):
     # A `what` / `started_by` carrying JSON-special and shell-special characters must land
     # byte-for-byte: never expanded on the box ($HOME, `...`), never a printf directive (%),

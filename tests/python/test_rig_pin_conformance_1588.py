@@ -814,13 +814,3 @@ def test_rig_mode_event_runs_the_gate_after_the_contract_verdict():
     assert s.count("rig_pin_conformance_event_check") == 1
 
 
-def test_the_e2e_runs_the_gate_in_the_0_8_preflight_after_the_aligns():
-    s = (SCRIPTS / "recording-e2e.sh").read_text()
-    assert s.count('. "$HERE/lib/rig-pin-conformance.sh"') == 1
-    call = ('\nrig_pin_conformance_gate "$HERE" "$CAM_PW" "$STRIH" "$STRIH_USER" "$STRIH_PW" "$STREAM" '
-            '"$STREAM_USER" "$STREAM_PW" "${OBS_PASSWORD:-}" || exit 1\n')
-    assert s.count(call) == 1, "one bare column-0 call whose FAIL ends the run"
-    at = s.index(call)
-    assert s.index('frame_probe_parity_align_before_gate "cam2=root@$PAINTER_IP"') < at
-    assert at < s.index("--frame-probe-only") and at < s.index("StartRecord on strih")
-    assert s.count("rig_pin_conformance_gate") == 1

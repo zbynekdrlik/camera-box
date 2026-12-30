@@ -7,8 +7,6 @@ paths:
   - "scripts/rig-health-audit.py"
   - "tests/python/test_obs_box_baseline_win_1357.py"
   - "tests/python/fixtures/win_baseline_1357/**"
-  - "scripts/lib/e2e-win-baseline.sh"
-  - "tests/python/test_e2e_win_baseline_1357.py"
 ---
 
 # The ONE Windows OBS-box baseline (issue 1357)

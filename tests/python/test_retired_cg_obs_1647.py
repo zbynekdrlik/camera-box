@@ -103,11 +103,10 @@ def test_the_event_contract_sweep_is_bounded_and_fails_closed(tmp_path, sweep, w
     assert log.read_text().startswith("TIMEOUT 60 ")
 
 
-def test_the_rig_test_and_the_mode_switch_carry_no_trace_of_the_profile():
-    for rel in ("scripts/recording-e2e.sh", "scripts/rig-mode.sh", ".github/workflows/full-path-e2e.yml"):
-        text = (_ROOT / rel).read_text()
-        for word in ("CG_CHAIN", "cg_chain", "cg-obs-burn-backstop", "CG_HOST_IP"):
-            assert word not in text, (rel, word)
+def test_the_mode_switch_carries_no_trace_of_the_profile():
+    text = (_ROOT / "scripts/rig-mode.sh").read_text()
+    for word in ("CG_CHAIN", "cg_chain", "cg-obs-burn-backstop", "CG_HOST_IP"):
+        assert word not in text, word
 
 
 # ---- the box stays, its OBS is gone -------------------------------------------------------------

@@ -102,17 +102,6 @@ fn default_threshold_db_single_sources_the_60_bar() {
 }
 
 #[test]
-fn silent_message_names_the_mbc_chain_to_check() {
-    let (_ok, m) = run("audio_preflight_silent_message -91.0");
-    for needle in ["mbc", "Ableton", "Dante", "#748"] {
-        assert!(
-            m.contains(needle),
-            "silent message must mention {needle:?}: {m}"
-        );
-    }
-}
-
-#[test]
 fn volumedetect_command_targets_the_probe_file_and_null_sink() {
     let (_ok, c) = run("audio_preflight_volumedetect_ps 'C:\\rec\\probe.mkv'");
     assert!(
@@ -129,48 +118,6 @@ fn volumedetect_command_targets_the_probe_file_and_null_sink() {
     );
 }
 
-/// The pre-record step must actually be WIRED into recording-e2e.sh: source the lib and, on a
-/// silent measurement track, exit non-zero (a hard gate) BEFORE the [5/8] StartRecord.
-#[test]
-fn recording_e2e_wires_a_pre_record_audio_presence_gate() {
-    let s = std::fs::read_to_string(format!(
-        "{}/scripts/recording-e2e.sh",
-        env!("CARGO_MANIFEST_DIR")
-    ))
-    .expect("read recording-e2e.sh");
-    assert!(
-        s.contains("lib/audio-presence-preflight.sh"),
-        "#748: recording-e2e.sh must source scripts/lib/audio-presence-preflight.sh"
-    );
-    let step = s
-        .find("audio-presence preflight")
-        .expect("#748: recording-e2e.sh must have a pre-record audio-presence preflight step");
-    let step_region = &s[step..];
-    assert!(
-        step_region.contains("audio_preflight_is_silent"),
-        "#748: the preflight step must classify silence via audio_preflight_is_silent"
-    );
-    let start = s
-        .find("[5/8] StartRecord")
-        .expect("recording-e2e.sh has the [5/8] StartRecord step");
-    assert!(
-        step < start,
-        "#748: the audio-presence preflight must run BEFORE [5/8] StartRecord"
-    );
-}
-
-// ---- issue 1443: the -20 dB bar is ONLY the [4b3/8] decodability probe's loud covariate. Issue 1323
-// used it as a standalone POLLUTION ceiling in the [4b2/8] step; since cam2 was rewired a healthy
-// marker drives the mic AGC to -16..-5 dB (green E2E runs), so a level alone cannot tell it from a
-// foreign flood, and the level-only verdict was retired.
-
-#[test]
-fn default_ceiling_db_single_sources_the_decodability_covariate() {
-    let (ok, v) = run("audio_preflight_default_ceiling_db");
-    assert!(ok, "the covariate getter must succeed");
-    assert_eq!(v, "-20", "the decodability probe's loud covariate bar");
-}
-
 #[test]
 fn the_level_only_pollution_helpers_are_gone_1443() {
     let lib = std::fs::read_to_string(lib()).expect("read the audio-presence lib");
@@ -183,38 +130,4 @@ fn the_level_only_pollution_helpers_are_gone_1443() {
             "issue 1443: {gone} must not come back -- a level cannot judge pollution"
         );
     }
-}
-
-/// issue 1443: the [4b2/8] step grades the silence floor only -- no level ceiling, no
-/// report-only POLLUTED warning, no enforce knob. Pollution is the decodability probe's verdict.
-#[test]
-fn audio_presence_step_has_no_level_ceiling_1443() {
-    let s = std::fs::read_to_string(format!(
-        "{}/scripts/recording-e2e.sh",
-        env!("CARGO_MANIFEST_DIR")
-    ))
-    .expect("read recording-e2e.sh");
-    let step = s
-        .find("audio-presence preflight")
-        .expect("the pre-record audio-presence preflight step exists");
-    let next = step
-        + s[step..]
-            .find("marker-decodability preflight")
-            .expect("the decodability step follows the audio-presence step");
-    let region = &s[step..next];
-    for gone in [
-        "audio_preflight_is_polluted",
-        "AUDIO_PREFLIGHT_CEILING_ENFORCE",
-        "AUDIO_PREFLIGHT_CEILING_DB",
-        "WARNING (report-only",
-    ] {
-        assert!(
-            !region.contains(gone),
-            "issue 1443: the audio-presence step must not carry {gone:?}:\n{region}"
-        );
-    }
-    assert!(
-        region.contains("audio_preflight_is_silent"),
-        "the silence floor stays in the step"
-    );
 }

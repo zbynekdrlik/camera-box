@@ -176,33 +176,3 @@ udev_camera_box_power_control_is_on() {
 # distinctly-labeled run-integrity failure instead of being silently indistinguishable from a
 # genuinely frozen camera in the log. ──────────────────────────────────────────────────────────
 
-# udev_camera_box_burn_unit_state_cmd UNIT -> REMOTE bash TEXT (embed via `$(...)`, standalone --
-# does not depend on any preceding embedded snippet) that prints "BURN_UNIT_STATE=<state>" for the
-# named systemd unit (`systemctl is-active` -- active | failed | inactive | activating | ...).
-# Ends with an explicit `;` for the same reason as the functions above.
-udev_camera_box_burn_unit_state_cmd() {
-  local unit="${1:?udev_camera_box_burn_unit_state_cmd: unit required}"
-  printf 'BURN_UNIT_STATE=$(systemctl is-active %q 2>/dev/null); echo "BURN_UNIT_STATE=$BURN_UNIT_STATE";\n' "$unit"
-}
-
-# udev_camera_box_burn_unit_state_from_output SSH_OUTPUT_TEXT -> the captured state, pure parse.
-udev_camera_box_burn_unit_state_from_output() {
-  printf '%s\n' "$1" | sed -n 's/^BURN_UNIT_STATE=//p' | tail -n1
-}
-
-# udev_camera_box_burn_unit_is_healthy STATE -> 0 iff STATE is exactly "active". Anything else
-# (failed, inactive, activating, an empty/unreadable ssh result) is UNHEALTHY -- fail-closed, same
-# discipline as every other "unreachable = FAIL, never a silent pass" check in this repo.
-udev_camera_box_burn_unit_is_healthy() {
-  [ "${1:-}" = "active" ]
-}
-
-# udev_camera_box_burn_unit_integrity_message CAMBOX UNIT STATE -> the loud, distinctly-labeled
-# run-integrity line printed to stderr when a burn unit is unhealthy (pure formatting, no I/O).
-# "RUN-INTEGRITY FAILURE" is the intentionally grep-able prefix -- a human or CI log reader must
-# never mistake this for a genuinely frozen camera.
-udev_camera_box_burn_unit_integrity_message() {
-  local cambox="${1:-?}" unit="${2:-?}" state="${3:-<unreadable>}"
-  printf 'RUN-INTEGRITY FAILURE: %s burn unit %s is NOT ACTIVE (state=%s) -- the device was likely stolen by a udev-triggered production restart (#894), NOT a frozen camera. Any accompanying frozen_leg on %s is this artifact, not a real freeze.\n' \
-    "$cambox" "$unit" "$state" "$cambox"
-}

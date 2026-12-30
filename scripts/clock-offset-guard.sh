@@ -283,49 +283,6 @@ _freshest_ntp_offset_line() {
   printf '%s\n' "$1" | grep -E '\[NTP\] offset:' | tail -1 || true
 }
 
-# freshest_offset_us JOURNAL FRESHNESS_S -> the SIGNED microsecond VALUE of the freshest
-# "[NTP] offset:" line in JOURNAL, or "" if that line is ABSENT, STALE (older than FRESHNESS_S
-# behind the newest journal line), or malformed. This is the value-returning sibling of
-# dantesync_offset_verdict (below), for a caller that must compare TWO boxes' fresh offsets
-# against EACH OTHER (the #326 painter-gate RELATIVE comparator, #595) rather than grade one
-# offset against a single absolute bound. JOURNAL must be gathered with `-o short-iso`.
-#
-# FRESHNESS_S itself is validated here (unlike BOUND_US, which dantesync-gate.sh and
-# clock-offset-painter-gate.sh both validate via their own --bound-us/--guard-us CLI parsing before
-# calling in -- verify-device.sh's own DEVICE_CLOCK_BOUND_US is a separately-unvalidated env var too,
-# a pre-existing, unrelated gap): FRESHNESS_S is caller-configurable ONLY via an unchecked env var
-# (DANTESYNC_OFFSET_FRESHNESS_S / GATE_OFFSET_FRESHNESS_S / PAINTER_GATE_FRESHNESS_S), never a
-# validated flag. A malformed value (e.g. a typo'd env var) would otherwise make the `-gt "$fresh"`
-# arithmetic comparison below throw a bash "integer expression expected" error, which evaluates as a
-# FAILED test -- silently defeating the staleness OR-chain and making every reading look "fresh"
-# regardless of its true age (a real desync would then silently pass). So a non-numeric FRESHNESS_S
-# is treated exactly like a stale reading: refuse to certify it.
-freshest_offset_us() {
-  local journal="$1" fresh="$2"
-  local iso_re='[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[+-][0-9]{2}:[0-9]{2}'
-  local off_line off_iso off_us now_iso now_e off_e
-  if ! grep -qE '^[0-9]+$' <<<"$fresh"; then
-    printf ''
-    return 0
-  fi
-  off_line="$(_freshest_ntp_offset_line "$journal")"
-  [ -n "$off_line" ] || { printf ''; return 0; }
-  off_iso="$(printf '%s' "$off_line" | grep -oE "^$iso_re" | head -1 || true)"
-  now_iso="$(printf '%s\n' "$journal" | grep -oE "^$iso_re" | tail -1 || true)"
-  now_e="$(_short_iso_epoch "$now_iso")"
-  off_e="$(_short_iso_epoch "$off_iso")"
-  if [ -z "$now_e" ] || [ -z "$off_e" ] || [ "$((now_e - off_e))" -gt "$fresh" ]; then
-    printf ''
-    return 0
-  fi
-  off_us="$(printf '%s' "$off_line" | sed -n 's/.*\[NTP\] offset:+\{0,1\}\(-\{0,1\}[0-9][0-9]*\)us.*/\1/p' | head -1 || true)"
-  if [ -z "$off_us" ] || ! grep -qE '^-?[0-9]+$' <<<"$off_us"; then
-    printf ''
-    return 0
-  fi
-  printf '%s' "$off_us"
-}
-
 # _fresh_offset_samples_us JOURNAL FRESHNESS_S [K] -> the signed us VALUES of the individually-FRESH
 # "[NTP] offset:" samples among the K (default 5) most recent such lines, one per line; NOTHING when
 # none is fresh and parseable. This is the single source that BOTH the median (_fresh_offset_median_us)
@@ -1622,43 +1579,6 @@ offset_verdict_check() {
       return 3 ;;
   esac
 }
-
-# painter_offset_check LABEL DEV1_OFFSET_US PAINTER_OFFSET_US GUARD_US -> prints a status line;
-# returns 0 OK / 2 DRIFT / 3 UNKNOWN. This is the #326 all-cambox-sweep comparator: the sweep
-# stamps each program-switch window boundary on dev1's CLOCK_REALTIME, while the painted ticks
-# (and the burns the verdict keys on) ride the painter (cam2) DanteSync clock. Both dev1 and the
-# painter are DanteSync-slaved to the SAME NTP master (strih), so each reports its own absolute
-# "[NTP] offset:+Nus". The dev1<->painter RELATIVE offset = |DEV1_OFFSET_US - PAINTER_OFFSET_US|
-# on that shared basis; OK iff that relative offset <= GUARD_US (NUMERIC compare). If it exceeds
-# the guard, window boundaries misalign with the painted-tick timeline by more than the verdict's
-# ±guard discard zone -> frames get attributed to the WRONG cambox window (silent #312
-# mis-attribution). An EMPTY or non-numeric EITHER offset is UNKNOWN (rc 3), never OK — an offset
-# we could not read must never look in-bound (test-strictness: no silent pass).
-painter_offset_check() {
-  local label="$1" dev1="$2" painter="$3" guard="$4" rel mag
-  if [ -z "$dev1" ] || [ -z "$painter" ]; then
-    printf '  %-18s UNKNOWN  (offset unread: dev1=%s painter=%s; guard %s us)\n' \
-      "$label" "${dev1:-<none>}" "${painter:-<none>}" "$guard"
-    return 3
-  fi
-  if ! grep -qE '^[+-]?[0-9]+$' <<<"$dev1" \
-     || ! grep -qE '^[+-]?[0-9]+$' <<<"$painter"; then
-    printf '  %-18s UNKNOWN  (malformed offset: dev1=%s painter=%s; guard %s us)\n' \
-      "$label" "$dev1" "$painter" "$guard"
-    return 3
-  fi
-  rel=$(( dev1 - painter ))          # both are plain signed ints (offset_us_from_journal strips '+')
-  mag="$(abs_int "$rel")"
-  if [ "$mag" -le "$guard" ]; then
-    printf '  %-18s OK       (dev1 %s us, painter %s us, |Δ|=%s <= %s)\n' \
-      "$label" "$dev1" "$painter" "$mag" "$guard"
-    return 0
-  fi
-  printf '  %-18s DRIFT    (dev1 %s us, painter %s us, |Δ|=%s > %s us guard)\n' \
-    "$label" "$dev1" "$painter" "$mag" "$guard"
-  return 2
-}
-
 
 # --- Slew-transient CLIENT exclusion via journal step-correlation (#1055) --------------------
 #

@@ -4,16 +4,13 @@ paths:
   - "scripts/stream_dev_scene.py"
   - "scripts/obs_phase2.py"
   - "scripts/rig-mode.sh"
-  - "scripts/recording-e2e.sh"
   - "scripts/event_assert.py"
   - "scripts/rig-restore-watchdog.sh"
   - "tests/python/test_stream_dev_scene_1380.py"
   - "tests/python/test_event_assert_stream_program_1380.py"
   - "tests/harness_stream_dev_scene_1380.rs"
   - "scripts/glk_wire.py"
-  - "scripts/frozen-camera-gate.py"
   - "scripts/imag_scenes.py"
-  - "scripts/warm_cam_scenes.py"
   - "tests/python/test_scene_select_guard_clients_1380.py"
 ---
 

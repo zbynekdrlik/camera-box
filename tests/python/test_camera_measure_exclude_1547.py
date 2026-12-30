@@ -14,7 +14,6 @@ import pytest
 
 REPO = Path(__file__).resolve().parent.parent.parent
 CAMSET = REPO / "scripts" / "camera-set.sh"
-WORKFLOW = REPO / ".github" / "workflows" / "full-path-e2e.yml"
 
 
 def _src(**env):
@@ -58,9 +57,7 @@ def test_an_excluded_camera_is_not_phase_aligned_either(exclude, want):
     assert r.stdout == want, r.stderr
 
 
-def test_a_lent_camera_is_out_of_the_rig_test_and_of_the_fleet_deploy_alike():
-    # A rig test that leaves a lent camera out while the deploy starts vcapture on it (or the other way round)
-    # breaks one of the two. cam3 was lent to vstack on 22.12.2026 (vstack issue 130) and is back: nobody is out.
+def test_no_camera_is_left_out_of_the_fleet_deploy():
+    # cam3 was lent to vstack on 22.12.2026 (vstack issue 130) and is back: nobody is out.
     pat = re.compile(r"^\s+CAMERA_MEASURE_EXCLUDE: ([a-z0-9 ]+?)\s*(?:#.*)?$", re.M)
-    e2e, ci = (pat.findall(p.read_text()) for p in (WORKFLOW, WORKFLOW.parent / "ci.yml"))
-    assert e2e == ci == []
+    assert pat.findall((REPO / ".github/workflows/ci.yml").read_text()) == []

@@ -75,16 +75,8 @@ def test_the_password_is_never_an_argument():
 
 def test_the_callers_park_and_rearm():
     rig = (REPO / "scripts/rig-mode.sh").read_text()
-    e2e = (REPO / "scripts/recording-e2e.sh").read_text()
-    for text in (rig, e2e):
-        assert '/lib/irq-check-park.sh"' in text
+    assert '/lib/irq-check-park.sh"' in rig
     event = rig[rig.index("\ndo_event()"):]
     test = rig[rig.index("\ndo_test()"):rig.index("\ndo_event()")]
     assert 'irq_check_park "$STRIH_IP" "$STREAM_IP"' in event
     assert 'irq_check_rearm "$STRIH_IP" "$STREAM_IP"' in test
-    # the E2E parks before its first StartRecord, and only what it parked is started again
-    park = e2e.index('irq_check_park "$STRIH" "$STREAM"')
-    assert park < e2e.index('--action start\nSTRIH_RECORDING_STARTED=1')
-    assert e2e.rindex("IRQ_CHECK_PARKED=1", 0, park) > e2e.index("trap cleanup EXIT")
-    cleanup = e2e[e2e.index("\ncleanup() {"):e2e.index("trap cleanup EXIT")]
-    assert 'if [ "${IRQ_CHECK_PARKED:-0}" = 1 ]; then irq_check_rearm "$STRIH" "$STREAM"' in cleanup

@@ -113,9 +113,3 @@ NOTE|(program-dante) network latency (report-only): no network_latency_p99_us fi
 BAD|(program-dante) resend links: no 'resend: links on' line and no granted lease of smixer-snv in <WORK>/obs.log while the facts declare smixer-snv -- is the source on? then restart OBS (obs >= v0.4.82)
 NOTE|(program-dante) resend counters (report-only): no 'resend: a link's last minute' line yet (one per minute with traffic)
 NOTE|(program-dante) timing (report-only): 0 'dante-input timing:' line(s), 0 pump WARN line(s) in this OBS log
-=== e2e ===
-stream-snv-obs mbc
-    stream Dante program input 'stream-snv-obs': PASS (status lines dante-input  .. dante-input )
-      deltas: rx_loss=0 rx_holes=0 underruns=0 rx_gaps=0 socket_drops=0 rebootstraps=0 rx_written_late=0 re_anchors=0 obs_dropped=0 rx_late=0 overruns=0 late_blocks=0 rx_packets=0 blocks=0 delivered_frames=2000
-      timing (report-only): 0 `dante-input timing:` line(s), 0 pump WARN line(s)
-[('stream_dante', 'stream-snv-obs', 'PASS')]

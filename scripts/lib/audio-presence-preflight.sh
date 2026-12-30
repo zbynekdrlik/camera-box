@@ -105,14 +105,6 @@ audio_preflight_is_silent() {
   fi
 }
 
-# audio_preflight_silent_message DB [THRESHOLD_DB=audio_preflight_default_threshold_db (-60)] -> the operator-facing fail message, a pure
-# string formatter (no I/O) so it is directly unit-testable — names the measured level, the
-# threshold, and the exact chain link to check (the mbc Ableton mic channel + Dante routing).
-audio_preflight_silent_message() {
-  local db="$1" threshold="${2:-$(audio_preflight_default_threshold_db)}"
-  echo "measurement audio SILENT — the stream program recording measured max_volume ${db} dB (< ${threshold} dB threshold; digital silence is ~-91 dB, a live QPSK marker reads ~-5 dB). The mbc measurement-mic chain is dead: check the mbc Ableton mic channel is UNMUTED and the Dante routing into stream OBS (targets.md mbc row has the checklist). Fix the chain, then re-run — the A/V-sync leg reads this audio, so a run on a silent measurement instrument burns a full cycle for nothing (#748)."
-}
-
 # audio_preflight_unreadable_message -> the fail message for when ffmpeg volumedetect produced no
 # parseable max_volume at all (distinct from "silent but readable" — never conflate the two).
 audio_preflight_unreadable_message() {
@@ -130,11 +122,6 @@ audio_preflight_norec_message() {
 # rewired a HEALTHY marker drives the mic AGC to -16..-5 dB (green E2E runs), so a level alone cannot
 # tell the marker from a foreign flood. The level survives only as the decodability probe's covariate
 # (loud AND undecodable = POLLUTED, else UNDECODED), and this getter is its ONE source.
-
-# audio_preflight_default_ceiling_db -> the loud covariate bar in dB (-20 dBFS).
-audio_preflight_default_ceiling_db() {
-  printf '%s\n' "-20"
-}
 
 # --- #901: a THREE-tier, non-blocking classification for rig-mode.sh's own TEST-mode chain-verify
 # (a lighter-weight check than recording-e2e.sh's real STRICT gate above, which is UNCHANGED --

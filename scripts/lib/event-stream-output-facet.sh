@@ -65,37 +65,3 @@ event_stream_output_json() {
   return 0
 }
 
-_event_stream_output_any_unknown() {
-  jq -e '[.[] | if type == "object" then .verdict else "UNREAD" end] | any(. == "UNKNOWN")' >/dev/null 2>&1 <<<"$1"
-}
-
-event_stream_output_gate() {
-  local here="$1" json name verdict rc=0 i
-  # A window that is still filling (the server or OBS restarted < ~3 min ago: 120 s of coverage, the 60 s
-  # OBS-start settle, two `#800 mix` lines) reads UNKNOWN; a loss is FAIL at once. So re-read every POLL_S
-  # while any box is UNKNOWN, at most SETTLE_S, then grade the last read (the genlock settle-wait shape).
-  local settle="${EVENT_STREAM_OUTPUT_SETTLE_S:-240}" poll="${EVENT_STREAM_OUTPUT_POLL_S:-20}"
-  [[ $settle =~ ^[0123456789]{1,4}$ ]] || settle=240
-  [[ $poll =~ ^[123456789][0123456789]{0,3}$ ]] || poll=20
-  json="$(event_stream_output_json "$@")"
-  for ((i = 0; i * poll < settle; i++)); do
-    _event_stream_output_any_unknown "$json" || break
-    echo "    stream output window still filling (UNKNOWN) -- re-read in ${poll} s ($(( (i + 1) * poll ))/${settle} s)"
-    sleep "$poll"
-    json="$(event_stream_output_json "$@")"
-  done
-  shift
-  while [ "$#" -ge 2 ]; do
-    name="$1"
-    shift 2
-    verdict="$(jq -r --arg k "$name" '.[$k] | if type == "object" then
-      "\(.verdict // "?") scope=\(.scope // "?") covered=\(.covered_s // "?")s \((.reasons // []) | .[0:3] | join("; "))"
-      else "UNREAD (no verdict came back)" end' <<<"$json" 2>/dev/null || echo "UNREAD (bad JSON)")"
-    echo "    ${name}: stream output ${verdict}"
-    case "$verdict" in
-      PASS*) ;;
-      *) rc=1 ;;
-    esac
-  done
-  return "$rc"
-}

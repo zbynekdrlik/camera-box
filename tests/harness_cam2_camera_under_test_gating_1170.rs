@@ -39,11 +39,6 @@ fn manifest_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
 
-fn read(rel: &str) -> String {
-    let p = manifest_dir().join(rel);
-    std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("read {}: {e}", p.display()))
-}
-
 /// Source camera-set.sh (with an optional CAMERA_ACTIVE_SET override) and print the resolved
 /// CAMERA_ACTIVE_SET, CAMERA_ALIGN_SET, and camera_active_sweep_pairs — the REAL runtime contract,
 /// exactly as every fleet consumer reads them.
@@ -190,100 +185,5 @@ fn readding_cam2_to_active_restores_its_align_and_sweep_membership_one_line() {
         sweep.contains("Cam 2:CAM2"),
         "issue 1170 reversal: cam2 back in CAMERA_ACTIVE_SET must flow into the sweep. \
          Got SWEEP=[{sweep}]"
-    );
-}
-
-#[test]
-fn recording_e2e_gates_the_cam2_2b8_burn_deploy_on_active_set_membership() {
-    // The [2b/8] deploy seed used to be an UNCONDITIONAL initializer
-    // (`CAMBOX_SECONDARY_DEPLOY=("cam2=$PAINTER_IP=$BURN_CAM2_RUN_ID")`). It must now sit inside a
-    // `camera_is_active cam2` guard so removing cam2 from CAMERA_ACTIVE_SET actually excludes its
-    // camera-under-test deploy (the crux of issue 1170).
-    let s = read("scripts/recording-e2e.sh");
-    // Slice the [2b/8] region: from the CAMBOX_SECONDARY_DEPLOY init to the ALL_CAMBOX deploy loop
-    // header, so the guard assertion is scoped to the seed, not any later use of the variable.
-    let start = s.find("CAMBOX_SECONDARY_DEPLOY=()").expect(
-        "issue 1170: the [2b/8] deploy list must be initialised EMPTY, then conditionally \
-                 seeded — never an unconditional cam2 initializer",
-    );
-    let end = s[start..]
-        .find("for _scn in $(camera_active_secondary_set)")
-        .map(|i| start + i)
-        .expect("the secondary-set append loop must follow the seed");
-    let seed = &s[start..end];
-    assert!(
-        seed.contains("camera_is_active cam2"),
-        "issue 1170: the cam2 [2b/8] burn deploy seed must be guarded by `camera_is_active cam2`. \
-         Seed region:\n{seed}"
-    );
-    assert!(
-        seed.contains("cam2=$PAINTER_IP=$BURN_CAM2_RUN_ID"),
-        "issue 1170: the cam2 seed (keyed off PAINTER_IP) must still exist, only now guarded. \
-         Seed region:\n{seed}"
-    );
-}
-
-#[test]
-fn recording_e2e_leg_health_skips_cam2_when_not_a_measured_camera() {
-    // cam2 is a leg-health target only because it is a hardcoded PAINTER reachability entry
-    // (PREFLIGHT_TARGETS) that flows into PREFLIGHT_DANTESYNC_LINUX. Its sick capture leg
-    // (issue 1193) must not abort the run, so the [0/8] leg-health loop must skip cam2 whenever it
-    // is not a measured camera. The painter clock/reachability gates above are untouched.
-    let s = read("scripts/recording-e2e.sh");
-    let start = s
-        .find("[0/8] leg-health preflight")
-        .expect("the #1133 leg-health preflight banner must exist");
-    let end = s[start..]
-        .find("ok: $_lhbox capture leg healthy")
-        .map(|i| start + i)
-        .expect("the leg-health loop's ok line must bound the region");
-    let region = &s[start..end];
-    assert!(
-        region.contains("camera_is_active cam2"),
-        "issue 1170: the leg-health loop must skip cam2 when it is not a measured camera \
-         (`[ \"$_lhbox\" = cam2 ] && ! camera_is_active cam2 && continue`). Region:\n{region}"
-    );
-}
-
-#[test]
-fn recording_e2e_gates_cam2_out_of_the_camera_box_version_parity_box_list() {
-    // issue 1170 follow-up: the camera-box BINARY version-parity gate ([0/8]) used to HARDCODE
-    // cam2 into its box list (`CAMBOX_VERSION_LINUX="$CAMERA_NAME=root@$CAM1_IP cam2=root@$PAINTER_IP"`).
-    // A painter-only cam2 is NOT redeployed for the run, so it sits on the fleet build, not the
-    // candidate -- grading it there refused every run on a spurious mismatch (live: gh run
-    // 32770166880). cam2 must be included in this box list ONLY when it is a measured camera.
-    let s = read("scripts/recording-e2e.sh");
-    let start = s
-        .find("[0/8] camera-box version-parity gate")
-        .expect("the #875 camera-box version-parity gate banner must exist");
-    let end = s[start..]
-        .find("camera-box-version-gate.sh")
-        .map(|i| start + i)
-        .expect("the camera-box-version-gate.sh invocation must bound the region");
-    let region = &s[start..end];
-    assert!(
-        region.contains("if camera_is_active cam2"),
-        "issue 1170: cam2 must be added to CAMBOX_VERSION_LINUX only under a `camera_is_active cam2` \
-         guard (the painter box is not redeployed for the run). Region:\n{region}"
-    );
-    assert!(
-        region.contains("CAMBOX_VERSION_LINUX=\"$CAMERA_NAME=root@$CAM1_IP\""),
-        "issue 1170: the CAMBOX_VERSION_LINUX init line must NOT unconditionally hardcode cam2 -- it \
-         must start with just the source box, then conditionally append cam2. Region:\n{region}"
-    );
-}
-
-#[test]
-fn recording_e2e_keeps_cam2_in_the_dantesync_clock_version_gate_painter_role() {
-    // The DANTESYNC (clock) version-parity gate is PAINTER-role: cam2's DanteSync clock is the whole
-    // run's timebase (the painter's QR paint-ts + QPSK marker ride it), and dantesync is a
-    // fleet-uniform pinned component (not the per-run camera-box bump), so cam2 belongs here
-    // UNCONDITIONALLY. This is the guard against over-gating: issue 1170 excludes cam2's CAMERA-box
-    // binary grading, never its clock grading.
-    let s = read("scripts/recording-e2e.sh");
-    assert!(
-        s.contains("DANTESYNC_VERSION_LINUX=\"$CAMERA_NAME=root@$CAM1_IP cam2=root@$PAINTER_IP\""),
-        "issue 1170: the dantesync clock version-parity gate must STILL include cam2 unconditionally \
-         (painter clock = the run's timebase) -- only the camera-box BINARY gate excludes it."
     );
 }

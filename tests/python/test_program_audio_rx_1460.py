@@ -33,7 +33,6 @@ if str(_SCRIPTS) not in sys.path:
 import audio_mixer_decision as amd  # noqa: E402
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import bundle_state_gather as bsg  # noqa: E402
-import dante_input_continuity as dic  # noqa: E402
 
 VBAN_C = obs_src.path("vendor/obs-vban/src/vban-source.c")
 REAL_LOG = _ROOT / "tests/fixtures/program_audio_continuity_1439/stream-snv-2026-10-23-from-41400.txt"
@@ -171,10 +170,6 @@ def test_two_sources_are_kept_apart():
     assert rx["obs-vban:VBAN bench (issue 1460)"]["events"] == 6
 
 
-def test_the_dante_gated_tuple_is_the_e2e_gates():
-    assert bsg.DANTE_RX_GATED == dic.GATED
-
-
 def test_a_dante_loss_is_an_event_and_rx_late_is_named_only():
     lines = [_dante(_t(0)), _dante(_t(10), rx_loss=2, rx_late=5), _dante(_t(20), rx_loss=2, rx_late=5,
                                                                       rx_holes=1, underruns=1)]
@@ -306,14 +301,6 @@ def test_the_vban_boxes_are_exactly_the_facts_with_program_vban_streams():
 # ---------------------------------------------------------------------------------------------
 # the real bash watchdog through the AUDIO_MIXER_FETCH_CMD seam
 # ---------------------------------------------------------------------------------------------
-
-
-def test_the_pager_gates_the_e2e_obs_vban_counters_except_late_and_stale():
-    # late: the late packet's slot is already counted in lost; stale: a duplicate or an already-out
-    # slot (the slot is in lost), never a loss of its own -- a deliberate difference, pinned
-    import program_audio_continuity as pac
-    assert set(pac.VBAN_GATED) - set(bsg.VBAN_RX_GATED) == {"late", "stale"}
-    assert set(bsg.VBAN_RX_GATED) <= set(pac.VBAN_GATED)
 
 
 @pytest.mark.parametrize("bad", [dict(clock="free"), dict(holdover="1")])

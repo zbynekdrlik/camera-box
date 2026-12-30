@@ -29,14 +29,6 @@ fn lib() -> PathBuf {
     manifest_dir().join("scripts/lib/obs-projector-vsync.sh")
 }
 
-fn recording_e2e() -> PathBuf {
-    manifest_dir().join("scripts/recording-e2e.sh")
-}
-
-fn read(p: PathBuf) -> String {
-    std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("read {}: {e}", p.display()))
-}
-
 fn shell_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
 }
@@ -139,44 +131,6 @@ fn verdict_is_report_only_ok_or_unknown_never_drift() {
 }
 
 #[test]
-fn report_line_formats_status_and_detail() {
-    let (rc, out) = run_sourced(&format!(
-        "projector_vsync_report_line {}",
-        shell_quote(&format!("x\n{ARMED_LINE}"))
-    ));
-    assert_eq!(rc, 0);
-    assert!(
-        out.trim_start().starts_with("OK  (") && out.contains("present-vsync armed"),
-        "report_line OK form: {out:?}"
-    );
-    let (_rc, out2) = run_sourced("projector_vsync_report_line ''");
-    assert!(
-        out2.trim_start().starts_with("UNKNOWN  ("),
-        "report_line UNKNOWN form on empty log: {out2:?}"
-    );
-}
-
-#[test]
-fn gather_remote_snippet_globs_txt_not_log() {
-    // OBS names its logs `.txt`; the snippet must glob *.txt (like every other imag OBS-log reader),
-    // most-recent-first, never *.log (which matches nothing on imag).
-    let (rc, out) = run_sourced("projector_vsync_gather_remote_snippet");
-    assert_eq!(rc, 0);
-    assert!(
-        out.contains("obs-studio/logs/") && out.contains("*.txt"),
-        "snippet must read the OBS logs dir with a *.txt glob: {out:?}"
-    );
-    assert!(
-        !out.contains("*.log"),
-        "snippet must NOT glob *.log (#1151): {out:?}"
-    );
-    assert!(
-        out.contains("ls -t") && out.contains("head -1"),
-        "snippet must pick the most-recent log: {out:?}"
-    );
-}
-
-#[test]
 fn functions_never_abort_under_set_e_on_empty_or_no_match_1133() {
     // #1133: a report-only probe called under the caller's `set -euo pipefail` must NEVER abort the
     // run on a grep no-match / empty read. A `set -uo`-only test is structurally blind to this, so
@@ -185,11 +139,7 @@ fn functions_never_abort_under_set_e_on_empty_or_no_match_1133() {
         for L in "" "no marker here" "junk"; do
             projector_vsync_armed_from_log "$L" >/dev/null
             projector_vsync_verdict "$L" >/dev/null
-            projector_vsync_report_line "$L" >/dev/null
         done
-        # the EXACT recording-e2e.sh embed shape, empty log:
-        _log=""
-        echo "    [imag projector-vsync] $(projector_vsync_report_line "$_log")"
         echo "SURVIVED"
     "#;
     let (rc, out) = run_sourced_with(true, body);
@@ -200,62 +150,5 @@ fn functions_never_abort_under_set_e_on_empty_or_no_match_1133() {
     assert!(
         out.contains("SURVIVED"),
         "must reach the end under set -e: {out:?}"
-    );
-}
-
-// ---------------------------------------------------------------------------------------------
-// recording-e2e.sh [0/8] wiring — report-only, AFTER the projector-open/studio-mode steps.
-// ---------------------------------------------------------------------------------------------
-
-#[test]
-fn recording_e2e_sources_the_shared_lib_and_uses_it_1151() {
-    let s = read(recording_e2e());
-    assert!(
-        s.contains(r#". "$HERE/lib/obs-projector-vsync.sh""#),
-        "recording-e2e.sh must source the shared obs-projector-vsync lib (#1151)"
-    );
-    assert!(
-        s.contains("projector_vsync_gather_remote_snippet"),
-        "the [0/8] preflight must gather the log via the shared snippet ($(fn) embed, #675)"
-    );
-    assert!(
-        s.contains("projector_vsync_report_line"),
-        "the [0/8] preflight must format via the shared report_line (single judgment site)"
-    );
-}
-
-#[test]
-fn recording_e2e_vsync_check_runs_after_studio_mode_1151() {
-    // The marker is emitted at Program-projector OPEN (one-shot-on-change), so the check MUST run
-    // AFTER the open-projectors + studio-mode steps, else it reads nothing after an OBS restart.
-    let s = read(recording_e2e());
-    let studio = s
-        .find("imag Studio Mode must be ON")
-        .expect("the #767 studio-mode-on preflight must still exist");
-    let check = s
-        .find("[0/8] imag Program present-vsync marker check")
-        .expect("the #1151 present-vsync marker check must exist in the [0/8] preflight");
-    assert!(
-        studio < check,
-        "the present-vsync marker check must run AFTER the projector-open/studio-mode steps \
-         (studio={studio} check={check})"
-    );
-}
-
-#[test]
-fn recording_e2e_vsync_check_is_report_only_no_exit_1151() {
-    // The block must NEVER fail the run — report-only. Slice from the check echo to the end of the
-    // imag OBS-prep skip-guard and assert no `exit 1` was introduced in it.
-    let s = read(recording_e2e());
-    let start = s
-        .find("[0/8] imag Program present-vsync marker check")
-        .expect("the #1151 check must exist");
-    let end_rel = s[start..]
-        .find("end of the IMAG_OFFLINE_ACKED skip-guard")
-        .expect("the imag OBS-prep skip-guard closer must follow the check");
-    let block = &s[start..(start + end_rel)];
-    assert!(
-        !block.contains("exit 1") && !block.contains("exit 30"),
-        "the present-vsync marker check is REPORT-ONLY — it must never exit/abort the run: {block:?}"
     );
 }

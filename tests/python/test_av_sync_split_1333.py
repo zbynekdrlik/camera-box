@@ -31,7 +31,6 @@ if str(_SCRIPTS) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS))
 
 import av_sync_calibrate  # noqa: E402
-import av_sync_apply_guard  # noqa: E402
 
 
 FRAME = av_sync_calibrate.STREAM_FRAME_MS  # 1000/30, the 30fps program grid
@@ -290,25 +289,6 @@ class TestApplyPathSplit:
 # ---------------------------------------------------------------------------
 # (d) guard HOLD => no write at all (the real #1265 predicate gates the apply in recording-e2e.sh)
 # ---------------------------------------------------------------------------
-
-class TestGuardHoldNoWrite:
-    def test_drifting_band_holds_and_gate_skips_both_writes(self, monkeypatch):
-        # The real guard predicate returns a HOLD for a DRIFTING band; recording-e2e.sh then clears
-        # the offset so the whole apply block (`if [ -n "$AV_SYNC_APPLY_OFFSET_MS" ]`) is skipped ->
-        # neither the pin nor the audio is written. We mirror exactly that gate here with the real
-        # guard + the real apply functions.
-        reason = av_sync_apply_guard.hold_reason(
-            residual_median_ms=-40.0, residual_spread_ms=10.0, band_verdict="DRIFTING",
-            last_applied_offset_ms=None, proposed_offset_ms=-16.0)
-        assert reason, "a DRIFTING band must produce a HOLD reason"
-
-        fake = FakeObs(latency_ms=987, audio_ms=0)
-        monkeypatch.setattr(av_sync_calibrate, "_rpc", fake.rpc)
-        offset = "" if reason else "24.0"   # the exact bash gate: HOLD clears the offset
-        if offset:  # pragma: no cover - documents the gate; HOLD path takes the else
-            av_sync_calibrate.apply_latency(None, "NDI 2ME PGM", 987, 954)
-        assert fake.set_latency_calls() == [], "HOLD must write no pin"
-        assert fake.set_audio_calls() == [], "HOLD must write no audio"
 
 
 class TestAudioTrimGain1333:

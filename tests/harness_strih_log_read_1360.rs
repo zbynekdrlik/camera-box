@@ -28,11 +28,6 @@ fn manifest_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
 
-fn read(rel: &str) -> String {
-    let p = manifest_dir().join(rel);
-    fs::read_to_string(&p).unwrap_or_else(|e| panic!("read {}: {e}", p.display()))
-}
-
 /// The common bash prelude: stubs + the fixture HOME. `$1` = the per-case temp dir. Run with the
 /// repo root as cwd, so `$R` (= `$PWD`) is the checkout.
 const PRELUDE: &str = r#"set -euo pipefail
@@ -148,40 +143,6 @@ fn strih_log_os_resolves_linux_for_strih_lx_and_win_otherwise_1360() {
 }
 
 #[test]
-fn linux_tail_reads_the_newest_log_with_spaces_in_its_name_1360() {
-    let strih = strih_snv();
-    let o = run_case(&format!(
-        "{LIB}\necho 'OUT<<'\nstrih_log_tail {strih} newlevel pw 2\necho '>>OUT'"
-    ));
-    assert_done(&o, "linux tail");
-    assert!(
-        o.stdout.contains("received=160") && o.stdout.contains("newest-line-5"),
-        "the Linux tail must return the NEWEST log's last lines (a spaced filename): {}",
-        o.stdout
-    );
-    assert!(
-        !o.stdout.contains("OLD-LOG-LINE") && !o.stdout.contains("recv-timing"),
-        "the Linux tail must read only the newest log's last 2 lines: {}",
-        o.stdout
-    );
-    assert!(
-        !o.log.contains("EncodedCommand"),
-        "a Linux strih must never be read the PowerShell way: {}",
-        o.log
-    );
-    assert!(
-        o.log.contains("SSHPASS:-p pw timeout "),
-        "`timeout` must sit INSIDE sshpass (the stub-bypass rule): {}",
-        o.log
-    );
-    assert!(
-        o.log.contains("-o UserKnownHostsFile=/dev/null"),
-        "a stale known_hosts key for the ex-Windows strih address must not disable password auth: {}",
-        o.log
-    );
-}
-
-#[test]
 fn since_line_mark_with_a_leading_zero_is_decimal_1360() {
     let o = run_case(&format!(
         "{LIB}\nrc=0\ncmd=\"$(strih_log_remote_cmd linux since 08)\" || rc=$?\necho \"RC=$rc CMD=$cmd\""
@@ -271,35 +232,15 @@ fn windows_commands_are_the_existing_powershell_strings_verbatim_1360() {
 }
 
 #[test]
-fn windows_host_is_read_through_encoded_powershell_1360() {
-    let o = run_case(&format!(
-        "{LIB}\nexport STUB_WIN_OUT=WIN-TAIL-TEXT\necho \"OUT=$(strih_log_tail 10.0.0.1 newlevel pw 400)\""
-    ));
-    assert_done(&o, "windows transport");
-    assert!(
-        has_line(&o.stdout, "OUT=WIN-TAIL-TEXT"),
-        "a Windows strih's tail must come back through the stubbed ssh: {}",
-        o.stdout
-    );
-    assert!(
-        o.log
-            .contains("REMOTE:powershell -NoProfile -NonInteractive -EncodedCommand "),
-        "a Windows strih must be read via -EncodedCommand powershell: {}",
-        o.log
-    );
-}
-
-#[test]
 fn a_failed_read_is_empty_and_never_aborts_the_caller_1360() {
     let strih = strih_snv();
     let o = run_case(&format!(
-        "{LIB}\nexport STUB_SSH_FAIL=1\na=\"$(strih_log_tail {strih} u p 5)\"\n\
-         b=\"$(strih_log_line_count {strih} u p)\"\nc=\"$(strih_log_since_line 10.0.0.1 u p 3)\"\n\
-         strih_log_tail 10.0.0.1 u p 5\necho \"EMPTY:[$a][$b][$c]\""
+        "{LIB}\nexport STUB_SSH_FAIL=1\nb=\"$(strih_log_line_count {strih} u p)\"\nc=\"$(strih_log_since_line 10.0.0.1 u p 3)\"\n\
+         echo \"EMPTY:[$b][$c]\""
     ));
     assert_done(&o, "failed read");
     assert!(
-        has_line(&o.stdout, "EMPTY:[][][]"),
+        has_line(&o.stdout, "EMPTY:[][]"),
         "a failed read must yield EMPTY output (fail-open) and return 0: {}",
         o.stdout
     );
@@ -345,124 +286,6 @@ fn tail_count_is_numeric_clamped_before_the_remote_command_1360() {
     );
 }
 
-// ---------------------------------------------------------------------------------------------
-// (b) every consumer takes the Linux branch on a Linux strih
-// ---------------------------------------------------------------------------------------------
-
-#[test]
-fn genlock_settle_reads_the_linux_strih_log_1360() {
-    let o = run_case(&snv(
-        ". \"$R/scripts/lib/genlock-settle.sh\"\necho 'SNAP<<'\n\
-         _genlock_settle_read_snapshot newlevel pw @STRIH_SNV@\necho '>>SNAP'",
-    ));
-    assert_done(&o, "genlock-settle");
-    assert!(
-        o.stdout.contains("received=160"),
-        "[4j/8settle] must read the strih-snv OBS log: {}",
-        o.stdout
-    );
-    assert!(
-        !o.log.contains("EncodedCommand") && o.log.contains("tail -n 400"),
-        "[4j/8settle] must take the Linux branch with its 400-line tail: {}",
-        o.log
-    );
-}
-
-#[test]
-fn mv_reverify_received_tap_reads_the_linux_strih_log_1360() {
-    let o = run_case(&snv(". \"$R/scripts/lib/mv-reverify-escalate.sh\"\n\
-         echo \"RECV=$(mv_reverify_probe_received @STRIH_SNV@ 'NDI cam1')\""));
-    assert_done(&o, "mv-reverify");
-    assert!(
-        has_line(&o.stdout, "RECV=160"),
-        "the received= tap must read the NEWEST received= off the strih-snv log (not READ_FAIL): {}",
-        o.stdout
-    );
-    assert!(
-        !o.log.contains("EncodedCommand"),
-        "a Linux strih must never be read the PowerShell way: {}",
-        o.log
-    );
-}
-
-#[test]
-fn frozen_cam_gate_tail_reads_the_linux_strih_log_1360() {
-    let o = run_case(&snv(
-        ". \"$R/scripts/lib/frozen-cam-received.sh\"\necho 'RAW<<'\n\
-         _frozen_cam_received_read_tail @STRIH_SNV@\necho '>>RAW'",
-    ));
-    assert_done(&o, "frozen-cam");
-    assert!(
-        o.stdout.contains("received=160"),
-        "[4c/8] must read the strih-snv OBS log: {}",
-        o.stdout
-    );
-    assert!(
-        o.log.contains("tail -n 800") && !o.log.contains("EncodedCommand"),
-        "[4c/8] keeps its larger 800-line tail on the Linux branch: {}",
-        o.log
-    );
-}
-
-#[test]
-fn ndi_cadence_fetch_reads_the_linux_strih_log_1360() {
-    let o = run_case(&snv(
-        ". \"$R/scripts/lib/ndi-cadence-heal.sh\"\necho 'RAW<<'\n\
-         _ndi_cadence_fetch @STRIH_SNV@\necho '>>RAW'",
-    ));
-    assert_done(&o, "ndi-cadence");
-    assert!(
-        o.stdout.contains("recv-timing #797 'NDI cam1'"),
-        "the cadence verify must read the strih-snv recv-timing lines: {}",
-        o.stdout
-    );
-    assert!(
-        o.log.contains("SSHPASS:-p newlevel timeout ")
-            && o.log.contains("tail -n 800")
-            && !o.log.contains("EncodedCommand"),
-        "the cadence fetch must take the Linux branch with its receiver creds + 800-line tail: {}",
-        o.log
-    );
-}
-
-#[test]
-fn mv_fps_preflight_strih_token_resolves_the_platform_1360() {
-    let o = run_case(
-        &snv(". \"$R/scripts/lib/mv-fps-preflight.sh\"\necho 'MV<<'\n\
-         mv_fps_preflight_probe @STRIH_SNV@ strih newlevel pw 50\necho '>>MV'\n\
-         export STUB_WIN_OUT='09:23:37.002: multiview-audit: monitor=1 divisor=1 rendered_fps=30.00 target=30 floor=28 cx=1920 cy=1080'\n\
-         echo \"WINMV=$(mv_fps_preflight_probe 10.0.0.1 strih newlevel pw 800)\"\n\
-         w=\"$(mv_fps_preflight_read_cmd win 800)\"\n\
-         if grep -qxF \"REMOTE:$w\" \"$STUB_LOG\"; then echo WIN_IDENTICAL; fi"),
-    );
-    assert_done(&o, "mv-fps preflight");
-    let linux = o
-        .stdout
-        .split("MV<<")
-        .nth(1)
-        .and_then(|s| s.split(">>MV").next())
-        .unwrap_or("");
-    assert!(
-        linux.contains("rendered_fps=29.97"),
-        "[4d1/8] must read the strih-snv multiview-audit line when strih is Linux: {}",
-        o.stdout
-    );
-    assert!(
-        o.log.lines().any(|l| l.starts_with("SSHPASS:")
-            && l.contains(&snv("@@STRIH_SNV@ "))
-            && l.contains("-o UserKnownHostsFile=/dev/null")),
-        "[4d1/8]'s strih-snv read must not trust a stale known_hosts key (password auth): {}",
-        o.log
-    );
-    assert!(
-        o.stdout.contains("WINMV=09:23:37.002: multiview-audit:")
-            && has_line(&o.stdout, "WIN_IDENTICAL"),
-        "a Windows strih must still get the EXISTING win read_cmd byte-for-byte: {}\nlog:\n{}",
-        o.stdout,
-        o.log
-    );
-}
-
 #[test]
 fn mv_fps_watchdog_strih_token_resolves_the_platform_1360() {
     let o = run_case(&snv(
@@ -490,77 +313,5 @@ fn mv_fps_watchdog_strih_token_resolves_the_platform_1360() {
         !o.log.contains("EncodedCommand"),
         "a Linux strih must never be read the PowerShell way: {}",
         o.log
-    );
-}
-
-#[test]
-fn qr_align_floor_aware_audit_reads_the_linux_strih_log_1360() {
-    let o = run_case(&snv(
-        "install_py_stub\nmkdir -p \"$T/probe\" \"$T/out\"\n\
-         printf '#!/usr/bin/env bash\\necho \"{}\"\\n' > \"$T/probe/genlock-jitter-report\"\n\
-         chmod +x \"$T/probe/genlock-jitter-report\"\n\
-         export STRIH_USER=newlevel PROBE_BIN_DIR=\"$T/probe\" OUTDIR=\"$T/out\" RUN_ID=t1360 \
-         QR_ALIGN_SOURCES='NDI cam1,NDI cam3' QR_ALIGN_RESET_SETTLE_S=0 QR_ALIGN_AUDIT_WINDOW_S=0\n\
-         . \"$R/scripts/lib/qr-align.sh\"\nrc=0\nqr_align_run @STRIH_SNV@ pw || rc=$?\necho \"QRRC=$rc\"",
-    ));
-    assert_done(&o, "qr-align");
-    assert!(
-        has_line(&o.stdout, "QRRC=0"),
-        "qr_align_run must complete with the stubbed aligner: {}\n{}",
-        o.stdout,
-        o.stderr
-    );
-    assert!(
-        !o.stderr
-            .contains("could not read the post-settle log line count"),
-        "the #1161 floor-aware audit must read the strih-snv log line count: {}",
-        o.stderr
-    );
-    assert!(
-        o.log.contains("wc -l")
-            && o.log.contains("tail -n +6")
-            && !o.log.contains("EncodedCommand"),
-        "the count (5) + since-line (+6) reads must take the Linux branch: {}",
-        o.log
-    );
-}
-
-// ---------------------------------------------------------------------------------------------
-// (c) static wiring
-// ---------------------------------------------------------------------------------------------
-
-#[test]
-fn consumers_no_longer_carry_their_own_windows_log_reader_1360() {
-    for rel in [
-        "scripts/lib/qr-align.sh",
-        "scripts/lib/genlock-settle.sh",
-        "scripts/lib/mv-reverify-escalate.sh",
-        "scripts/lib/ndi-cadence-heal.sh",
-    ] {
-        let s = read(rel);
-        assert!(
-            !s.contains(r"logs\*.txt") && !s.contains(r"logs\\*.txt"),
-            "{rel} must read the strih OBS log through scripts/lib/strih-log-read.sh, not its own \
-             Windows-only reader"
-        );
-        assert!(
-            s.contains("strih_log_"),
-            "{rel} must call the shared strih_log_* reader"
-        );
-    }
-}
-
-#[test]
-fn recording_e2e_mv_fps_preflight_names_strih_with_the_resolved_token_1360() {
-    let s = read("scripts/recording-e2e.sh");
-    assert_eq!(
-        s.matches(r#""strih|$STRIH|strih|$STRIH_USER|$STRIH_PW""#)
-            .count(),
-        2,
-        "both [4d1/8] strih specs must use the platform-resolved `strih` os token"
-    );
-    assert!(
-        !s.contains(r#""strih|$STRIH|win|"#),
-        "no [4d1/8] strih spec may hard-code the Windows os token"
     );
 }

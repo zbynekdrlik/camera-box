@@ -21,9 +21,6 @@
 # Where the relay binary is installed (mirrors setup-device.sh's /usr/local/bin/vcapture idiom).
 bkshading_relay_bin_path() { printf '%s\n' /usr/local/bin/bkshading-relay; }
 
-# The relay's HTTP bind port (matches bkshading-relay's --bind default and the service poller).
-bkshading_relay_port() { printf '%s\n' 8771; }
-
 # The systemd unit name + the provisioned EnvironmentFile that carries CAMERA_BOX_CAPTURE_FPS.
 bkshading_relay_unit_name() { printf '%s\n' bkshading-relay.service; }
 bkshading_relay_env_path() { printf '%s\n' /etc/bkshading/relay.env; }

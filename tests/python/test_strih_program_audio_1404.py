@@ -203,22 +203,6 @@ def test_the_dev1_user_units_carry_no_network_online_ordering(unit):
     assert not re.search(r"^(After|Wants|Requires)=.*network-online\.target", t, re.M)
 
 
-@pytest.mark.parametrize("content, want", [
-    ("12-15\n", "12-15"), (" 12-13,15 \n", "12-13,15"), ("", ""), ("   \n", ""), ("abc\n", ""),
-    ("12-\n", ""), (",4\n", ""), (None, ""),
-])
-def test_the_e_cores_follow_the_lowprio_contract(tmp_path, content, want):
-    """Read the way strih_lx_lowprio_prefix reads them; a value that is not a cpu list is no pin."""
-    box = Box(tmp_path, ecores=content)
-    r = box.run("strih_program_audio_ecores", str(box.sys))
-    assert r.returncode == 0 and r.stdout == want
-    if want:
-        lp = subprocess.run(["bash", "-c", '. "$1"; strih_lx_lowprio_prefix "$2"', "h",
-                             str(_SCRIPTS / "recording-verdict-on-strih-snv.sh"), str(box.sys)],
-                            capture_output=True, text=True, timeout=30)
-        assert lp.stdout == f"nice -n 19 taskset -c {want}"
-
-
 def test_the_render_fills_the_affinity_line_and_never_drops_it(tmp_path):
     box = Box(tmp_path)
     t = TEMPLATE.read_text(encoding="utf-8")

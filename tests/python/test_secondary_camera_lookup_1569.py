@@ -11,7 +11,6 @@ import subprocess
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
-E2E = REPO / "scripts" / "recording-e2e.sh"
 RIG = REPO / "scripts" / "rig-mode.sh"
 CAMSET = REPO / "scripts" / "camera-set.sh"
 # Every camera except the painter (cam2) can be a secondary camera, depending on the source box.
@@ -42,30 +41,6 @@ def _fact_ip(cam):
     return r.stdout
 
 
-def test_recording_e2e_resolves_every_secondary_camera_ip():
-    head = _assignments(E2E, r"^CAM[0-9]+(_[A-Z]+)?_IP=")
-    fn = _function(E2E, "camera_secondary_ip")
-    for cam in SECONDARY_CANDIDATES:
-        r = _bash('. "$1"\n' + head + fn + 'camera_secondary_ip "$2"', str(CAMSET), cam)
-        assert r.returncode == 0, (cam, r.stderr)
-        assert r.stdout == _fact_ip(cam), (cam, r.stdout)
-
-
-def test_recording_e2e_resolves_every_secondary_camera_burn_id():
-    ids = _assignments(E2E, r"^BURN_CAM[0-9]+_RUN_ID=")
-    fn = _function(E2E, "camera_secondary_burn_run_id")
-    seen = set()
-    for cam in SECONDARY_CANDIDATES:
-        r = _bash(ids + fn + 'camera_secondary_burn_run_id "$1"', cam)
-        assert r.returncode == 0, (cam, r.stderr)
-        n = cam[3:]
-        want = re.search(r'^BURN_CAM%s_RUN_ID="\$\{BURN_CAM%s_RUN_ID:-([0-9]+)\}"' % (n, n),
-                         E2E.read_text(), re.M).group(1)
-        assert r.stdout == want, (cam, r.stdout)
-        seen.add(r.stdout)
-    assert len(seen) == len(SECONDARY_CANDIDATES), "every camera keeps its own burn id"
-
-
 def test_rig_mode_resolves_every_secondary_camera_ip():
     head = _assignments(RIG, r"^CAM[0-9]+(_[A-Z]+)?_IP=")
     fn = _function(RIG, "rig_mode_secondary_ip")
@@ -75,24 +50,3 @@ def test_rig_mode_resolves_every_secondary_camera_ip():
         assert r.stdout == _fact_ip(cam), (cam, r.stdout)
 
 
-def test_every_camera_of_the_default_secondary_set_resolves():
-    """The case the run hit: the joint default (source cam5 then) put cam1 into the secondary set. Whichever
-    source the committed layout gives (cam1 since cam5 left the joint rig, owner 1.12.2026), every camera of
-    the default secondary set resolves, and cam1 is a secondary camera as soon as another camera is the
-    source."""
-    head = _assignments(E2E, r"^CAM[0-9]+(_[A-Z]+)?_IP=")
-    fn = _function(E2E, "camera_secondary_ip")
-    active = _bash('. "$1"; printf %s "$CAMERA_ACTIVE_SET"', str(CAMSET)).stdout.split()
-    others = [c for c in active if c not in ("cam1", "cam2")]
-    for source in [""] + (others[:1] if "cam1" in active else []):
-        r = _bash('[ -z "$2" ] || export CAMERA_SOURCE_BOX="$2"\n. "$1"; camera_active_secondary_set',
-                  str(CAMSET), source)
-        assert r.returncode == 0, r.stderr
-        secondary = r.stdout.split()
-        assert secondary and "cam2" not in secondary, (source, r.stdout)
-        if source:
-            assert "cam1" in secondary and source not in secondary, (source, r.stdout)
-        for cam in secondary:
-            assert cam in SECONDARY_CANDIDATES, cam
-            r = _bash('. "$1"\n' + head + fn + 'camera_secondary_ip "$2"', str(CAMSET), cam)
-            assert r.returncode == 0 and r.stdout == _fact_ip(cam), (cam, r.stdout, r.stderr)

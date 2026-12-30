@@ -2,7 +2,6 @@
 paths:
   - "scripts/obs_burn_filter.py"
   - "scripts/rig-mode.sh"
-  - "scripts/recording-e2e.sh"
 ---
 
 # The measurement-burn target set is ENUMERATED from OBS reality, never a static / CAMERA_ACTIVE_SET list

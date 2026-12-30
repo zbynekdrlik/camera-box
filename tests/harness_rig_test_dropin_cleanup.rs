@@ -145,17 +145,10 @@ fn dropin_path_is_single_sourced_in_the_lib() {
         read(LIB_REL).contains(DROPIN_BASENAME),
         "#309: the shared helper must own the drop-in path (single source of truth)"
     );
-    for s in [
-        "scripts/rig-mode.sh",
-        "scripts/recording-e2e.sh",
-        "scripts/loopback-e2e.sh",
-    ] {
-        assert!(
-            !code_only(&read(s)).contains(DROPIN_BASENAME),
-            "#309: {s} must NOT hard-code the drop-in path in executable code — source it from \
-             {LIB_REL} (no duplication; a doc comment mentioning it is fine)"
-        );
-    }
+    assert!(
+        !code_only(&read("scripts/rig-mode.sh")).contains(DROPIN_BASENAME),
+        "#309: rig-mode.sh must NOT hard-code the drop-in path in executable code: source it from {LIB_REL}"
+    );
 }
 
 /// rig-mode.sh must source the shared helper (so its install/remove and the harnesses share one path).
@@ -164,55 +157,5 @@ fn rig_mode_sources_the_shared_helper() {
     assert!(
         read("scripts/rig-mode.sh").contains("rig-test-dropin.sh"),
         "#309: rig-mode.sh must source scripts/lib/rig-test-dropin.sh (single-sourced drop-in path)"
-    );
-}
-
-/// recording-e2e.sh must source the helper and CLEAR the drop-in in its cam2 camera-box restore —
-/// BEFORE `systemctl restart vcapture` — so a leftover `rig-mode.sh test` drop-in can't bring
-/// camera-box back in no-display mode (dark interkom monitor).
-#[test]
-fn recording_e2e_clears_dropin_before_restart() {
-    let s = read("scripts/recording-e2e.sh");
-    assert!(
-        s.contains("rig-test-dropin.sh"),
-        "#309: recording-e2e.sh must source the shared rig-test-dropin helper"
-    );
-    let clear = s
-        .find("rig_test_dropin_clear_cmds")
-        .expect("#309: recording-e2e.sh must call rig_test_dropin_clear_cmds in its cam2 restore");
-    let restart = s[clear..]
-        .find("systemctl restart vcapture")
-        .map(|i| clear + i)
-        .expect("#309: recording-e2e.sh cam2 restore must restart camera-box after the clear");
-    assert!(
-        clear < restart,
-        "#309: the drop-in clear must come BEFORE the cam2 `systemctl restart vcapture`"
-    );
-}
-
-/// loopback-e2e.sh must source the helper, carry the clear commands into the remote shell, and RUN
-/// them in its remote cleanup BEFORE `systemctl start vcapture`.
-#[test]
-fn loopback_e2e_clears_dropin_before_start() {
-    let s = read("scripts/loopback-e2e.sh");
-    assert!(
-        s.contains("rig-test-dropin.sh"),
-        "#309: loopback-e2e.sh must source the shared rig-test-dropin helper"
-    );
-    assert!(
-        s.contains("rig_test_dropin_clear_cmds"),
-        "#309: loopback-e2e.sh must build the clear commands from the shared helper"
-    );
-    let eval = s
-        .find("eval \"${RIG_TEST_DROPIN_CLEAR")
-        .or_else(|| s.find("eval \"$RIG_TEST_DROPIN_CLEAR"))
-        .expect("#309: loopback-e2e.sh remote cleanup must eval the passed-in clear commands");
-    let start = s[eval..]
-        .find("systemctl start vcapture")
-        .map(|i| eval + i)
-        .expect("#309: loopback-e2e.sh remote cleanup must start camera-box after the clear");
-    assert!(
-        eval < start,
-        "#309: the drop-in clear must come BEFORE the remote `systemctl start vcapture`"
     );
 }

@@ -14,9 +14,6 @@ paths:
   - "tests/verify_imag_pure_functions.rs"
   - "tests/harness_imag_obs_start_stop_840.rs"
   - "tests/harness_imag_intel_display_841.rs"
-  - "scripts/lib/imag-gpu-guard.sh"
-  - "tests/harness_imag_gpu_guard.rs"
-  - "tests/harness_imag_mem_guard_845.rs"
 ---
 
 # Replacing the imag notebook — install the OS, provision it, then VERIFY it (#791 / #815 / #816 / #821)

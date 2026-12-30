@@ -1,11 +1,7 @@
 ---
 paths:
   - "scripts/lib/win-ssh-exec.sh"
-  - "scripts/lib/obs-session-visibility.sh"
   - "scripts/lib/audio-presence-preflight.sh"
-  - "scripts/recording-e2e.sh"
-  - "scripts/recording-verdict-on-strih.sh"
-  - "scripts/recording-verdict-on-stream.sh"
   - "scripts/launch-obs-genlock.sh"
   - "scripts/rig-mode.sh"
 ---

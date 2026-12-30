@@ -118,25 +118,6 @@ fn is_acked_true_for_a_named_box_false_otherwise() {
 }
 
 #[test]
-fn note_message_names_the_box_and_the_reason_loudly() {
-    let r = run_sourced(
-        Some("cam7:vmount-battery-discharged-2026-07-14"),
-        "cambox_offline_ack_note cam7",
-    );
-    assert_eq!(r.exit_code, 0);
-    assert!(
-        r.stdout.starts_with("[preflight] NOTE: cam7 EXCLUDED"),
-        "stdout={}",
-        r.stdout
-    );
-    assert!(
-        r.stdout.contains("vmount-battery-discharged-2026-07-14"),
-        "stdout={}",
-        r.stdout
-    );
-}
-
-#[test]
 fn stale_ack_message_is_a_loud_error_naming_the_box() {
     let r = run_sourced(
         Some("cam7:vmount-battery-discharged-2026-07-14"),
@@ -214,93 +195,4 @@ fn effective_is_empty_when_no_explicit_and_no_default_file_exists() {
     );
     assert_eq!(r.exit_code, 0);
     assert_eq!(r.stdout, "");
-}
-
-#[test]
-fn decide_healthy_and_unacked_is_ok() {
-    let r = run_sourced(None, "cambox_offline_ack_decide healthy 0");
-    assert_eq!(r.stdout, "ok");
-}
-
-#[test]
-fn decide_healthy_and_acked_is_stale() {
-    // The fleet came back healthy but the ack was never removed -- loud stale warning.
-    let r = run_sourced(None, "cambox_offline_ack_decide healthy 1");
-    assert_eq!(r.stdout, "stale");
-}
-
-#[test]
-fn decide_unhealthy_and_acked_is_exclude() {
-    // The #827 fix: cam4 is REACHABLE (its OS/network answers ping) but UNHEALTHY (service
-    // stuck activating -- grabber card removed). Acked -> must EXCLUDE, never STALE.
-    let r = run_sourced(None, "cambox_offline_ack_decide unhealthy 1");
-    assert_eq!(r.stdout, "exclude");
-}
-
-#[test]
-fn decide_unhealthy_and_unacked_is_fail() {
-    let r = run_sourced(None, "cambox_offline_ack_decide unhealthy 0");
-    assert_eq!(r.stdout, "fail");
-}
-
-#[test]
-fn decide_unreachable_and_acked_is_exclude() {
-    let r = run_sourced(None, "cambox_offline_ack_decide unreachable 1");
-    assert_eq!(r.stdout, "exclude");
-}
-
-#[test]
-fn decide_unreachable_and_unacked_is_fail() {
-    let r = run_sourced(None, "cambox_offline_ack_decide unreachable 0");
-    assert_eq!(r.stdout, "fail");
-}
-
-#[test]
-fn excluded_json_is_empty_array_for_no_excluded_boxes() {
-    let r = run_sourced(
-        Some("cam4:grabber-card-removed"),
-        "cambox_offline_ack_excluded_json ''",
-    );
-    assert_eq!(r.exit_code, 0);
-    let v: serde_json::Value = serde_json::from_str(&r.stdout).expect("valid JSON");
-    assert_eq!(v, serde_json::json!([]));
-}
-
-#[test]
-fn excluded_json_names_each_excluded_box_with_its_reason() {
-    let r = run_sourced(
-        Some("cam4:grabber-card-removed,cam5:powered-off"),
-        "cambox_offline_ack_excluded_json 'cam4 cam5'",
-    );
-    assert_eq!(r.exit_code, 0);
-    let v: serde_json::Value = serde_json::from_str(&r.stdout).expect("valid JSON");
-    assert_eq!(
-        v,
-        serde_json::json!([
-            {"box": "cam4", "reason": "grabber-card-removed"},
-            {"box": "cam5", "reason": "powered-off"}
-        ])
-    );
-}
-
-#[test]
-fn excluded_json_reaches_the_verdict_output_via_jq_merge() {
-    // (c) the exclusion list reaches the verdict output -- the exact merge recording-e2e.sh
-    // performs on $REPORT_JSON after the verdict binary writes it.
-    let verdict = write_temp_file(r#"{"overall_pass": true, "hops": {}}"#);
-    let r = run_sourced(
-        Some("cam4:grabber-card-removed"),
-        &format!(
-            "excluded=\"$(cambox_offline_ack_excluded_json 'cam4')\"; \
-             jq --argjson excluded \"$excluded\" '.excluded_cams = $excluded' {:?}",
-            verdict.path()
-        ),
-    );
-    assert_eq!(r.exit_code, 0, "stdout={}", r.stdout);
-    let v: serde_json::Value = serde_json::from_str(&r.stdout).expect("valid JSON");
-    assert_eq!(v["overall_pass"], serde_json::json!(true));
-    assert_eq!(
-        v["excluded_cams"],
-        serde_json::json!([{"box": "cam4", "reason": "grabber-card-removed"}])
-    );
 }

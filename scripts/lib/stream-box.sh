@@ -90,43 +90,6 @@ stream_box_download() {
   win_ssh_download "$user" "$pw" "$host" "$win_remote" "$local_path"
 }
 
-# stream_box_upload USER PW HOST LOCAL WIN_REMOTE LINUX_REMOTE -> copy one file from LOCAL to HOST
-# (issue 1462, the [8/8b-pre] pushes): LINUX_REMOTE over plain scp on Linux, WIN_REMOTE through
-# win_ssh_upload on Windows. rc = scp's. The remote directory must exist (the caller makes it).
-stream_box_upload() {
-  local user="${1-}" pw="${2-}" host="${3-}" local_path="${4-}" win_remote="${5-}" linux_remote="${6-}"
-  if [ "$(stream_box_platform "$host")" = "linux" ]; then
-    sshpass -p "$pw" scp "${STREAM_BOX_SSH_OPTS[@]}" "$local_path" "${user}@${host}:${linux_remote}"
-    return
-  fi
-  if ! declare -F win_ssh_upload >/dev/null; then
-    echo "stream-box: ${host} is a Windows stream box but win_ssh_upload is not defined -- source scripts/lib/win-ssh-exec.sh first (issue 1462)" >&2
-    return 127
-  fi
-  win_ssh_upload "$user" "$pw" "$host" "$local_path" "$win_remote"
-}
-
-# stream_box_visibility_gate_linux HOST USER PW TIMEOUT HERE -> the recording-e2e [0/8] operator-
-# visibility gate for a Linux stream box. The box is the same OBS appliance as strih-snv (setup-strih,
-# stream role): OBS runs under the operator's supervised `strih-obs.service`, so the check IS
-# strih_linux_visibility_check (the unit over plain ssh + a bounded obs-websocket round-trip), told the
-# box's fleet name so an unreachable box is named as itself. Prints the ok line and returns 0, or the
-# ERROR + the recovery command on stderr and returns 1 (the caller exits). Never the Windows obs64/AHK
-# probe.
-stream_box_visibility_gate_linux() {
-  local host="${1-}" user="${2-}" pw="${3-}" tmo="${4-}" here="${5-}" msg box
-  command -v strih_linux_visibility_check >/dev/null 2>&1 \
-    || . "${BASH_SOURCE[0]%/*}/strih-platform.sh"
-  box="$(obs_fleet_name_for_host "$host" 2>/dev/null)" || box=""
-  msg="$(strih_linux_visibility_check "$host" "$user" "$pw" "$tmo" "$here" "the stream box ${box:-$host}")"
-  if [ -n "$msg" ]; then
-    echo "ERROR: [0/8] stream INVISIBLE: $msg" >&2
-    echo "       Recovery: ssh ${user}@${host} 'systemctl --user restart strih-obs.service'   # the Linux stream box's supervised user unit (issue 1462)" >&2
-    return 1
-  fi
-  echo "    ok: stream strih-obs.service active + obs-websocket answers on :4455 (the Linux stream box, issue 1462)"
-}
-
 # stream_box_obs_restart_hint USER HOST WIN_HINT -> the ONE line an operator / supervisor runs to
 # (re)start the OBS on HOST, picked by its obs-fleet class (issue 1474): on a Linux box the supervised
 # user unit over plain ssh, `ssh USER@HOST 'systemctl --user restart strih-obs.service'` (the strih-snv

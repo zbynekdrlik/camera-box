@@ -1,8 +1,6 @@
 ---
 paths:
   - "scripts/program_audio.py"
-  - "scripts/foreign_audio_trace.py"
-  - "scripts/stream_audio_inventory.py"
   - "scripts/program_audio_ndi.py"
   - "scripts/program_audio_sampler.py"
   - "scripts/program_audio_cg.py"

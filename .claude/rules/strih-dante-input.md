@@ -1,8 +1,6 @@
 ---
 paths:
   - "scripts/lib/strih-dante-input.sh"
-  - "scripts/dante_input_continuity.py"
-  - "scripts/lib/program-audio-continuity.sh"
   - "tests/python/test_strih_dante_input_1485.py"
   - "scripts/lib/strih-dante-cpu-leftovers.sh"
   - "tests/python/test_strih_dante_cpu_leftovers_1485.py"

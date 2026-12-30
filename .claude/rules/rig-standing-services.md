@@ -1,13 +1,10 @@
 ---
 paths:
-  - "scripts/recording-e2e.sh"
   - "scripts/dantesync-gate.sh"
-  - "scripts/clock-offset-painter-gate.sh"
   - "scripts/bundle-state-server.py"
   - "scripts/run-bundle-state-server.ps1"
   - "scripts/w32time-gate.sh"
   - "scripts/lib/win-status-args.sh"
-  - "scripts/lib/stale-artifact-guard.sh"
   - "scripts/dantesync-version-gate.sh"
   - "scripts/obs_burn_filter.py"
   - ".claude/skills/e2e/SKILL.md"
