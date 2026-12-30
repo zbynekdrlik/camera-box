@@ -201,6 +201,7 @@ const FACT_KEYS: &[&str] = &[
     "STRIH_VSWITCHER_DANTE_LABELS",
     // issue 1599: the venue's stage lights in the shading panel (shading v1.9.0).
     "STRIH_SHADING_LIGHTS_URL",
+    "STRIH_POWER_LIMIT_W", // issue 1753: the steady power limit the cooling holds (watts | none)
 ];
 
 // ---------------------------------------------------------------------------------------------

@@ -379,3 +379,12 @@ def test_the_chosen_cutter_decides_how_a_switched_off_obs_is_graded(box):
     wants.mkdir(parents=True)
     (wants / "vswitcher.target").symlink_to("../vswitcher.target")
     assert box.run(script).stdout.startswith("OK (obs-rig)")
+
+
+@pytest.mark.parametrize("watts,ok", [("none", True), ("65", True), ("35", True), ("150", True), ("34", False),
+                                      ("151", False), ("", False), ("065", False), ("65W", False)])
+def test_the_power_limit_of_a_box_is_a_sane_number(watts, ok):  # issue 1753
+    r = subprocess.run(["bash", "-c", '. "$1"; _strih_box_power_limit_ok box "$2"', "t",
+                        str(REPO / "scripts/lib/strih-box-recordings-facts.sh"), watts], capture_output=True, text=True)
+    assert (r.returncode == 0) is ok
+    assert ok or "STRIH_POWER_LIMIT_W" in r.stderr

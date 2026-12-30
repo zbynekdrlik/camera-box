@@ -1819,6 +1819,7 @@ strih_lx_rig_nic() {
 # non-numeric = the 55 W floor. BAKED_W is the PL1 a previous run already baked into the envelope unit
 # (strih_lx_baked_pl1_watts): on a RE-RUN the live read is our own pin -- or the guard's thermal step-down
 # on a hot box -- so the baked value keeps a re-run from ever lowering the provisioned wattage.
+# The box fact STRIH_POWER_LIMIT_W, the limit its cooling was measured to hold (issue 1753), wins over all of these.
 # STRIH_LX_PL1_W overrides it outright once a thermal soak says otherwise; the envelope guard steps PL1
 # down to strih_lx_pl1_stepdown_watts on a hot TCPU.
 # The issue-1411 notebook is AMD (Ryzen 7 250): no intel-rapl-mmio zone and no x86_pkg_temp, so the read
@@ -1827,6 +1828,10 @@ strih_lx_pl1_watts() {
   local fw_uw="${1-}" baked="${2-}" best=55 fw_w
   if [ -n "${STRIH_LX_PL1_W:-}" ]; then
     printf '%s' "$STRIH_LX_PL1_W"
+    return 0
+  fi
+  if [ "${STRIH_POWER_LIMIT_W:-none}" != none ]; then
+    printf '%s' "$STRIH_POWER_LIMIT_W"
     return 0
   fi
   if [[ "$fw_uw" =~ ^[0-9]+$ ]]; then

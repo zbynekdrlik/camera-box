@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# airuleset:script-ok source-only lib (the recordings and lights fact validators of the strih box-fact loader, no
+# airuleset:script-ok source-only lib (the recordings, lights and power limit fact validators of the strih box-fact loader, no
 # top-level statements) -- sourced in the CALLER's shell, so it sets no strict mode. Its own file because
 # scripts/lib/strih-box-facts.sh, which sources it, is at its 1000-line budget (issue 1565).
 # scripts/avsync-dev2-install.sh ships it to dev2 with the loader.
@@ -22,5 +22,15 @@ _strih_box_lights_ok() {
   if [ "$3" = none ]; then return 0; fi
   if [ "$2" = strih ] && [[ "$3" =~ ^http://[abcdefghijklmnopqrstuvwxyz0123456789.-]+:[0123456789]{1,5}/[abcdefghijklmnopqrstuvwxyz0123456789/_-]+$ ]]; then return 0; fi
   echo "strih-box $1: STRIH_SHADING_LIGHTS_URL '$3' must be http://HOST:PORT/PATH or none, and none on the stream role (issue 1599)" >&2
+  return 1
+}
+
+# _strih_box_power_limit_ok NAME WATTS -> rc 0 for the processor's steady power limit that this box's cooling holds
+# (issue 1753): 35..150 or none = the firmware's own (strih_lx_pl1_watts).
+_strih_box_power_limit_ok() {
+  local LC_ALL=C
+  if [ "$2" = none ]; then return 0; fi
+  if [[ "$2" =~ ^[123456789][0123456789]{1,2}$ ]] && [ "$2" -ge 35 ] && [ "$2" -le 150 ]; then return 0; fi
+  echo "strih-box $1: STRIH_POWER_LIMIT_W '$2' must be 35..150 or none (issue 1753)" >&2
   return 1
 }

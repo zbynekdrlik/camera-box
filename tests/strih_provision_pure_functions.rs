@@ -3475,6 +3475,14 @@ fn pl1_watts_never_undercuts_the_firmware_pl1() {
     }
     let (c, out, _e) = run_sourced(&[("STRIH_LX_PL1_W", "40")], "strih_lx_pl1_watts 80000000");
     assert_eq!((c, out.as_str()), (0, "40"), "the override wins");
+    // issue 1753: the limit the box's cooling holds, a fact, stands above the firmware's and the baked one
+    for (limit, by_hand, want) in [("65", "", "65"), ("none", "", "90"), ("65", "50", "50")] {
+        let (c, out, _e) = run_sourced(
+            &[("STRIH_POWER_LIMIT_W", limit), ("STRIH_LX_PL1_W", by_hand)],
+            "strih_lx_pl1_watts 90000000 90",
+        );
+        assert_eq!((c, out.as_str()), (0, want), "{limit} / {by_hand}");
+    }
 }
 
 /// The PL1 already baked into imag-power-envelope.service (`systemctl show -p Environment --value`).
