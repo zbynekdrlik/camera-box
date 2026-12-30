@@ -161,32 +161,25 @@ def _state_file(tmp_path, entry):
     return str(p)
 
 
-def test_read_pin_gives_the_value_and_since_when(tmp_path):
+def test_last_change_is_since_when_the_delay_stands(tmp_path):
     st, _ = obs(None, {PGM: 893}, T0)
-    p = _state_file(tmp_path, st)
-    assert oc.read_pin(p, "stream-snv", "JXS PGM src", T0 + 100) == (893, T0)
+    assert oc.last_change(_state_file(tmp_path, st), "stream-snv", "JXS PGM src") == T0
 
 
 def test_an_audio_offset_change_also_dates_the_clips(tmp_path):
     st, _ = obs(None, {PGM: 893, AUDIO: 147}, T0)
     st, _ = obs(st, {PGM: 893, AUDIO: 27}, T0 + 60)
-    assert oc.read_pin(_state_file(tmp_path, st), "stream-snv", "JXS PGM src", T0 + 100) == (893, T0 + 60)
+    assert oc.last_change(_state_file(tmp_path, st), "stream-snv", "JXS PGM src") == T0 + 60
 
 
-def test_an_old_read_is_no_current_value(tmp_path):
-    st, _ = obs(None, {PGM: 893}, T0)
-    p = _state_file(tmp_path, st)
-    assert oc.read_pin(p, "stream-snv", "JXS PGM src", T0 + oc.PIN_FRESH_S + 1) == (None, T0)
-
-
-def test_read_pin_of_anything_unreadable_is_none_and_never_raises(tmp_path):
+def test_last_change_of_anything_unreadable_is_none_and_never_raises(tmp_path):
     bad = tmp_path / "bad.json"
     bad.write_text("{")
     st, _ = obs(None, {PGM: 893}, T0)
     good = _state_file(tmp_path, st)
     for args in ((str(tmp_path / "no.json"), "stream-snv", "JXS PGM src"), (str(bad), "stream-snv", "JXS PGM src"),
                  (good, "stream-pp", "JXS PGM src"), (good, "stream-snv", "NDI 2ME PGM"), (None, None, None)):
-        assert oc.read_pin(*args, T0) == (None, None)
+        assert oc.last_change(*args) is None
 
 
 # --- the pager pass ------------------------------------------------------------------------------

@@ -109,12 +109,11 @@ def test_first_verdict_posts_once_sedi():
         assert m == []
 
 
-def test_first_verdict_nesedi_carries_the_knob_advice():
+def test_first_verdict_nesedi_says_what_is_late():
     rows = _run(BASE, 14, step=90, offset_ms=120, conf=6.0)
     msgs, _st = ar.decide(rows, {}, BASE + 1200)
     assert len(msgs) == 1
-    assert "Obraz mešká za zvukom o 120 ms" in msgs[0]
-    assert "UBRAŤ 120 ms" in msgs[0]
+    assert msgs[0].endswith(": Obraz mešká za zvukom o 120 ms.")
 
 
 def test_first_verdict_ignores_nemeratelne_clips():
