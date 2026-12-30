@@ -76,7 +76,7 @@ def test_every_app_the_box_has_gets_a_launcher_started_through_its_unit(tmp_path
     r = _bash('obs_box_panel_launchers "$1"', str(home), env=env)
     rows = [ln.split("|") for ln in r.stdout.splitlines()]
     # issue 1464: the power button first (the left end) on every box
-    assert [x[0] for x in rows] == ["power", "obs", "shading", "restreamer", "rustdesk"], r.stdout + r.stderr
+    assert [x[0] for x in rows] == ["power", "obs", "shading", "restreamer", "streamer", "rustdesk"], r.stdout + r.stderr
     ex = {x[0]: x[2] for x in rows}
     assert ex["obs"] == "systemctl --user start strih-obs.service"
     assert ex["shading"] == "systemctl --user start bkshading-panel-app.service"
@@ -88,7 +88,7 @@ def test_every_app_the_box_has_gets_a_launcher_started_through_its_unit(tmp_path
 def test_a_box_without_an_app_gets_no_launcher_for_it(tmp_path):
     home, env = _apps_home(tmp_path, units=("strih-obs.service",), restreamer=False, rustdesk=False)
     r = _bash('obs_box_panel_launchers "$1"', str(home), env=env)
-    assert [ln.split("|")[0] for ln in r.stdout.splitlines()] == ["power", "obs"]
+    assert [ln.split("|")[0] for ln in r.stdout.splitlines()] == ["power", "obs", "streamer"]
 
 
 def test_the_config_puts_the_launchers_in_front_of_the_taskbar(tmp_path):
@@ -98,7 +98,7 @@ def test_the_config_puts_the_launchers_in_front_of_the_taskbar(tmp_path):
     assert "panel_items = LTSEEC" in cfg
     apps = [ln.split(" = ", 1)[1] for ln in cfg if ln.startswith("launcher_item_app = ")]
     assert apps == [str(home / (".local/share/applications/obs-box-panel-%s.desktop" % i))
-                    for i in ("power", "obs", "shading", "restreamer", "rustdesk")]
+                    for i in ("power", "obs", "shading", "restreamer", "streamer", "rustdesk")]
 
 
 @pytest.mark.parametrize("box", ["stream-pp", "strih-pp", "strih-snv"])
