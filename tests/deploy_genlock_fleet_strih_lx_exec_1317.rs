@@ -1220,8 +1220,9 @@ fn strih_lx_setup_runner_reads_the_token_from_stdin_and_writes_the_rc_1317() {
         let args = fs::read_to_string(stub.join("systemd-run.args")).unwrap();
         assert!(
             args.lines().any(|l| l.starts_with("--unit="))
-                && args.lines().any(|l| l == "--collect"),
-            "a named, collected transient unit:\n{args}"
+                && args.lines().any(|l| l == "--collect")
+                && args.lines().any(|l| l == "--nice=10"),
+            "a named, collected, nice transient unit:\n{args}"
         );
         assert!(
             !args.contains("tok42") && !args.contains("campw7"),

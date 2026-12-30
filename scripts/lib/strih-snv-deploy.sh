@@ -367,7 +367,7 @@ rm -f "$S/setup-strih.rc" "$S/setup-strih.log"
   done
 ) > "$S/.runner.env" || { echo "run-setup: cannot write $S/.runner.env" >&2; exit 2; }
 UNIT="$BOX-setup-$(date +%s)"
-if ! systemd-run --unit="$UNIT" --collect --quiet -p Nice=10 -p IOSchedulingClass=idle bash "$0" --child; then
+if ! systemd-run --unit="$UNIT" --collect --quiet --nice=10 --property=IOSchedulingClass=idle bash "$0" --child; then
   rm -f "$S/.runner.env"
   echo "run-setup: systemd-run could not start the setup unit" >&2
   exit 2
