@@ -103,8 +103,8 @@ stream_streamer_obs_text() {
 
 # stream_streamer_files HOME -> `PATH under HOME|MODE|RENDERER ARG...` of each file that is ours.
 # issue 1762 (owner 30.12.2026): streamer's page as a window. Not named streamer-*, stream-program waits for the end of all
-# of those before it starts OBS. Without --ignore-gpu-blocklist it takes two cores. CPUWeight=idle: a window with a weight
-# made camera pictures late at Poprad (issue 1760).
+# of those before it starts OBS. Without --ignore-gpu-blocklist it takes two cores. It takes only the
+# processor time nothing else wants, and no CPUWeight=: one weight changes the share of every other service (issue 1760).
 STREAMER_WINDOW="window-streamer.service"
 stream_streamer_window_text() {
   cat <<'UNIT'
@@ -117,7 +117,7 @@ StartLimitIntervalSec=0
 
 [Service]
 Environment=DISPLAY=:0
-CPUWeight=idle
+CPUSchedulingPolicy=idle
 # else Chrome shows its page of errors
 ExecStartPre=/usr/bin/curl -fsS --retry 30 --retry-delay 1 --retry-connrefused -m 40 -o /dev/null http://127.0.0.1:8785/api/status
 ExecStart=/usr/bin/google-chrome-stable --app=http://127.0.0.1:8785/ --user-data-dir=%h/.local/share/streamer-window --class=streamer-window --no-first-run --no-default-browser-check --disable-session-crashed-bubble --password-store=basic --start-maximized --lang=sk --ignore-gpu-blocklist
