@@ -202,8 +202,9 @@ def test_strih_pp_keeps_every_session_app_and_lists_the_pp_boxes(boxes):
                                   "dcontroller-panel-app.service",  # issue 1590: the dcontroller window
                                   "companion-satellite.service", "strih-satellite-watch.timer",
                                   "dsync-tray.service", "strih-display-watch.service", "dtray.service",
-                                  "intercom-tray.service"]  # issue 1542: the intercom tray, strih role only
-    assert a["ROWS"] == "16"  # issue 1590: + the dcontroller unit row and its window row
+                                  "intercom-tray.service",  # issue 1542: the intercom tray, strih role only
+                                  "vswitcher-page-app.service"]  # issue 1760: only where the facts say so
+    assert a["ROWS"] == "18"  # issue 1590: + the dcontroller unit row and its window row
     assert a["PINNED"] == "10.77.8.204,10.77.8.202"
 
 

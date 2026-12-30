@@ -121,6 +121,11 @@ STRIH_PANEL_WM_CLASS=bkshading-panel-app.Bkshading-panel-app
 STRIH_DCONTROLLER_UNIT=dcontroller-panel-app.service
 STRIH_DCONTROLLER_WINDOW_TITLE=Dcontroller
 STRIH_DCONTROLLER_WM_CLASS=dcontroller-panel-app.Dcontroller-panel-app
+# issue 1760: vswitcher's page = the panel program once more, on a box with STRIH_VSWITCHER_PAGE_WINDOW=yes
+# (obs_box_role_apply adds the unit); its moving picture is H.264, which WebKit decodes with gstreamer1.0-libav.
+STRIH_VSWITCHER_PAGE_UNIT=vswitcher-page-app.service
+STRIH_VSWITCHER_PAGE_TITLE="vswitcher stránka"
+STRIH_VSWITCHER_PAGE_WM_CLASS=vswitcher-page-app.Vswitcher-page-app
 # The keeper's state file, under the user's runtime dir (the unit passes --state-file %t/<this>).
 STRIH_BROWSER_KEEPER_STATE_FILE=strih-browser-keeper.json
 # The Satellite watch's state file, under the user's runtime dir (its service passes --state-file %t/<this>).
@@ -154,7 +159,7 @@ strih_session_app_script() {
   case "${1-}" in
     strih-browser-keeper.service) printf 'strih_browser_keeper.py' ;;
     bkshading-panel-app.service) printf 'bkshading_panel_app.py' ;;
-    dcontroller-panel-app.service) printf 'bkshading_panel_app.py' ;;
+    dcontroller-panel-app.service | vswitcher-page-app.service) printf 'bkshading_panel_app.py' ;;
     companion-satellite.service) printf '' ;;
     strih-satellite-watch.timer) printf 'strih_satellite_watch.py' ;;
     dsync-tray.service) printf '' ;;
@@ -172,6 +177,7 @@ strih_session_app_item() {
     strih-browser-keeper.service) printf 'browser-keeper' ;;
     bkshading-panel-app.service) printf 'shading-app' ;;
     dcontroller-panel-app.service) printf 'dcontroller-app' ;;
+    vswitcher-page-app.service) printf 'vswitcher-page' ;;
     companion-satellite.service) printf 'companion-satellite' ;;
     strih-satellite-watch.timer) printf 'satellite-watch' ;;
     dsync-tray.service) printf 'dsync-tray' ;;
@@ -266,6 +272,7 @@ strih_session_apps_packages() {
   if _strih_session_apps_has "$STRIH_STREAM_MONITOR_UNIT"; then
     printf '%s\n' "${STRIH_STREAM_MONITOR_PACKAGES[@]}"
   fi
+  if _strih_session_apps_has "$STRIH_VSWITCHER_PAGE_UNIT"; then echo gstreamer1.0-libav; fi
 }
 
 # strih_session_apps_missing_packages -> each package of strih_session_apps_packages that dpkg does not
@@ -815,12 +822,8 @@ strih_session_apps_grade_rows() {
       strih-browser-keeper.service "$repo" "$user"
   fi
 
-  # the panel windows (issue 1399 the shading panel, issue 1590 the dcontroller window): ONE wmctrl read
-  wins=()
-  _strih_session_apps_has bkshading-panel-app.service \
-    && wins+=("shading-app-window|bkshading-panel-app.service|${STRIH_PANEL_WM_CLASS}|${STRIH_PANEL_WINDOW_TITLE}")
-  _strih_session_apps_has "$STRIH_DCONTROLLER_UNIT" \
-    && wins+=("dcontroller-app-window|${STRIH_DCONTROLLER_UNIT}|${STRIH_DCONTROLLER_WM_CLASS}|${STRIH_DCONTROLLER_WINDOW_TITLE}")
+  # the panel windows: ONE wmctrl read
+  mapfile -t wins < <(_strih_session_apps_windows)
   if [ "${#wins[@]}" -gt 0 ]; then
     wmtool=1
     wm=""
@@ -859,6 +862,20 @@ strih_session_apps_grade_rows() {
   return 0
 }
 
+# _strih_session_apps_windows -> `ROW|UNIT|WM_CLASS|TITLE` per window of this box: the shading panel (issue 1399), dcontroller
+# (issue 1590), vswitcher's page (issue 1760).
+_strih_session_apps_windows() {
+  if _strih_session_apps_has bkshading-panel-app.service; then
+    printf '%s\n' "shading-app-window|bkshading-panel-app.service|${STRIH_PANEL_WM_CLASS}|${STRIH_PANEL_WINDOW_TITLE}"
+  fi
+  if _strih_session_apps_has "$STRIH_DCONTROLLER_UNIT"; then
+    printf '%s\n' "dcontroller-app-window|${STRIH_DCONTROLLER_UNIT}|${STRIH_DCONTROLLER_WM_CLASS}|${STRIH_DCONTROLLER_WINDOW_TITLE}"
+  fi
+  if _strih_session_apps_has "$STRIH_VSWITCHER_PAGE_UNIT"; then
+    printf '%s\n' "vswitcher-page-window|${STRIH_VSWITCHER_PAGE_UNIT}|${STRIH_VSWITCHER_PAGE_WM_CLASS}|${STRIH_VSWITCHER_PAGE_TITLE}"
+  fi
+}
+
 # _strih_session_apps_has UNIT -> 0 when UNIT is one of STRIH_SESSION_APP_UNITS (issue 1412: the stream
 # role narrows the list to the keeper + the dantesync tray).
 _strih_session_apps_has() {
@@ -876,7 +893,7 @@ _strih_session_apps_has() {
 # STRIH_STREAM_MONITOR_ROWS).
 strih_session_apps_row_count() {
   local n="${#STRIH_SESSION_APP_UNITS[@]}" u
-  for u in strih-browser-keeper.service bkshading-panel-app.service "$STRIH_DCONTROLLER_UNIT" strih-satellite-watch.timer "$STRIH_DISPLAY_WATCH_UNIT"; do
+  for u in strih-browser-keeper.service bkshading-panel-app.service "$STRIH_DCONTROLLER_UNIT" "$STRIH_VSWITCHER_PAGE_UNIT" strih-satellite-watch.timer "$STRIH_DISPLAY_WATCH_UNIT"; do
     _strih_session_apps_has "$u" && n=$((n + 1))
   done
   _strih_session_apps_has "$STRIH_DISPLAY_WATCH_UNIT" && n=$((n + 1))  # issue 1424: + its X config row

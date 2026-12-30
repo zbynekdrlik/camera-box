@@ -18,3 +18,5 @@ strih|STRIH_INTERCOM_HUB_CPUS|a measured load: strih-snv's hub starves on the ta
 strih|STRIH_X_OPERATOR_OUTPUT|venue hardware: strih-pp's cutter monitor (NEC) is on the NVIDIA DP-2 beside two fixed HDMI outputs; strih-snv is a notebook whose panel is on the iGPU (issue 1424)
 stream|STRIH_PROGRAM_VBAN_LEG_ADDR|issue 1584 (owner 9.12.2026): an SNV PC takes its Dante leg address static in the OS from its renumber window on (`static:<addr>/24`, stream-snv since 21.12.2026); PP keeps the DHCP leg (`dhcp:<subnet>`, issue 1553)
 stream|STRIH_POWER_LIMIT_W|hardware: the cooling of stream-snv (i7-12700H notebook) holds 50 W, measured 30.12.2026 (issue 1753); stream-pp (Ryzen 5 7530U) has no such power zone, its firmware's own limit stays
+strih|STRIH_VSWITCHER_PAGE_WINDOW|owner: the page in a window at Poprad (30.12.2026, issue 1760), vswitcher's own window at SNV (26.12.2026)
+strih|STRIH_VSWITCHER_SCREEN_MODES|venue hardware: the HDMI-to-SDI converter of strih-pp's vestibule TV loses the signal at 1920x1080@60 (issue 1760); strih-snv has no such screen

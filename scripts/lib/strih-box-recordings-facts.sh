@@ -34,3 +34,19 @@ _strih_box_power_limit_ok() {
   echo "strih-box $1: STRIH_POWER_LIMIT_W '$2' must be 35..150 or none (issue 1753)" >&2
   return 1
 }
+
+# _strih_box_vswitcher_screens_ok NAME ROLE WINDOW MODES -> rc 0 for the window with vswitcher's page (yes or no) and the
+# modes of its screens (`CONNECTOR=WxH@Hz ...` or none, issue 1760); no and none on the stream role.
+_strih_box_vswitcher_screens_ok() {
+  local LC_ALL=C m
+  case "$2:$3" in strih:yes | *:no) ;; *)
+    echo "strih-box $1: STRIH_VSWITCHER_PAGE_WINDOW '$3' must be yes or no, and no on the stream role (issue 1760)" >&2; return 1 ;;
+  esac
+  if [ "$4" = none ]; then return 0; fi
+  if [ "$2" = strih ] && [ -n "$4" ]; then
+    for m in $4; do [[ "$m" =~ ^[A-Za-z0-9-]+=[0-9]{3,4}x[0-9]{3,4}@[0-9]{2,3}$ ]] || { m=""; break; }; done
+    if [ -n "$m" ]; then return 0; fi
+  fi
+  echo "strih-box $1: STRIH_VSWITCHER_SCREEN_MODES '$4' must be CONNECTOR=WxH@Hz ... or none, and none on the stream role (issue 1760)" >&2
+  return 1
+}

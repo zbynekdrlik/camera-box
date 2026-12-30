@@ -11,10 +11,11 @@ UNIT = "vswitcher-page-app.service"
 CLASS, TITLE = "vswitcher-page-app.Vswitcher-page-app", "vswitcher stránka"
 BASE = F.SCRIPTS / "lib" / "obs-box-baseline.sh"
 PROVISION = F.SCRIPTS / "lib" / "strih-provision.sh"
+ROLE = F.SCRIPTS / "lib" / "obs-box-role.sh"
 
 
 def _box(name, body):
-    r = F.bash("strih_box_load %s\nobs_box_role_apply\n%s" % (name, body), sources=(BASE, PROVISION))
+    r = F.bash("strih_box_load %s\nobs_box_role_apply\n%s" % (name, body), sources=(BASE, PROVISION, ROLE))
     assert r.returncode == 0, r.stderr
     return r.stdout
 

@@ -236,6 +236,7 @@ systemd/dsync-tray.service
 systemd/dtray.service
 systemd/intercom-tray.service
 systemd/mediabox-status.service
+systemd/vswitcher-page-app.service
 systemd/mediabox-status.sysusers
 systemd/power-cut.service
 systemd/program-audio-sampler.strih-snv.service
