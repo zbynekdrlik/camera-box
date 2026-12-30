@@ -1,0 +1,208 @@
+#!/usr/bin/env bash
+# airuleset:script-ok source-only lib (functions + constants only) -- the scripts/lib/*.sh convention:
+# sourcing runs in the CALLER's shell, so strict mode here would leak into it.
+#
+# scripts/lib/stream-streamer.sh -- issue 1744: streamer (zbynekdrlik/streamer) on a stream box, the program that takes
+# over the broadcast from OBS (owner 28.12.2026). setup-strih step 16p puts the pinned release
+# (scripts/streamer-release.pin) beside OBS and does not start it: both want the port of the strih's program, the
+# Dante device and the encoder. Which program makes the broadcast is changed on the box by `stream-program`
+# (scripts/stream-program.sh). Every box of the role `stream` gets it.
+#
+# What is true of the box comes from the facts OBS uses, so the two cannot drift apart:
+#   engine.env   the broadcast to OBS's own address and key, the strih, the JPEG XS port, how long a picture waits for
+#                what is sent again (the hold of OBS's input), the delays of picture and sound, Dante's network card,
+#                RX1 and RX2 of OBS's own Dante device (the site file of strih-dante-input.sh), the room that stays
+#                free on the disk; --pre and --post come with presenter issue 1185. What people change on the page
+#                Nastavenia counts more than these first values (issue 1747)
+#   out.env      the home folder, where OBS records too
+#   <unit>.d/10-mediabox.conf   the cores of OBS, and no start while OBS runs or is switched on
+#   streamer.target.d + streamer-gate.service   a target has no condition, so it needs a unit that has one
+#   strih-obs.service.d/30-streamer.conf        OBS does not start beside a streamer that runs
+#
+# Seams (tests): those of released-app.sh, STREAM_STREAMER_ROOT (a prefix of /etc, /run and /usr/local),
+# STRIH_DANTE_INPUT_IFACE, STRIH_DANTE_INPUT_SITE_FILE; dpkg-query, apt-get, systemd-tmpfiles and systemctl on PATH.
+# Tests: tests/python/test_stream_streamer_1744.py.
+
+STREAMER_PARTS=(streamer-engine.service streamer-ndi.service streamer-out.service streamer-pages.service streamer-server.service
+  streamer-tray.service streamer-view.service)
+STREAMER_UNITS=("${STREAMER_PARTS[@]}" streamer.target streamerpages.slice)
+STREAMER_SHARE_GROUP=video
+STREAMER_KEEP_FREE_GB=20   # the recordings lie on the disk of the system
+# Chromium of streamer-pages, then the icon (streamer docs/INSTALL.md)
+STREAMER_PACKAGES=(libasound2t64 libatk-bridge2.0-0t64 libatspi2.0-0t64 libcairo2 libcups2t64 libgbm1 libnss3
+  libpango-1.0-0 libxcomposite1 libxdamage1 libxfixes3 libxkbcommon0 libxrandr2 libgtk-3-0t64 libayatana-appindicator3-1)
+
+if ! declare -F released_app_fetch >/dev/null; then
+  # shellcheck source=scripts/lib/released-app.sh
+  . "$(dirname "${BASH_SOURCE[0]}")/released-app.sh"
+fi
+
+# stream_streamer_wanted -> rc 0 on a stream box, 1 on another, 2 when the facts are unreadable.
+stream_streamer_wanted() {
+  local role
+  role="$(strih_box_role)" || return 2
+  [ "$role" = stream ]
+}
+
+# _stream_streamer_hears -> `"CHANNEL@DEVICE" "CHANNEL@DEVICE"`, left and right as OBS hears them; without it the new
+# device hears nothing and the broadcast is silent. A subscription made in Dante Controller counts more.
+_stream_streamer_hears() {
+  local rows dev chan out=()
+  rows="$(strih_dante_input_site_rows "$(strih_dante_input_site_file)")" || return 1
+  while IFS=$'\t' read -r _ dev chan; do out+=("\"${chan}@${dev}\""); done <<<"$rows"
+  [ "${#out[@]}" -ge 2 ] || { echo "streamer: OBS hears ${#out[@]} Dante channel, the broadcast needs left and right" >&2; return 1; }
+  printf '%s\n' "${out[*]:0:2}"
+}
+
+# stream_streamer_engine_env -> engine.env from the loaded facts; rc 1 + a line when one is missing.
+stream_streamer_engine_env() {
+  local box key strih port latency hold sound iface hears v
+  box="$(strih_lx_hostname)" && key="$(obs_box_stream_key)" && strih="$(strih_jxs_venue_strih_fact STRIH_HOSTNAME)" \
+    && port="$(strih_box_fact STRIH_JXS_PROGRAM_PORT)" && latency="$(strih_box_fact STRIH_JXS_PROGRAM_PIN_MS)" \
+    && hold="$(strih_jxs_program_resend_hold)" && sound="$(strih_box_fact STRIH_PROGRAM_AUDIO_SYNC_MS)" \
+    && iface="$(_strih_dante_input_iface)" && hears="$(_stream_streamer_hears)" || return 1
+  for v in "$port" "$latency" "$hold" "$sound"; do
+    [[ "$v" =~ ^[0123456789]+$ ]] || { echo "streamer: a port or a delay of ${box} is '${v}', not a number (STRIH_JXS_PROGRAM_*, STRIH_PROGRAM_AUDIO_SYNC_MS)" >&2; return 1; }
+  done
+  printf '%s\n' "# mediabox issue 1744, written by setup-strih step 16p from the facts of this box" \
+    "OPTIONS=--box ${box} --restreamer ${OBS_BOX_STREAM_RTMP_SERVER}/${key} --strih ${strih} --listen 0.0.0.0:${port} --hold-ms ${hold} --latency-ms ${latency} --sound-ms ${sound} --dante ${iface} --dante-name ${box}-streamer --keep-free-gb ${STREAMER_KEEP_FREE_GB} --hears ${hears}"
+}
+stream_streamer_out_env() {
+  printf '%s\n' "# mediabox issue 1744, written by setup-strih step 16p" "FOLDER=$1"
+}
+
+stream_streamer_dropin_text() {
+  local mask
+  mask="$(released_app_obs_cores streamer)" || return 1
+  printf '%s\n' "# mediabox issue 1744: the cores OBS has on this box, and never together with OBS" \
+    "[Service]" "CPUAffinity=${mask}" "ExecCondition=${RELEASED_APP_OBS_OFF}"
+}
+stream_streamer_target_text() {
+  printf '%s\n' "# mediabox issue 1744: does not start while OBS runs or is switched on" \
+    "[Unit]" "Requires=streamer-gate.service" "After=streamer-gate.service"
+}
+stream_streamer_gate_text() {
+  printf '%s\n' "# mediabox issue 1744: fails while OBS runs or is switched on, and streamer.target with it" \
+    "[Unit]" "Description=streamer may start: OBS is off and gone (stream-program status)" "" \
+    "[Service]" "Type=oneshot" "ExecStart=${RELEASED_APP_OBS_OFF}"
+}
+# only a streamer that runs holds OBS back, never one that is only chosen: OBS wins a doubt
+stream_streamer_obs_text() {
+  printf '%s\n' "# mediabox issue 1744: never beside streamer (stream-program changes between the two)" \
+    "[Service]" "ExecCondition=/bin/sh -c '! systemctl --user is-active --quiet streamer-engine.service'"
+}
+
+# stream_streamer_files HOME -> `PATH under HOME|MODE|RENDERER ARG...` of each file that is ours.
+stream_streamer_files() {
+  local u units=.config/systemd/user conf=.config/streamer
+  for u in "${STREAMER_PARTS[@]}"; do echo "$units/$u.d/10-mediabox.conf|0644|stream_streamer_dropin_text"; done
+  echo "$units/streamer.target.d/10-mediabox.conf|0644|stream_streamer_target_text"
+  echo "$units/streamer-gate.service|0644|stream_streamer_gate_text"
+  echo "$units/strih-obs.service.d/30-streamer.conf|0644|stream_streamer_obs_text"
+  echo "$conf/engine.env|0600|stream_streamer_engine_env"   # the key of the broadcast
+  echo "$conf/out.env|0644|stream_streamer_out_env $1"
+}
+
+_stream_streamer_missing_packages() {
+  local p
+  for p in "${STREAMER_PACKAGES[@]}"; do
+    [ "$(dpkg-query -W -f '${db:Status-Status}' "$p" 2>/dev/null)" = installed ] || printf '%s\n' "$p"
+  done
+}
+
+# _stream_streamer_state HOME -> one hash of what the running streamer was started from.
+_stream_streamer_state() {
+  # nothing of it is there before the first install
+  { readlink "$1/.local/lib/streamer" || true
+    cat "$1"/.config/systemd/user/streamer*.{service,target,slice} "$1"/.config/systemd/user/streamer*.d/* "$1"/.config/streamer/*.env || true
+  } 2>/dev/null | sha256sum
+}
+
+# stream_streamer_install ROOT HOME USER -> setup-strih step 16p. rc 1 + a stderr line on the first failure. It starts
+# nothing; a streamer that makes the broadcast is restarted when something of it changed.
+stream_streamer_install() {
+  local root="${1:?tree required}" home="${2:?home required}" user="${3:?user required}"
+  local tag archive group lib units path mode render missing before u rc=0 fs="${STREAM_STREAMER_ROOT:-}"
+  local own; own="$(id -un):$(id -gn)"
+  stream_streamer_wanted || rc=$?
+  [ "$rc" != 2 ] || return 1
+  [ "$rc" = 0 ] || { echo "  no streamer on this box (the role is not stream)"; return 0; }
+  # every text is rendered once before anything is written
+  while IFS='|' read -r path mode render; do
+    # shellcheck disable=SC2086  # a renderer and its argument; the home of a user has no space
+    $render >/dev/null || return 1
+  done < <(stream_streamer_files "$home")
+  tag="$(released_app_tag streamer "$root")" && archive="$(released_app_fetch streamer "$root")" && group="$(id -gn "$user")" || return 1
+  mapfile -t missing < <(_stream_streamer_missing_packages)
+  if [ "${#missing[@]}" -gt 0 ]; then
+    DEBIAN_FRONTEND=noninteractive apt-get install -y "${missing[@]}" \
+      || { echo "streamer: apt-get install ${missing[*]} failed" >&2; return 1; }
+  fi
+  before="$(_stream_streamer_state "$home")"
+  lib="$home/.local/lib" units="$home/.config/systemd/user"
+  install -d -o "$user" -g "$group" "$home/.local" "$lib" "$home/.local/state" "$home/.local/state/streamer" \
+    "$home/.local/state/streamer-pages" "$home/.config" "$home/.config/systemd" "$units" "$home/.config/streamer" || return 1
+  released_app_unpack streamer "$archive" "$tag" "$lib" "$user" && released_app_link streamer "$tag" "$lib" "$user" || return 1
+  for u in "${STREAMER_UNITS[@]}"; do
+    obs_box_write_if_changed "$units/$u" 0644 "$user:$group" streamer < "$lib/streamer/systemd/$u" || return 1
+  done
+  while IFS='|' read -r path mode render; do
+    install -d -o "$user" -g "$group" "$(dirname "$home/$path")" || return 1
+    # shellcheck disable=SC2086  # as above
+    obs_box_write_if_changed_rendered "$home/$path" "$mode" "$user:$group" streamer $render || return 1
+  done < <(stream_streamer_files "$home")
+  rm -f "$home/.config/streamer/pages.env" || return 1   # nothing reads it since 0.13.0 (issue 1747)
+  install -d "$fs/etc/tmpfiles.d" "$fs/usr/local/bin" || return 1
+  obs_box_write_if_changed_rendered "$fs/etc/tmpfiles.d/streamer-share.conf" 0644 "$own" streamer \
+    released_app_share_text streamer "$user" "$STREAMER_SHARE_GROUP" || return 1
+  systemd-tmpfiles --create "$fs/etc/tmpfiles.d/streamer-share.conf" \
+    || { echo "streamer: /run/vstack/share could not be made" >&2; return 1; }
+  obs_box_write_if_changed "$fs/usr/local/bin/stream-program" 0755 "$own" streamer < "${root%/}/scripts/stream-program.sh" || return 1
+  if ! strih_session_apps_user_systemctl "$user" daemon-reload \
+      || ! strih_session_apps_user_systemctl "$user" enable --quiet "${STREAMER_PARTS[@]}"; then
+    echo "  WARN: the parts of streamer are not enabled -- once ${user} is logged in, run step 16p again"
+  elif [ "$before" != "$(_stream_streamer_state "$home")" ]; then
+    # does nothing while streamer is off; `restart` would start it
+    strih_session_apps_user_systemctl "$user" try-restart streamer.target \
+      || { echo "streamer: it makes the broadcast and did not start again -- stream-program status" >&2; return 1; }
+  fi
+  echo "  streamer ${tag} is installed; which program makes the broadcast was not changed"
+}
+
+# stream_streamer_grade_rows ROOT HOME USER -> `OK|FAIL|NOTE|text` per line. Always rc 0.
+stream_streamer_grade_rows() {
+  local root="$1" home="$2" user="$3" bad="" u path mode render want got rc=0 fs="${STREAM_STREAMER_ROOT:-}"
+  stream_streamer_wanted 2>/dev/null || rc=$?
+  [ "$rc" != 2 ] || { echo "FAIL|(streamer) the box facts are unreadable"; return 0; }
+  [ "$rc" = 0 ] || { echo "NOTE|(streamer) not on this box (the role is not stream)"; return 0; }
+  released_app_grade_row streamer "$root" "$home" 16p
+  for u in "${STREAMER_UNITS[@]}"; do
+    cmp -s "$home/.config/systemd/user/$u" "$home/.local/lib/streamer/systemd/$u" || bad="$bad $u"
+  done
+  for u in "${STREAMER_PARTS[@]}"; do
+    [ -L "$home/.config/systemd/user/streamer.target.wants/$u" ] || bad="$bad $u(not enabled)"
+  done
+  while IFS='|' read -r path mode render; do
+    # shellcheck disable=SC2086  # as in the install
+    want="$($render 2>/dev/null)" || want=""
+    [ -n "$want" ] && [ "$(cat "$home/$path" 2>/dev/null)" = "$want" ] && [ "0$(stat -c %a "$home/$path")" = "$mode" ] \
+      || bad="$bad ${path#.config/}"
+  done < <(stream_streamer_files "$home")
+  cmp -s "$fs/usr/local/bin/stream-program" "${root%/}/scripts/stream-program.sh" || bad="$bad stream-program"
+  got="$(_stream_streamer_missing_packages | tr '\n' ' ')"
+  [ -z "$got" ] || bad="$bad packages: ${got% }"
+  if [ -z "$bad" ]; then echo "OK|(streamer-config) its units, their conditions, its options and stream-program are as the facts say"
+  else echo "FAIL|(streamer-config) not as the facts say:${bad} -- re-run setup-strih.sh step 16p"; fi
+  got="$(stat -c '%U:%G %a' "$fs/run/vstack/share" 2>/dev/null || true)"
+  if [ "$got" = "${user}:${STREAMER_SHARE_GROUP} 750" ]; then echo "OK|(streamer-share) /run/vstack/share is ${got}"
+  else echo "FAIL|(streamer-share) /run/vstack/share is '${got:-absent}', wanted ${user}:${STREAMER_SHARE_GROUP} 750 -- systemd-tmpfiles --create"; fi
+  if [ -L "$home/.config/systemd/user/default.target.wants/streamer.target" ]; then echo "NOTE|(streamer-state) streamer is chosen on this box"
+  else echo "NOTE|(streamer-state) OBS is chosen on this box"; fi
+}
+
+stream_streamer_grade_report() {
+  local s d
+  while IFS='|' read -r s d; do
+    case "$s" in OK) ok "$d" ;; NOTE) note "$d" ;; *) bad "$d" ;; esac
+  done < <(stream_streamer_grade_rows "$@")
+}

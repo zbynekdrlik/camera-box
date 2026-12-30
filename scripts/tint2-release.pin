@@ -1,0 +1,5 @@
+# issue 1749: the panel of the OBS boxes, Ubuntu's tint2 plus packaging/tint2/*.patch, built by .github/workflows/tint2.yml
+# and released by this repository. Read by scripts/lib/obs-box-tint2.sh. The sha256 is the release's own asset.
+TINT2_RELEASE_TAG=tint2-17.0.1-mediabox1
+TINT2_RELEASE_VERSION=17.0.1-1.2build1+mediabox1
+TINT2_RELEASE_SHA256=0000000000000000000000000000000000000000000000000000000000000000

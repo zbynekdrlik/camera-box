@@ -13,7 +13,7 @@
 # -- a LAUNCHER button per app the box has (OBS, Shading, Restreamer, RustDesk where present), in front
 # of the window list; an app the box supervises starts through its own unit (a click on a running app
 # does nothing, never a second copy).
-# The panel is tint2 (the distro package) at the bottom of :0: the running windows (a click switches,
+# The panel is tint2 (our pinned package of it, obs-box-tint2.sh) at the bottom of :0: the running windows (a click switches,
 # beside Alt-Tab; a right click does nothing, so no window is closed from the panel), the XEmbed system
 # tray (the Restreamer's appindicator icon falls back to XEmbed without a StatusNotifier host) and a
 # clock. It runs as the --user unit systemd/obs-box-panel.service (Restart=always), started by the kiosk
@@ -24,7 +24,7 @@
 #                                    starts it at login; a changed config is picked up by a running panel
 #                                    on its next restart, so a running unit is try-restarted).
 #   * obs_box_panel_grade_report  -- verify-strih item 44, through the caller's ok / bad / note:
-#       (panel-pkg)    tint2 installed;
+#       (panel-pkg)    the pinned tint2 (obs-box-tint2.sh, issue 1749);
 #       (panel-config) the config equals the declared text;
 #       (panel-launchers) every declared launcher .desktop file exists with the declared text, and
 #                      each one starts its app through its own unit or in its own transient scope
@@ -45,7 +45,11 @@
 #                      client list to read.
 #     A box the gate leaves out prints ONE note naming why.
 
-OBS_BOX_PANEL_PACKAGE=tint2
+if ! declare -F obs_box_tint2_install >/dev/null; then
+  # shellcheck source=scripts/lib/obs-box-tint2.sh
+  . "$(dirname "${BASH_SOURCE[0]}")/obs-box-tint2.sh"
+fi
+
 OBS_BOX_PANEL_UNIT=obs-box-panel.service
 OBS_BOX_PANEL_BIN=/usr/bin/tint2
 OBS_BOX_PANEL_WM_CLASS=tint2.Tint2
@@ -519,14 +523,14 @@ obs_box_panel_install() {
   local cfg unitdir w changed=0
   [ -f "${repo}/systemd/${OBS_BOX_PANEL_UNIT}" ] \
     || { echo "obs-box-panel: systemd/${OBS_BOX_PANEL_UNIT} not found under ${repo}" >&2; return 1; }
-  local pkg
-  for pkg in "$OBS_BOX_PANEL_PACKAGE" "$OBS_BOX_PANEL_FILES_PACKAGE"; do
-    if [ "$(dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null || true)" != "install ok installed" ]; then
-      echo "  installing ${pkg}"
-      DEBIAN_FRONTEND=noninteractive apt-get install -y "$pkg" \
-        || { echo "obs-box-panel: apt-get install ${pkg} failed" >&2; return 1; }
-    fi
-  done
+  w="$(obs_box_tint2_install "$repo")" || return 1
+  echo "  tint2 ${w} (the pinned package, issue 1749)"
+  [ "$w" = written ] && changed=1
+  if [ "$(dpkg-query -W -f='${Status}' "$OBS_BOX_PANEL_FILES_PACKAGE" 2>/dev/null || true)" != "install ok installed" ]; then
+    echo "  installing ${OBS_BOX_PANEL_FILES_PACKAGE}"
+    DEBIAN_FRONTEND=noninteractive apt-get install -y "$OBS_BOX_PANEL_FILES_PACKAGE" \
+      || { echo "obs-box-panel: apt-get install ${OBS_BOX_PANEL_FILES_PACKAGE} failed" >&2; return 1; }
+  fi
   cfg="$(obs_box_panel_config_path "$home")"
   unitdir="${home}/.config/systemd/user"
   strih_user_home_dir "$home" "$user" "$(dirname "$cfg")" \
@@ -615,11 +619,7 @@ obs_box_panel_grade_rows() {
     _obs_box_panel_xfce_rows "$repo" "$home" "$user"
     return 0
   fi
-  if [ "$(dpkg-query -W -f='${Status}' "$OBS_BOX_PANEL_PACKAGE" 2>/dev/null || true)" = "install ok installed" ]; then
-    printf 'OK|(panel-pkg) %s installed\n' "$OBS_BOX_PANEL_PACKAGE"
-  else
-    printf 'FAIL|(panel-pkg) %s not installed -- re-run setup-strih.sh step 16h (issue 1420)\n' "$OBS_BOX_PANEL_PACKAGE"
-  fi
+  obs_box_tint2_grade_row "$repo"
   cfg="$(obs_box_panel_config_path "$home")"
   if [ -f "$cfg" ] && [ "$(cat "$cfg")" = "$(obs_box_panel_tint2rc "$home")" ]; then
     printf 'OK|(panel-config) %s = the declared panel config\n' "$cfg"

@@ -169,7 +169,7 @@ def test_the_recordings_launcher_is_listed_where_pcmanfm_exists(box):
 def test_install_adds_pcmanfm_the_helper_and_the_no_trash_conf(box):
     r = _bash('obs_box_panel_install "$1" "$2" "$(id -un)"', str(REPO), str(box.home), env=_files_env(box))
     assert r.returncode == 0, r.stdout + r.stderr
-    assert "apt-get install -y tint2" in box.calls()
+    assert "/tint2-17.0.1-mediabox1-linux-amd64.deb" in box.calls()
     helper = box.tmp / "lib" / "camera-box" / "obs_box_recordings.py"
     assert helper.read_bytes() == HELPER.read_bytes()
     conf = box.home / ".config" / "libfm" / "libfm.conf"
@@ -177,22 +177,21 @@ def test_install_adds_pcmanfm_the_helper_and_the_no_trash_conf(box):
 
 
 def test_install_asks_apt_for_pcmanfm_when_it_is_missing(box):
-    # per-package stubs (the shared Box stub reads one "installed" flag for every package): tint2 and
-    # discord are already there, pcmanfm is not, so exactly pcmanfm is installed
+    # per-package stubs (the shared Box stub reads one "installed" flag for every package): the pinned tint2
+    # (issue 1749) and discord are already there, pcmanfm is not, so exactly pcmanfm is installed
     pk = box.tmp / "pkgbin"
     pk.mkdir()
     st = box.tmp / "pkgs"
     st.mkdir()
-    for have in ("tint2", "discord"):   # discord: the stream role's pinned .deb, already there
-        (st / have).write_text("")
-    _exec(pk / "dpkg-query", '#!/bin/bash\n[ -e %s/"${@: -1}" ] && printf "install ok installed"\nexit 0\n' % st)
+    (st / "discord").write_text("")   # the stream role's pinned .deb, already there
+    _exec(pk / "dpkg-query", '#!/bin/bash\ncase "$*" in *Version*) printf "installed 17.0.1-1+mediabox1"; exit;; esac\n[ -e %s/"${@: -1}" ] && printf "install ok installed"\nexit 0\n' % st)
     _exec(pk / "apt-get", '#!/bin/bash\necho "apt-get $*" >> %s\ntouch %s/"${@: -1}"\n' % (box.log, st))
     env = _files_env(box)
     env["PATH"] = "%s:%s" % (pk, env["PATH"])
     r = _bash('obs_box_panel_install "$1" "$2" "$(id -un)"', str(REPO), str(box.home), env=env)
     assert r.returncode == 0, r.stderr
     apt = [ln for ln in box.calls().splitlines() if ln.startswith("apt-get")]
-    assert "apt-get install -y pcmanfm" in apt and "apt-get install -y tint2" not in apt, apt
+    assert "apt-get install -y pcmanfm" in apt and not [ln for ln in apt if "tint2" in ln], apt
 
 
 def test_the_files_row_passes_healthy_and_fails_a_trash_conf(box):

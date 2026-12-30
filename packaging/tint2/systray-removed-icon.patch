@@ -1,0 +1,24 @@
+Description: Do not read a tray icon that was just removed
+ on_change_systray walks the icons and embeds the new ones. An icon whose
+ program has ended in between is removed there, with its node of the list, and
+ the loop went on in the freed memory: the panel died with signal 11 and every
+ icon and the task list with it.
+Author: mediabox (zbynekdrlik/mediabox issue 1749)
+Last-Update: 2026-12-30
+
+--- tint2-17.0.1.orig/src/systray/systraybar.c
++++ tint2-17.0.1/src/systray/systraybar.c
+@@ -292,9 +292,11 @@
+     }
+ 
+     TrayWindow *traywin;
+-    GSList *l;
++    GSList *l, *next;
+     int i;
+-    for (i = 1, l = systray.list_icons; l; i++, l = l->next) {
++    for (i = 1, l = systray.list_icons; l; i++, l = next) {
++        // reparent_icon removes an icon whose window is gone, and frees its list node
++        next = l->next;
+         traywin = (TrayWindow *)l->data;
+ 
+         traywin->y = posy;
