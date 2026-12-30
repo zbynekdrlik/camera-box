@@ -114,6 +114,45 @@ def test_somebody_elses_run_or_a_missing_report_is_no_pass(tmp_path):
     assert rc == 1
 
 
+def _boxes(**over):
+    """What each SNV box answers on :8893, as the machine service writes it."""
+    p = {**gate.pins(), **over}
+    cam = [("vcapture", p["vcapture"] + "+g192f9c78eb"), ("bkshading-relay", p["bkshading-relay"]), ("cambox-tally", p["cambox-tally"])]
+    docs = {"strih-snv": [("obs", "v" + p["obs"]), ("vswitcher", p["vswitcher"]), ("intercom-hub", p["intercom-hub"])],
+            "stream-snv": [("obs", "v" + gate.pins()["obs"])],
+            "cam2": cam + [("intercom-cambox", None)], "cam3": cam + [("intercom-cambox", p["intercom-cambox"])]}
+    return {box: {"services": [{"id": i, "version": v} for i, v in rows]} for box, rows in docs.items()}
+
+
+def test_a_rig_with_every_pin_is_ready():
+    assert gate.not_ready(_boxes(), gate.pins()) == []
+
+
+def test_a_program_that_was_not_installed_is_named_before_the_test():
+    """30.12.2026, 2.5.0: OBS on strih-snv, switched off beside vswitcher, was one release behind."""
+    why = gate.not_ready(_boxes(obs="1.2.2"), gate.pins())
+    assert len(why) == 1 and why[0].startswith("strih-snv runs obs 1.2.2, this release pins ")
+
+
+def test_a_box_that_does_not_answer_is_not_ready():
+    docs = _boxes()
+    docs["stream-snv"] = None
+    assert gate.not_ready(docs, gate.pins()) == ["stream-snv does not tell its versions"]
+
+
+def test_it_reads_the_two_pcs_and_the_active_cameras_of_snv(monkeypatch):
+    monkeypatch.setenv("CAMERA_ACTIVE_SET", "cam2 cam5")
+    assert sorted(gate.snv_boxes()) == ["cam2", "cam5", "stream-snv", "strih-snv"]
+    assert all(u.startswith("http://") and u.endswith(":8893/api/status") for u in gate.snv_boxes().values())
+
+
+def test_the_deploy_checks_the_pins_so_a_test_is_not_asked_for_in_vain():
+    jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
+    last = jobs["deploy-fleet"]["steps"][-1]
+    assert last["run"] == "python3 scripts/release_test_gate.py ready"
+    assert "if" not in last and "continue-on-error" not in last
+
+
 def test_the_release_waits_for_it_and_only_main_starts_it():
     jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
     job = jobs["release-test"]
