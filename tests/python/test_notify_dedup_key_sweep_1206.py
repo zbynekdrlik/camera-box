@@ -90,7 +90,7 @@ def test_sweep_covers_the_known_alert_watchdogs():
     }
     missing = expected - names
     assert not missing, f"#1206 sweep did not discover expected scripts: {missing}"
-    assert len(names) >= 15, f"#1206 expected ~18 notify-emitting scripts, found {len(names)}: {sorted(names)}"
+    assert len(names) >= 12, f"#1206 expected ~14 notify-emitting scripts (issue 1778 took four away), found {len(names)}: {sorted(names)}"
 
 
 def test_every_notify_body_call_carries_a_dedup_key():
