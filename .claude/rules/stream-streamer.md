@@ -17,6 +17,8 @@ lies there switched off: setup-strih step 16p installs, verify-strih item 52 gra
 
 - **The change is one command on the box, `stream-program obs|streamer|status`**, kept over a reboot. Never a bare
   `systemctl start streamer.target`: it goes back to OBS when streamer does not come up. It interrupts the broadcast.
+- **It tells Restreamer too** (`broadcast.app`, issue 1779), else the end of a broadcast counts there as an outage and
+  Facebook gets the outage clip. A program started past `stream-program` leaves Restreamer on the wrong one.
 - **They refuse each other, and OBS wins a doubt.** No part of streamer starts while OBS runs or obs-rig does not say
   plainly `off`; a target has no condition of its own, so `streamer.target` requires `streamer-gate.service`. OBS refuses
   only while `streamer-engine.service` is active.

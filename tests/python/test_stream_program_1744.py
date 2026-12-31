@@ -197,7 +197,7 @@ def test_help_changes_nothing(stream):
 
 def test_restreamer_is_told_which_program_broadcasts(stream):
     # issue 1779: with the wrong one it takes the end of a broadcast for an outage
-    r = stream.run("streamer")
+    r = stream.run("streamer", obs_after=1)
     assert (r.returncode, r.stderr, stream.w["told"]) == (0, "", [["streamer", [ENGINE], False]])
     r = stream.run("obs", live=True, told=[], asked=0)
     assert r.returncode == 0 and stream.w["obs_live"]
