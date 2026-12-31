@@ -413,8 +413,8 @@ def test_snapshot_state_reports_a_failed_restore():
 def test_the_discord_note_never_fails_without_a_message_file():
     here = os.path.join(REPO, "scripts")
     h = ('. "%s/lib/camera-test-settings.sh"\nCTS_RESTORE_OUTCOME=failed\n'
-         'camera_test_settings_restore_discord_note ""\n'
-         'camera_test_settings_restore_discord_note /nonexistent/dir/msg.txt\necho NOTE-OK\n' % here)
+         'camera_test_settings_restore_note ""\n'
+         'camera_test_settings_restore_note /nonexistent/dir/msg.txt\necho NOTE-OK\n' % here)
     r = subprocess.run(["bash", "-c", "set -euo pipefail\n" + h], capture_output=True, text=True)
     assert r.returncode == 0 and "NOTE-OK" in r.stdout, r.stderr
 
@@ -475,13 +475,13 @@ def test_rig_mode_restores_before_the_relay_starts_and_never_aborts_the_event_sw
     # the relay must still be stopped: the restore runs BEFORE the EVENT relay start
     assert body.index(call) < body.index("\n  bkshading_relay_mode_apply event")
     # the outcome reaches the owner's EVENT Discord confirmation, appended before it is sent
-    note = 'camera_test_settings_restore_discord_note "${EVENT_ASSERT_DISCORD_MSG_PATH:-}"'
+    note = 'camera_test_settings_restore_note "${EVENT_ASSERT_NOTE_PATH:-}"'
     assert body.count(note) == 1
     assert body.index("\n  event_mode_assert\n") < body.index(note) < body.index("event_mode_discord_confirm_send")
 
 
 def test_rig_mode_sources_the_restore_helpers():
-    h = '. "%s"\ndeclare -F camera_test_settings_restore camera_test_settings_restore_discord_note\n' % RIG_MODE
+    h = '. "%s"\ndeclare -F camera_test_settings_restore camera_test_settings_restore_note\n' % RIG_MODE
     r = subprocess.run(["bash", "-c", "set -uo pipefail\n" + h], capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
     assert "camera_test_settings_restore" in r.stdout

@@ -354,8 +354,8 @@ rig_pin_conformance_event_check() {
     "${OBS_WS_PASSWORD:-}")" || rc=$?
   printf '%s\n' "$out"
   layout="$(printf '%s\n' "$out" | python3 "$here/rig_pin_conformance.py" layout 2>/dev/null)" || layout=""
-  if [ -n "$layout" ] && declare -F event_mode_discord_note_add >/dev/null; then
-    event_mode_discord_note_add "${EVENT_ASSERT_DISCORD_MSG_PATH:-}" "$layout" end || true
+  if [ -n "$layout" ] && declare -F event_mode_note_add >/dev/null; then
+    event_mode_note_add "${EVENT_ASSERT_NOTE_PATH:-}" "$layout" end || true
   fi
   [ "$rc" -ne 0 ] || return 0
   # shellcheck disable=SC2034  # the EVENT verdict rig-mode.sh folds into its exit
@@ -363,8 +363,8 @@ rig_pin_conformance_event_check() {
   echo "WARNING issue 1588: the rig pin conformance gate FAILED (the FAIL rows above) -- EVENT mode exits non-zero; its RESULT line reads CONTRACT FAILED for this gate too." >&2
   note="$(printf '%s\n' "$out" | python3 "$here/rig_pin_conformance.py" phone 2>/dev/null)" || note=""
   [ -n "$note" ] || note="⚠️ Kontrola verzií v rigu (pin) ZLYHALA. Rig NIE JE pripravený na event. Napíš Claudovi, nech to skontroluje."
-  if declare -F event_mode_discord_note_add >/dev/null; then
-    event_mode_discord_note_add "${EVENT_ASSERT_DISCORD_MSG_PATH:-}" "$note" top || true
+  if declare -F event_mode_note_add >/dev/null; then
+    event_mode_note_add "${EVENT_ASSERT_NOTE_PATH:-}" "$note" top || true
   fi
   return 0
 }

@@ -49,8 +49,8 @@ _CTS_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$_CTS_LIB_DIR/stray-session-check.sh"
 # shellcheck source=scripts/lib/bkshading-relay-runtime.sh
 . "$_CTS_LIB_DIR/bkshading-relay-runtime.sh"
-# shellcheck source=scripts/lib/event-mode-discord-confirm.sh
-. "$_CTS_LIB_DIR/event-mode-discord-confirm.sh"   # event_mode_discord_note_add, the ONE note writer (issue 1407)
+# shellcheck source=scripts/lib/event-mode-note.sh
+. "$_CTS_LIB_DIR/event-mode-note.sh"   # event_mode_note_add, the ONE note writer (issue 1407)
 
 # Blackmagic Design's USB vendor id (usb.ids: "1edb  Blackmagic design").
 camera_test_settings_usb_vendor() { printf '%s\n' 1edb; }
@@ -444,14 +444,14 @@ camera_test_settings_restore() {
   esac
 }
 
-# camera_test_settings_restore_discord_note MSG_FILE -> add the restore outcome to the EVENT
+# camera_test_settings_restore_note MSG_FILE -> add the restore outcome to the EVENT
 # Discord confirmation (the owner reads THAT on the phone). A failure goes ON TOP of the message,
 # a success at the end; nothing for `none`. The phone line never names a command (the owner cannot
 # run it from the phone) -- the commands are in the run log. The writing is the ONE shared
-# event_mode_discord_note_add (scripts/lib/event-mode-discord-confirm.sh, sourced above): the
+# event_mode_note_add (scripts/lib/event-mode-note.sh, sourced above): the
 # prepend is moved over only when complete, else appended, so the confirmation body is never lost.
 # Never fails.
-camera_test_settings_restore_discord_note() {
+camera_test_settings_restore_note() {
   local msg="${1:-}" line="" where=end
   [ -n "$msg" ] && [ -f "$msg" ] || return 0
   case "${CTS_RESTORE_OUTCOME:-none}" in
@@ -464,6 +464,6 @@ camera_test_settings_restore_discord_note() {
       ;;
     *) return 0 ;;
   esac
-  event_mode_discord_note_add "$msg" "$line" "$where"
+  event_mode_note_add "$msg" "$line" "$where"
   return 0
 }

@@ -51,8 +51,8 @@ sys.exit(subprocess.run(["/bin/bash", "-c", sys.argv[-1]], env=env).returncode)
 '''
 
 # The functions that stay REAL. Every other function the script defines becomes a step-logging stub.
-# event_mode_discord_note_add is the one shared Discord-note writer the relay note calls.
-_KEEP = "do_event|do_test|bkshading_relay_*|_bkshading_relay_*|ro_window_*|ro_root_*|event_mode_discord_note_add"
+# event_mode_note_add is the one shared Discord-note writer the relay note calls.
+_KEEP = "do_event|do_test|bkshading_relay_*|_bkshading_relay_*|ro_window_*|ro_root_*|event_mode_note_add"
 
 
 def _flow_text():
@@ -102,9 +102,9 @@ done
 _stub_step() {{ printf 'STEP %s\\n' "$*" >>"$STEPS"; }}
 event_mode_assert() {{
   _stub_step event_mode_assert
-  EVENT_ASSERT_DISCORD_MSG_PATH="{msg}"
+  EVENT_ASSERT_NOTE_PATH="{msg}"
   EVENT_ASSERT_RESULT_JSON="{tmp_path / 'result.json'}"
-  printf 'EVENT kontrakt potvrdeny\\n' >"$EVENT_ASSERT_DISCORD_MSG_PATH"
+  printf 'EVENT kontrakt potvrdeny\\n' >"$EVENT_ASSERT_NOTE_PATH"
   EVENT_ASSERT_SUMMARY=summary
   EVENT_ASSERT_PASS={assert_pass}
 }}
@@ -292,11 +292,11 @@ def test_test_unreachable_painter_box_still_runs_the_painter_steps(tmp_path):
     assert "before the painter launch" not in proc.stderr, proc.stderr
 
 
-_DISCORD_LIB = ROOT / "scripts" / "lib" / "event-mode-discord-confirm.sh"
+_DISCORD_LIB = ROOT / "scripts" / "lib" / "event-mode-note.sh"
 
 
 def _note_add(msg, line, where):
-    script = f'. "{_DISCORD_LIB}"\nevent_mode_discord_note_add "$1" "$2" "$3"\necho RC=$?\n'
+    script = f'. "{_DISCORD_LIB}"\nevent_mode_note_add "$1" "$2" "$3"\necho RC=$?\n'
     return subprocess.run(["/bin/bash", "-c", "set -euo pipefail\n" + script, "h", str(msg), line, where],
                           capture_output=True, text=True, timeout=30)
 
@@ -306,7 +306,7 @@ def test_the_event_discord_note_is_one_shared_helper(tmp_path):
     # now call the ONE helper in the confirmation lib.
     for rel in ("scripts/lib/camera-test-settings.sh", "scripts/lib/bkshading-relay-mode.sh"):
         text = (ROOT / rel).read_text()
-        assert "event_mode_discord_note_add " in text, rel
+        assert "event_mode_note_add " in text, rel
         assert 'mv -f "$tmp" "$msg"' not in text, f"{rel} still carries its own prepend copy"
     msg = tmp_path / "msg.txt"
     msg.write_text("contract text\n")

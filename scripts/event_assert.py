@@ -436,7 +436,7 @@ def format_summary_sk(overall_pass: bool, item_results: dict, details: dict = No
     return "\n".join(lines)
 
 
-def format_discord_message_sk(overall_pass: bool, item_results: dict, details: dict = None,
+def format_event_note_sk(overall_pass: bool, item_results: dict, details: dict = None,
                                timestamp: str = "") -> str:
     """#724 -- the EVENT-mode Discord confirmation message: sent to the owner's Discord thread
     after EVERY assert-phase run (pass AND fail), so the user never again has to trust a bare
@@ -483,7 +483,7 @@ def main(argv=None):
     ap.add_argument("--facts", required=True, help="path to the gathered-facts JSON")
     ap.add_argument("--result-out", default="", help="optional: write the result JSON here")
     ap.add_argument(
-        "--discord-out", default="",
+        "--note-out", default="",
         help="optional: write the #724 Discord confirmation message here (plain text)",
     )
     a = ap.parse_args(argv)
@@ -513,21 +513,21 @@ def main(argv=None):
     print(summary)
 
     timestamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    discord_message = format_discord_message_sk(overall_pass, item_results, details, timestamp)
+    event_note = format_event_note_sk(overall_pass, item_results, details, timestamp)
 
     result = {
         "overall_pass": overall_pass,
         "item_results": item_results,
         "failed_items": failed,
         "summary_sk": summary,
-        "discord_message_sk": discord_message,
+        "event_note_sk": event_note,
     }
     if a.result_out:
         with open(a.result_out, "w", encoding="utf-8") as f:
             json.dump(result, f, indent=2)
-    if a.discord_out:
-        with open(a.discord_out, "w", encoding="utf-8") as f:
-            f.write(discord_message)
+    if a.note_out:
+        with open(a.note_out, "w", encoding="utf-8") as f:
+            f.write(event_note)
 
     sys.exit(0 if overall_pass else 1)
 

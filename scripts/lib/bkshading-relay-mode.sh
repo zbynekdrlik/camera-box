@@ -24,15 +24,15 @@
 #
 # Source-only: the only top-level statements besides function defs source the sibling libs -- the
 # ONE source-of-truth relay unit name (bkshading-relay-runtime.sh, bkshading_relay_unit_name), the ONE
-# verified ro close (ro-window.sh) and the ONE EVENT Discord-note writer (event-mode-discord-confirm.sh)
+# verified ro close (ro-window.sh) and the ONE EVENT Discord-note writer (event-mode-note.sh)
 # -- mirrors bkshading-e2e-pause.sh's own top-level sibling-lib source.
 _BKSH_MODE_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/lib/bkshading-relay-runtime.sh
 . "$_BKSH_MODE_HERE/bkshading-relay-runtime.sh"
 # shellcheck source=scripts/lib/ro-window.sh
 . "$_BKSH_MODE_HERE/ro-window.sh"   # ro_window_close_cmds -- the ONE verified ro close (issue 1407)
-# shellcheck source=scripts/lib/event-mode-discord-confirm.sh
-. "$_BKSH_MODE_HERE/event-mode-discord-confirm.sh"   # event_mode_discord_note_add, the ONE note writer
+# shellcheck source=scripts/lib/event-mode-note.sh
+. "$_BKSH_MODE_HERE/event-mode-note.sh"   # event_mode_note_add, the ONE note writer
 
 # _bkshading_relay_mode_close MODE CHANGE -> the shared verified close of the enable-state window
 # (issue 1407): the ro remount, the root mode READ, and on a root left writable the FAIL lines
@@ -278,16 +278,16 @@ bkshading_relay_mode_painter_window_stop() {  # $1 = rig mode, $2 = the painter 
   return 0
 }
 
-# bkshading_relay_mode_discord_note MSG_FILE RC -> on a failed relay step, put one plain-Slovak
+# bkshading_relay_mode_note MSG_FILE RC -> on a failed relay step, put one plain-Slovak
 # warning line at the TOP of the EVENT Discord confirmation (MSG_FILE, the issue-724 message), so the
 # owner's phone never reads a clean confirmation alone while the run exits non-zero. It names the
 # boxes only (no process names) and claims nothing the contract below it decides. Written by the ONE
-# shared event_mode_discord_note_add (scripts/lib/event-mode-discord-confirm.sh, sourced above);
+# shared event_mode_note_add (scripts/lib/event-mode-note.sh, sourced above);
 # never fails the caller.
-bkshading_relay_mode_discord_note() {  # $1 = the confirmation message file, $2 = the apply's rc
+bkshading_relay_mode_note() {  # $1 = the confirmation message file, $2 = the apply's rc
   local msg="${1:-}" rc="${2:-0}"
   [ "$rc" = 0 ] && return 0
   [ -n "$msg" ] && [ -f "$msg" ] || return 0
-  event_mode_discord_note_add "$msg" "⚠️ Shading sa nepodarilo nastaviť na: ${BKSHADING_RELAY_MODE_FAILED_BOXES:-jednom z camboxov}. Shading tejto kamery počas vysielania nemusí fungovať. Ostatné kroky prepnutia prebehli, výsledok kontroly je nižšie. Napíš Claudovi, nech box skontroluje." top
+  event_mode_note_add "$msg" "⚠️ Shading sa nepodarilo nastaviť na: ${BKSHADING_RELAY_MODE_FAILED_BOXES:-jednom z camboxov}. Shading tejto kamery počas vysielania nemusí fungovať. Ostatné kroky prepnutia prebehli, výsledok kontroly je nižšie. Napíš Claudovi, nech box skontroluje." top
   return 0
 }

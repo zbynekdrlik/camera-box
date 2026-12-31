@@ -195,13 +195,13 @@ run (wrong timing; TEST mode must stay alive between runs).
   `python3 scripts/camera_test_settings.py consume`.
 - A restore that read back fine but could not move the snapshot aside is `restored-unconsumed`
   (subshell exit 22), never "NOT restored": the camera IS right, only the file needs moving.
-- The outcome reaches the owner's phone: `camera_test_settings_restore_discord_note` adds one
+- The outcome reaches the owner's phone: `camera_test_settings_restore_note` adds one
   Slovak line to the EVENT Discord confirmation file right after the EVENT contract, before the
   send. A failure (⚠️ sa NEVRÁTILA) goes ON TOP of the message, so it is not buried under a green
   contract; a success (✅ vrátená / ✅ už sedela / ✅ vrátená, ale snímku treba odložiť) goes at the
   end. The phone line never names a command (the owner cannot run one from the phone, it says
   "napíš Claudovi"); the commands are in the run log. The writing is the ONE shared
-  `event_mode_discord_note_add` (`scripts/lib/event-mode-discord-confirm.sh`, issue 1407; the relay
+  `event_mode_note_add` (`scripts/lib/event-mode-note.sh`, issue 1407; the relay
   note uses it too): the prepend is written to a temp file and moved over only when complete, and a
   failed read or write falls back to appending, so the contract text itself is never lost. Nothing
   is added when no snapshot was waiting. The note can never fail the caller.

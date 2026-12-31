@@ -465,7 +465,7 @@ class Rig:
         os.makedirs(stubs)
         shutil.copy(MODULE, os.path.join(self.here, "camera_test_settings.py"))
         for name in ("camera-test-settings.sh", "cambox-offline-ack.sh", "stray-session-check.sh",
-                     "bkshading-relay-runtime.sh", "event-mode-discord-confirm.sh"):
+                     "bkshading-relay-runtime.sh", "event-mode-note.sh"):
             shutil.copy(os.path.join(REPO, "scripts", "lib", name), os.path.join(self.here, "lib", name))
         self._exe(os.path.join(self.bin, "sshpass"), FAKE_SSHPASS)
         self._exe(os.path.join(self.here, "obs_phase2.py"), FAKE_OBS_PHASE2)
@@ -504,7 +504,7 @@ class Rig:
                 'camera_test_settings_restore "%s" 10.0.0.2 10.0.0.4 pw "cam1=10.77.9.61" "cam2=10.77.9.62" || rrc=$?\n'
                 'echo "AFTER-RESTORE rc=$rrc outcome=${CTS_RESTORE_OUTCOME:-}"\n'
                 "printf 'EVENT contract ok\\n' >\"%s/discord.txt\"\n"
-                'camera_test_settings_restore_discord_note "%s/discord.txt"\n'
+                'camera_test_settings_restore_note "%s/discord.txt"\n'
                 'echo "AFTER-NOTE"\n' % (self.here, self.here, self.root, self.root)
             )
         env = dict(os.environ)
