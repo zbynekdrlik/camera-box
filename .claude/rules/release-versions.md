@@ -38,7 +38,7 @@ main, a tag + Release per merge. This file holds the mechanics and the traps.
 
 ## Concurrency: a main run is never cancelled, and never dropped
 
-- A cancelled job does not trip `failure()`, so `notify-on-failure` stays silent. A main run
+- A main run
   cancelled after its tag push leaves a tag with no release, and nobody hears about it.
 - `cancel-in-progress: false` is not enough. **GitHub keeps only ONE pending run per concurrency
   group**, so a third quick merge still cancels the waiting second run. Each main run therefore has

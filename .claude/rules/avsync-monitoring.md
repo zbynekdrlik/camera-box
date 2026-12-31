@@ -4,15 +4,13 @@ paths:
   - "scripts/avsync-vlc-monitor.ps1"
   - "scripts/avsync-keepalive.ps1"
   - "scripts/avsync-watchdog-install.sh"
-  - "scripts/avsync-report-post.sh"
-  - "systemd/avsync-report-post*"
   - "scripts/avsync_lineup.py"
   - "scripts/avsync-measure-dev2.sh"
   - "scripts/lib/avsync-measure.sh"
   - "scripts/avsync-dev2-install.sh"
   - "systemd/avsync-measure-dev2*"
   - "scripts/lib/avsync-venues.sh"
-  - "scripts/avsync_report.py"
+  - "scripts/avsync_status.py"
 ---
 
 # Stream-box avsync watchdog + VLC monitor + dev1 heartbeat alert (#812/#807)
@@ -141,27 +139,19 @@ The full text of this rule is in `.claude/rules-reference/avsync-monitoring.md`,
   up to 180 s for the other venue's run, so a clip can be ~3.5 min old. The verdict line's own `[stamp]` is the
   measurement time.
 
-## dev1: only the report is left (issue 1642)
+## Nothing on dev1 (issues 1642, 1778)
 
-- `scripts/avsync-report-post.sh` (timer, 5 min) posts the owner's report of a session for every venue of the
-  table and raises NO alarm: a bad reading and a measurement that does not run are dcontroller's alarm
-  "lip-sync". The owner asked for the report (18.9.2026), and dcontroller does not take it: a report of a
-  measurement belongs to who measures. Never delete it together with a watchdog.
-- **It runs for a venue whose box is off too:** it reads only dev2's rows, and a box shut down right after its
-  broadcast is off by the time the END message is due (600 s without a measured row).
+- No report and no alarm runs on dev1 and nothing of the measurement goes to Discord (owner, 31.12.2026). A bad reading
+  and a measurement that does not run are dcontroller's alarm "lip-sync".
+- **The readings stand on dev2's page (issue 1599):** `http://10.77.9.12:9898/api/status` gives each venue's last pass
+  (`epoch`, `last`), `/rows/<venue>` its day logs of yesterday and today (`scripts/avsync_status.py`). A page that does
+  not answer is no data. A change of it goes to dev2 with `avsync-dev2-install.sh --install`.
 - The table cache is never inherited: sourcing `avsync-venues.sh` unsets it.
-- **dev1 reads dev2 over HTTP, never by login (issue 1599):** `http://10.77.9.12:9898/api/status` gives each venue's
-  last pass (`epoch`, `last`), `/rows/<venue>` its day logs of yesterday and today (`scripts/avsync_status.py`). A page
-  that does not answer is no data. A change of the page
-  goes to dev2 first (`avsync-dev2-install.sh --install`), then to dev1's checkout.
-- The report state is `<AVSYNC_REPORT_STATE_FILE base>-<venue>.json`; every post names its venue (`[PP]`, `[SNV] 📐 A/V overené ...`).
-- The report fetch seam `AVSYNC_REPORT_FETCH_CMD` receives the venue as `$1`.
 
 ## Tests
 
 `tests/python/test_avsync_venues_1441.py` (the table), `test_avsync_measure_venue_1441.py` (the
-measurer per venue, the symlink, the flock, the template, the installer),
-`test_avsync_report_post_1642.py` (the report program over both venues).
+measurer per venue, the symlink, the flock, the template, the installer).
 
 # The A/V message = one sentence that says what is wrong, no advice (issues 1591, 1766)
 
@@ -170,16 +160,15 @@ air. Since 30.12.2026 dcontroller has a button that moves the SOUND (dcontroller
 setting: whoever followed it as well would end on the other side.
 
 - **The text** (`offset_sentence(offset_ms)`, byte-identical in `av_sync_measure.py` (standalone on dev2) and
-  `avsync_lineup.py`, which `avsync_report.py` imports): `Zvuk mešká za obrazom o 120 ms.` / `Obraz mešká za zvukom o 80 ms.`
+  `avsync_lineup.py`): `Zvuk mešká za obrazom o 120 ms.` / `Obraz mešká za zvukom o 80 ms.`
 - **The sign:** SyncNet `offset = vshift - argmin`, image i matches audio i - offset: + = audio leads, - =
   the sound is late. So the new sound offset = the old one + offset (30.12.2026: 364 - 80 = 284, then 18 readings of 0).
 - **A clip from before a change never counts** (`KNOB_SETTLE_S` 240 s after the last change of the picture's delay or
-  the sound's offset, `obs_onair_change.last_change` from the pager's state; `avsync_venue_video_input` names the input).
-- "neistota" is added only when the window's clips spread over more than 80 ms (two SyncNet frames).
+  the sound's offset, for whoever gives `offset_alarm` a `knob_since`).
 - **A saved value wins over the setup:** OBS's `/api/config` over the seed (`obs_rig_seed.py`), streamer's saved `soundMs`
   over `--sound-ms`. `STRIH_PROGRAM_AUDIO_SYNC_MS` is only the first value of a new box; OBS and streamer keep one each.
 - **Rollout:** re-run `scripts/avsync-dev2-install.sh --install` from the merged checkout.
-- Tests: `tests/python/test_avsync_message_1591.py` (text, sign), `test_avsync_knob_advice_1459.py` (plumbing).
+- Tests: `tests/python/test_avsync_message_1591.py` (text, sign), `test_avsync_knob_advice_1459.py` (the verdict line).
 - **Sourcing the measurer in a test:** `avsync-measure-dev2.sh` parses its own argv even when sourced,
   so a `bash -c 'script' harness A B` that passes values as positional args must take them first and
   `set --` before the `.` line (else `unknown arg`, exit 2).

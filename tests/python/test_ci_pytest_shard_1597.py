@@ -190,11 +190,3 @@ def test_the_gate_job_fails_unless_the_shards_passed(tmp_path):
         f.write_text("set -euo pipefail\n" + text)
         r = subprocess.run(["bash", str(f)], capture_output=True, text=True, timeout=30)
         assert r.returncode == rc, (result, r.returncode, r.stdout, r.stderr)
-
-
-def test_the_failure_notifier_still_watches_the_python_shards():
-    """notify-on-failure's `needs: [lint, test, coverage, ...]` keeps python-tests (on a matrix job it waits
-    for every shard). The PR merge itself is gated by the required check "Python harness tests" (the gate)."""
-    text = CI.read_text()
-    needs = [line for line in text.splitlines() if line.strip().startswith("needs: [lint, test, coverage")]
-    assert len(needs) == 1 and re.search(r"[ \[]python-tests[,\]]", needs[0]), needs

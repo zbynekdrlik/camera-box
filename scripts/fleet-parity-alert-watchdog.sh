@@ -24,9 +24,9 @@ set -euo pipefail
 #      nodes skipped) -- ONLY while the rig lease is free and no home OBS box of either venue streams
 #      or records (an unreadable home venue = no roll this pass, fail closed). This is how a box that
 #      was off during a roll catches up when it comes back.
-#   4. A DRIFT (OBS or dantesync) confirmed over FLEET_PARITY_CONFIRM_THRESHOLD passes pages ONE
-#      Slovak card (stable dedup key `fleet-parity`, throttled), naming every outlier and the catch-up
-#      result. Recovery is a log line only.
+#   4. A DRIFT (OBS or dantesync) confirmed over FLEET_PARITY_CONFIRM_THRESHOLD passes is ONE
+#      throttled ALERT line in the journal, naming every outlier and the catch-up result (issue 1778: it
+#      pages nobody). Recovery is a log line too.
 #
 # Usage: fleet-parity-alert-watchdog.sh [--dry-run]   (--dry-run: read + decide + log; no roll, no page)
 # Seams (tests): FLEET_PARITY_BOXES, FLEET_PARITY_FETCH_CMD (fetch_bundle_json replay),
@@ -65,7 +65,6 @@ ALERT_THROTTLE_PASSES="${FLEET_PARITY_ALERT_THROTTLE_PASSES:-12}"   # ~6 h at th
 CATCHUP="${FLEET_PARITY_DANTESYNC_CATCHUP:-1}"
 CATCHUP_MAX="${FLEET_PARITY_CATCHUP_MAX:-8}"
 DECIDE="${FLEET_PARITY_DECIDE:-$HERE/fleet_build_parity_decision.py}"
-NOTIFY="${AIRULESET_NOTIFY:-$HOME/devel/airuleset/airuleset.py}"
 STATE_DIR="${FLEET_PARITY_STATE_DIR:-${XDG_RUNTIME_DIR:-/tmp}}"
 _state_default="$STATE_DIR/camera-box-fleet-parity.state"
 [ "$DRY_RUN" -eq 1 ] && _state_default="$STATE_DIR/camera-box-fleet-parity-dryrun.state"
@@ -229,11 +228,9 @@ main() {
   [ -n "$ddrift" ] && body="$body dantesync mimo pinu: ${ddrift} (${catchup_note:-bez catch-upu})."
   [ -n "$away" ] && body="$body Vypnuté/preč (nekontrolované): ${away}."
   if [ "$DRY_RUN" -eq 1 ]; then
-    log "[dry-run] WOULD page (alert_now=$alert_now): $body"
+    log "[dry-run] WOULD say (alert_now=$alert_now): $body"
   elif [ "${alert_now:-0}" = 1 ]; then
     log "ALERT: $body"
-    python3 "$NOTIFY" notify --body "$body" --dedup-key "fleet-parity" >/dev/null 2>&1 \
-      || log "ALERT: airuleset.py notify failed (non-fatal)"
   else
     log "ALERT suppressed by throttle -- still drifting"
   fi

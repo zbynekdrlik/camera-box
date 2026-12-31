@@ -51,8 +51,8 @@ sys.exit(subprocess.run(["/bin/bash", "-c", sys.argv[-1]], env=env).returncode)
 '''
 
 # The functions that stay REAL. Every other function the script defines becomes a step-logging stub.
-# event_mode_discord_note_add is the one shared Discord-note writer the relay note calls.
-_KEEP = "do_event|do_test|bkshading_relay_*|_bkshading_relay_*|ro_window_*|ro_root_*|event_mode_discord_note_add"
+# event_mode_note_add is the one shared writer the relay note calls.
+_KEEP = "do_event|do_test|bkshading_relay_*|_bkshading_relay_*|ro_window_*|ro_root_*|event_mode_note_add"
 
 
 def _flow_text():
@@ -85,7 +85,7 @@ def _run(tmp_path, mode, failing=(), assert_pass=0, enabled=False, missing=(), e
     (dev1 / "sshpass").chmod(0o755)
     flow = tmp_path / "flow.sh"
     flow.write_text(_flow_text())
-    steps, msg, sent = tmp_path / "steps", tmp_path / "discord-msg.txt", tmp_path / "discord-sent.txt"
+    steps, msg = tmp_path / "steps", tmp_path / "note.txt"
     steps.write_text("")
     driver = tmp_path / "driver.sh"
     driver.write_text(f"""set -euo pipefail
@@ -102,21 +102,22 @@ done
 _stub_step() {{ printf 'STEP %s\\n' "$*" >>"$STEPS"; }}
 event_mode_assert() {{
   _stub_step event_mode_assert
-  EVENT_ASSERT_DISCORD_MSG_PATH="{msg}"
+  EVENT_ASSERT_NOTE_PATH="{msg}"
   EVENT_ASSERT_RESULT_JSON="{tmp_path / 'result.json'}"
-  printf 'EVENT kontrakt potvrdeny\\n' >"$EVENT_ASSERT_DISCORD_MSG_PATH"
+  printf 'EVENT kontrakt potvrdeny\\n' >"$EVENT_ASSERT_NOTE_PATH"
   EVENT_ASSERT_SUMMARY=summary
   EVENT_ASSERT_PASS={assert_pass}
 }}
 strih_vswitcher() {{ return 1; }}   # issue 1676: these runs have an OBS on the strih
-event_mode_discord_confirm_send() {{ _stub_step event_mode_discord_confirm_send; printf '%s' "$1" >"{sent}"; }}
 {extra}
 do_{mode}
 """)
     env = {"PATH": f"{dev1}:/usr/bin:/bin", "FAKE_BOXES": str(boxes), "HOME": str(tmp_path)}
     proc = subprocess.run(["bash", str(driver)], env=env, capture_output=True, text=True, timeout=120)
     ran = [ln[len("STEP "):] for ln in steps.read_text().splitlines() if ln.startswith("STEP ")]
-    return proc, ran, made, (sent.read_text() if sent.exists() else None)
+    # the summary is printed at the end of EVENT (issue 1778: it is sent nowhere); two empty lines close it
+    _, mark, said = proc.stdout.partition("[#724] EVENT-mode summary:\n")
+    return proc, ran, made, (said.split("\n\n\n")[0] if mark else None)
 
 
 def _at(ran, step):
@@ -139,7 +140,7 @@ def test_event_failed_relay_close_still_clears_the_burns_maps_and_runs_the_contr
     # every remaining EVENT step ran, in order, after the relay step
     order = [_at(ran, s) for s in ("camera_test_settings_restore", "event_artifact_purge_cmds", "toggle_burn event",
                                    "enforce_strih_ndi_mapping", "print_genlock_relaunch_note event",
-                                   "event_mode_assert", "event_mode_discord_confirm_send")]
+                                   "event_mode_assert")]
     assert order == sorted(order), "\n".join(ran)
     # the relay step itself ran on BOTH boxes: the healthy one started its relay on a read-only root,
     # the stuck one started nothing
@@ -156,8 +157,8 @@ def test_event_failed_relay_close_still_clears_the_burns_maps_and_runs_the_contr
     # review round 1: never overstate -- a failed box can still run its relay, un-armed for reboot
     assert "is NOT running" not in result[0], result[0]
     assert "CONFIRMED clean for broadcast" not in out, out
-    # the owner's EVENT Discord confirmation says it at the top, never a clean confirmation alone
-    assert sent is not None, "the issue-724 confirmation must still be sent"
+    # the EVENT summary says it at the top, never a clean confirmation alone
+    assert sent is not None, "the issue-724 summary must still be printed"
     first = sent.strip().splitlines()[0]
     assert first.startswith("⚠️") and f"cam1 ({SOURCE_IP})" in first, sent
     assert "burny vypnuté" not in first, "the note must not assert what the contract below decides:\n" + sent
@@ -191,7 +192,7 @@ def test_event_an_unreachable_relay_box_is_the_same_record_and_fold(tmp_path):
     # not only a stuck root: a relay box that does not answer at all fails the step the same way
     proc, ran, _boxes, sent = _run(tmp_path, "event", missing=(SOURCE_IP,))
     assert proc.returncode != 0, proc.stdout + proc.stderr
-    assert _at(ran, "toggle_burn event") < _at(ran, "event_mode_assert") < _at(ran, "event_mode_discord_confirm_send")
+    assert _at(ran, "toggle_burn event") < _at(ran, "event_mode_assert")
     result = [ln for ln in proc.stderr.splitlines() if ln.startswith("RESULT:") and "bkshading relay" in ln]
     assert result and f"cam1 ({SOURCE_IP})" in result[0], proc.stderr
     assert sent is not None and sent.startswith("⚠️"), sent
@@ -292,21 +293,21 @@ def test_test_unreachable_painter_box_still_runs_the_painter_steps(tmp_path):
     assert "before the painter launch" not in proc.stderr, proc.stderr
 
 
-_DISCORD_LIB = ROOT / "scripts" / "lib" / "event-mode-discord-confirm.sh"
+_NOTE_LIB = ROOT / "scripts" / "lib" / "event-mode-note.sh"
 
 
 def _note_add(msg, line, where):
-    script = f'. "{_DISCORD_LIB}"\nevent_mode_discord_note_add "$1" "$2" "$3"\necho RC=$?\n'
+    script = f'. "{_NOTE_LIB}"\nevent_mode_note_add "$1" "$2" "$3"\necho RC=$?\n'
     return subprocess.run(["/bin/bash", "-c", "set -euo pipefail\n" + script, "h", str(msg), line, where],
                           capture_output=True, text=True, timeout=30)
 
 
-def test_the_event_discord_note_is_one_shared_helper(tmp_path):
+def test_the_event_note_is_one_shared_helper(tmp_path):
     # review round 1: the relay note copied the issue-1371 restore note's prepend-or-append code; both
-    # now call the ONE helper in the confirmation lib.
+    # now call the ONE helper in event-mode-note.sh.
     for rel in ("scripts/lib/camera-test-settings.sh", "scripts/lib/bkshading-relay-mode.sh"):
         text = (ROOT / rel).read_text()
-        assert "event_mode_discord_note_add " in text, rel
+        assert "event_mode_note_add " in text, rel
         assert 'mv -f "$tmp" "$msg"' not in text, f"{rel} still carries its own prepend copy"
     msg = tmp_path / "msg.txt"
     msg.write_text("contract text\n")
@@ -354,8 +355,7 @@ def test_event_refused_rw_remount_on_the_painter_box_never_stops_event(tmp_path)
     # EVENT never stops on a relay box: the burn-OFF, the mapping and the contract still run
     proc, ran, _boxes, sent = _run(tmp_path, "event", refused=(PAINTER_IP,))
     assert proc.returncode != 0, proc.stdout + proc.stderr
-    order = [_at(ran, s) for s in ("toggle_burn event", "enforce_strih_ndi_mapping", "event_mode_assert",
-                                   "event_mode_discord_confirm_send")]
+    order = [_at(ran, s) for s in ("toggle_burn event", "enforce_strih_ndi_mapping", "event_mode_assert")]
     assert order == sorted(order), "\n".join(ran)
     assert "before the painter launch" not in proc.stderr, proc.stderr
     assert sent is not None and sent.startswith("⚠️"), sent
