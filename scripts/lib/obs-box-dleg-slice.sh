@@ -21,14 +21,15 @@ obs_box_dleg_hub_dropin_install() {
   chmod 0644 "${dir}/${OBS_BOX_DLEG_DROPIN}"
 }
 
-# obs_box_dleg_weight BOX -> the CPUWeight of the box's dleg.slice, or `none` (systemd's 100). issue 1710: the slice
-# is a group beside system.slice, so on strih-pp the hub shared CPU 0 evenly with RustDesk's polling and 49 lines
-# of late Dante passes came in ten minutes; with 1000 none (owner's yes, 27.12.2026). strih-snv stays frozen.
+# obs_box_dleg_weight ROLE -> the CPUWeight of dleg.slice on a box of that role, or `none` (systemd's 100). issues 1710 +
+# 1775: the slice is a group beside system.slice, so on a strih the hub shared CPU 0 evenly with RustDesk's polling: 49
+# lines of late Dante passes in ten minutes on strih-pp, none with 1000 (owner's yes, 27.12.2026), and holes of 50 ms a
+# few times a day on strih-snv (owner's yes, 31.12.2026: one setup for both venues).
 obs_box_dleg_weight() {
-  case "${1:?box required}" in strih-pp) echo 1000 ;; *) echo none ;; esac
+  case "${1:?role required}" in strih) echo 1000 ;; *) echo none ;; esac
 }
 
-# obs_box_dleg_weight_install BOX [DIR] -> writes the slice's drop-in, or takes ours away; the caller reloads systemd.
+# obs_box_dleg_weight_install ROLE [DIR] -> writes the slice's drop-in, or takes ours away; the caller reloads systemd.
 obs_box_dleg_weight_install() {
   local w dir="${2:-/etc/systemd/system/${OBS_BOX_DLEG_SLICE}.d}" f
   w="$(obs_box_dleg_weight "$1")" || return 1
@@ -64,7 +65,7 @@ obs_box_dleg_verdict() {
   fi
 }
 
-# obs_box_dleg_grade_report DESKTOP_USER [BOX] -> verify-strih: one ok/bad/note row per program, and one for the
+# obs_box_dleg_grade_report DESKTOP_USER [ROLE] -> verify-strih: one ok/bad/note row per program, and one for the
 # slice's live weight on a box that has one. Always rc 0.
 obs_box_dleg_grade_report() {
   local user="${1:?desktop user required}" unit row show q=(show -p LoadState -p ActiveState -p Slice -p ControlGroup)
