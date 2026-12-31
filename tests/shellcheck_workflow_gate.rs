@@ -4,12 +4,10 @@
 //! guards, fail-closed abort guards) with no dedicated lint gate. `.github/workflows/ci.yml`
 //! gains a `shellcheck` job (GitHub-hosted `ubuntu-latest`, `-S warning` severity floor — errors
 //! and warnings fail the build, the many style/info-level findings stay advisory-only) as a gate:
-//! no `continue-on-error`, wired into the same `notify-on-failure` red-alert fan-in as every
-//! other gate job.
+//! no `continue-on-error`.
 //!
 //! These are STRUCTURAL guards on the workflow YAML — they fail loudly if a future edit drops
-//! the job, loosens its severity floor, or detaches it from the failure-notification fan-in. The
-//! DEFINITIVE proof that the scripts themselves are clean is the job actually running
+//! the job or loosens its severity floor. The DEFINITIVE proof that the scripts themselves are clean is the job actually running
 //! `shellcheck -S warning scripts/*.sh scripts/lib/*.sh` on a real ubuntu-latest runner.
 
 use std::fs;
@@ -30,11 +28,7 @@ fn shellcheck_job_exists_on_github_hosted_runner() {
         "#545: ci.yml must define a `shellcheck:` job."
     );
     let job_start = wf.find("  shellcheck:\n").expect("shellcheck: job header");
-    let job_end = wf[job_start..]
-        .find("  notify-on-failure:")
-        .map(|i| job_start + i)
-        .expect("notify-on-failure: job header (the job immediately after shellcheck)");
-    let job_body = &wf[job_start..job_end];
+    let job_body = wf[job_start..].split("\n\n").next().unwrap_or("");
     assert!(
         job_body.contains("runs-on: ubuntu-latest"),
         "#545: the shellcheck job must run on GitHub-hosted ubuntu-latest, not a self-hosted \
@@ -58,24 +52,6 @@ fn shellcheck_runs_at_warning_severity_as_a_binary_gate() {
         !wf.contains("continue-on-error"),
         "#545: no CI step in this workflow may use continue-on-error (no-continue-on-error.md) — \
          a shellcheck step must be a real binary gate, not an informational-only step."
-    );
-}
-
-/// A red shellcheck job must trip the same Discord `notify-on-failure` alert every other gate
-/// job triggers — otherwise a broken provisioning script fails silently off to the side.
-#[test]
-fn shellcheck_wired_into_the_failure_notification_fanin() {
-    let wf = read_ci_workflow();
-    let needs_line = wf
-        .lines()
-        .find(|l| l.trim_start().starts_with("needs:") && l.contains("drift-guard"))
-        .expect(
-            "notify-on-failure's needs: line (identified via the drift-guard job it already lists)",
-        );
-    assert!(
-        needs_line.contains("shellcheck"),
-        "#545: notify-on-failure's `needs:` list must include `shellcheck` so a red shellcheck \
-         run posts the same Discord alert as every other gate job. Got: {needs_line}"
     );
 }
 

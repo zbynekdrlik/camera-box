@@ -10,12 +10,10 @@
 # Sourced by scripts/rig-mode.sh, scripts/lib/camera-test-settings.sh and scripts/lib/bkshading-relay-mode.sh.
 # Sourcing it again has no side effect.
 
-# event_mode_note_add MSG_FILE LINE top|end -> add LINE to the summary file before it
-# is printed: on TOP for a failure the owner must see
-# first, else at the END. The top form writes a temp file next to the message and moves it over only
-# when it is complete, falling back to an append, so the message itself is never lost. A missing
-# file or an empty LINE adds nothing. A report, never a gate: always returns 0. The ONE writer of
-# such notes: the issue-1371 exposure-restore note and the issue-1407 relay note both call it.
+# event_mode_note_add MSG_FILE LINE top|end -> add LINE to the summary file before it is printed: on TOP for a
+# failure that must be seen first, else at the END. The top form writes a temp file next to the summary and moves
+# it over only when it is complete, falling back to an append, so the summary itself is never lost. A missing file
+# or an empty LINE adds nothing. A report, never a gate: always returns 0.
 event_mode_note_add() {  # $1 = message file, $2 = the line, $3 = top|end (default end)
   local msg="${1:-}" line="${2:-}" where="${3:-end}" body="" tmp=""
   [ -n "$msg" ] && [ -f "$msg" ] && [ -n "$line" ] || return 0

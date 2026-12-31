@@ -140,9 +140,7 @@ RIG_MODE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # orchestrates these + the existing OBS-side tools into scripts/event_assert.py's decision.
 # shellcheck source=scripts/lib/event-assert.sh
 . "$RIG_MODE_DIR/lib/event-assert.sh"
-# #724: EVENT-mode Discord confirmation sender — after the #722 assert phase, ONE Slovak message
-# lands in the owner's Discord thread (pass=confirmation, fail=warning naming what failed). See
-# scripts/lib/event-mode-note.sh for the full #724 story.
+# The Slovak summary of the EVENT switch, printed at its end (pass or fail, naming what failed).
 # shellcheck source=scripts/lib/event-mode-note.sh
 . "$RIG_MODE_DIR/lib/event-mode-note.sh"
 # #464: SINGLE SOURCE OF TRUTH for the presenter-aware painter-liveness check (KMS page-flip vs
@@ -1606,8 +1604,8 @@ _bool_or_failclosed() {
 # qr_screenshot_check.py), hand them to scripts/event_assert.py for the pure decision +
 # aggregation, and set two globals for the caller: EVENT_ASSERT_PASS (0=pass/1=fail, matching
 # event_assert.py's own exit code) and EVENT_ASSERT_SUMMARY (the printed Slovak summary).
-# EVENT_ASSERT_RESULT_JSON is left pointing at the written machine-readable result (consumed by
-# the #724 Discord confirmation). Best-effort collection throughout — an unreachable box or a
+# EVENT_ASSERT_RESULT_JSON is left pointing at the written machine-readable result.
+# Best-effort collection throughout — an unreachable box or a
 # failed sub-check is recorded as a FAILING fact (via _bool_or_failclosed / sentinel values),
 # never silently omitted, so the aggregate decision always reflects the REAL rig state.
 event_mode_assert() {
@@ -1619,9 +1617,8 @@ event_mode_assert() {
   local here; here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
   local facts_json; facts_json="$(mktemp /tmp/event-assert-facts.XXXXXX.json)"
   EVENT_ASSERT_RESULT_JSON="$(mktemp /tmp/event-assert-result.XXXXXX.json)"
-  # #724: the composed Discord confirmation message (Slovak, phone-readable) -- populated by
-  # event_assert.py below, sent by the EVENT-mode caller after this function returns (on BOTH
-  # outcomes).
+  # #724: the composed Slovak summary -- written by event_assert.py below, printed by the EVENT-mode
+  # caller after this function returns (on BOTH outcomes).
   EVENT_ASSERT_NOTE_PATH="$(mktemp /tmp/event-assert-note.XXXXXX.txt)"
 
   echo "[#722] EVENT-mode CONTRACT -- gathering the 8-item assert-phase facts (issue 1380: the stream program scene is a report-only line):"
@@ -1954,7 +1951,7 @@ do_event() {
   echo
   echo "[obs] #257 toggle per-source genlock_burn OFF over WebSocket (no relaunch — the #246 guard):"
   # issue 1410: the burn clear and the mapping enforce reach strih too, so an unreachable strih made
-  # them return non-zero and ended EVENT before the contract and the Discord confirmation. Same
+  # them return non-zero and ended EVENT before the contract and the summary. Same
   # record-and-fold shape: the loops inside still clear every reachable box, the rc reaches the exit.
   local _burn_rc=0 _ndimap_rc=0
   toggle_burn event || _burn_rc=$?
@@ -2038,11 +2035,7 @@ main() {
   local mode="${1:-}"
   case "$mode" in
     test)      do_test ;;
-    event)
-      # issue 1591: our own switch never pages as an on-air OBS change (do_event exits by itself).
-      rig_own_switch_mark 900 || echo "WARNING: could not mark the EVENT switch (issue 1591)" >&2
-      trap 'rig_own_switch_mark 0 || true' EXIT
-      do_event ;;
+    event)     do_event ;;
     -h|--help) usage; exit 0 ;;
     *) echo "ERROR: mode must be 'test' or 'event' (got '${mode}')" >&2; usage >&2; exit 2 ;;
   esac

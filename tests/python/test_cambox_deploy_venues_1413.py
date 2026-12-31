@@ -294,7 +294,7 @@ def test_away_venues_use_the_row_builders_grammar_a_leading_digit_is_dropped(tmp
 def _deploy_job():
     text = _CI.read_text()
     start = text.index("\n  deploy-fleet:\n")
-    end = text.index("\n  notify-on-failure:\n", start)
+    end = text.index("\n  release-test:\n", start)
     return text[start:end]
 
 

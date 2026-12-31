@@ -386,7 +386,7 @@ _cts_restore_failed() {
 # camera. NEVER exits (the whole camera part runs in a subshell); returns 0 when restored / nothing
 # was pending, 1 otherwise (a loud named line; a not-restored snapshot is kept for a retry). Sets
 # CTS_RESTORE_OUTCOME (none | restored | already | restored-unconsumed | failed) +
-# CTS_RESTORE_SUMMARY for the Discord note.
+# CTS_RESTORE_SUMMARY for the EVENT summary.
 camera_test_settings_restore() {
   local here="$1" strih="$2" stream="$3" pw="$4"
   shift 4
@@ -445,7 +445,7 @@ camera_test_settings_restore() {
 }
 
 # camera_test_settings_restore_note MSG_FILE -> add the restore outcome to the EVENT
-# Discord confirmation (the owner reads THAT on the phone). A failure goes ON TOP of the message,
+# summary. A failure goes ON TOP of the message,
 # a success at the end; nothing for `none`. The phone line never names a command (the owner cannot
 # run it from the phone) -- the commands are in the run log. The writing is the ONE shared
 # event_mode_note_add (scripts/lib/event-mode-note.sh, sourced above): the

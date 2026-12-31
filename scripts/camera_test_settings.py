@@ -543,7 +543,7 @@ def grade_restore(snapshot_values, readback):
 
 
 def snapshot_summary(doc):
-    """One plain Slovak line for the operator log and the EVENT Discord note, e.g.
+    """One plain Slovak line for the operator log and the EVENT summary, e.g.
     `ISO 800, uzávierka 1/60 s (uhol 360°), cam1 2026-09-26T15:00:00Z`."""
     values = doc["values"]
     fps = doc.get("context", {}).get("fps")

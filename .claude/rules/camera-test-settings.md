@@ -29,7 +29,7 @@ back when the rig leaves development (the EVENT switch), see "The production exp
 | `scripts/lib/camera-test-settings.sh` | THIN transport: sysfs presence probe, ssh + `curl` REST get/put on the box, the issue-1271 guard before a set |
 | `scripts/camera-test-baseline.json` | the ONE baseline (schema 2), the REST field values |
 | `scripts/recording-e2e.sh` | ONE bare call after the issue-808 relay pause + its temporary restore handler, before the reachability banner |
-| `scripts/rig-mode.sh` (EVENT path) | the production-exposure restore before the relay start + the Discord note after the EVENT contract |
+| `scripts/rig-mode.sh` (EVENT path) | the production-exposure restore before the relay start + the line in the EVENT summary after the contract |
 | `scripts/rig-dev-handover-check.sh` | the `exposure` item: `camera_test_settings.py snapshot-state` |
 
 ## The REST transport (issue 1452, shading#6, owner 9.11.2026)
@@ -111,7 +111,7 @@ confirms the camera is set right):**
   `/sys/class/net` tree and lease file; only the sysfs presence probe is emulated.
 - **Transport and decision exit codes are kept apart.** The ssh rc is named in the abort (124 timed
   out, 127 not found, 255 ssh); a python rc is reported as "decision rc".
-- The UNVERIFIED reaches only the run log + a `::warning` annotation, not the per-run Discord report.
+- The UNVERIFIED reaches only the run log + a `::warning` annotation.
 
 ## The production exposure: snapshot before the first set, restore at the EVENT switch
 
@@ -196,7 +196,7 @@ run (wrong timing; TEST mode must stay alive between runs).
 - A restore that read back fine but could not move the snapshot aside is `restored-unconsumed`
   (subshell exit 22), never "NOT restored": the camera IS right, only the file needs moving.
 - The outcome reaches the owner's phone: `camera_test_settings_restore_note` adds one
-  Slovak line to the EVENT Discord confirmation file right after the EVENT contract, before the
+  Slovak line to the EVENT summary file right after the EVENT contract, before the
   send. A failure (⚠️ sa NEVRÁTILA) goes ON TOP of the message, so it is not buried under a green
   contract; a success (✅ vrátená / ✅ už sedela / ✅ vrátená, ale snímku treba odložiť) goes at the
   end. The phone line never names a command (the owner cannot run one from the phone, it says
@@ -235,7 +235,7 @@ of the set. The snapshot/restore tests live in `tests/python/test_camera_prod_ex
 (they import this file's harness; keep each file under ~1000 lines). They drive
 `camera_test_settings_restore` under the caller's `set -euo pipefail` and assert the script continues after every failure. `rig-mode.sh` itself is
 checked statically (the call sits before the relay start, the note between the EVENT contract and
-the Discord send) and by sourcing it (the helpers are defined above its source-guard). The EVENT
+the printed summary) and by sourcing it (the helpers are defined above its source-guard). The EVENT
 path cannot be run in a test; after editing it, run the old-vs-new literal-count anchor sweep over
 every test that reads `rig-mode.sh`.
 

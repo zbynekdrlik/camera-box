@@ -24,7 +24,7 @@
 #
 # Source-only: the only top-level statements besides function defs source the sibling libs -- the
 # ONE source-of-truth relay unit name (bkshading-relay-runtime.sh, bkshading_relay_unit_name), the ONE
-# verified ro close (ro-window.sh) and the ONE EVENT Discord-note writer (event-mode-note.sh)
+# verified ro close (ro-window.sh) and the ONE writer of the EVENT summary (event-mode-note.sh)
 # -- mirrors bkshading-e2e-pause.sh's own top-level sibling-lib source.
 _BKSH_MODE_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/lib/bkshading-relay-runtime.sh
@@ -279,7 +279,7 @@ bkshading_relay_mode_painter_window_stop() {  # $1 = rig mode, $2 = the painter 
 }
 
 # bkshading_relay_mode_note MSG_FILE RC -> on a failed relay step, put one plain-Slovak
-# warning line at the TOP of the EVENT Discord confirmation (MSG_FILE, the issue-724 message), so the
+# warning line at the TOP of the EVENT summary (MSG_FILE, the issue-724 message), so the
 # owner's phone never reads a clean confirmation alone while the run exits non-zero. It names the
 # boxes only (no process names) and claims nothing the contract below it decides. Written by the ONE
 # shared event_mode_note_add (scripts/lib/event-mode-note.sh, sourced above);

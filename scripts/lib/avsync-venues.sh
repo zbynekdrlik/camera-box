@@ -230,37 +230,7 @@ avsync_venue_rtmp_url() {
   printf 'rtmp://%s:%s/%s/%s' "$host" "$AVSYNC_RTMP_PORT" "$AVSYNC_RTMP_APP" "$key"
 }
 
-# avsync_venue_label VENUE -> the venue as a message shows it (`SNV`, `PP`).
-avsync_venue_label() {
-  printf '%s' "${1-}" | tr '[:lower:]' '[:upper:]'
-}
-
 # avsync_venue_heartbeat_file VENUE -> the venue's dev2 heartbeat file NAME (under ~/.camera-box/).
 avsync_venue_heartbeat_file() {
   printf 'avsync-watchdog-heartbeat-%s.txt' "${1-}"
-}
-
-# avsync_selected_venues -> the venues a dev1 watchdog pass handles, in table order: every table venue,
-# or only those AVSYNC_VENUES (space-separated) names; a name with no row is named on stderr.
-avsync_selected_venues() {
-  local names v w found
-  local -a want=()
-  names="$(avsync_venue_names)"
-  if [ -z "${AVSYNC_VENUES:-}" ]; then
-    [ -n "$names" ] && printf '%s\n' "$names"
-    return 0
-  fi
-  # split on whitespace WITHOUT glob expansion (a `*` names no venue, never the files in the cwd)
-  read -r -a want <<<"$AVSYNC_VENUES"
-  for w in "${want[@]}"; do
-    found=0
-    for v in $names; do [ "$v" = "$w" ] && found=1; done
-    [ "$found" = 1 ] || echo "avsync-venues: AVSYNC_VENUES names '${w}', which is no venue (known: $(printf '%s' "$names" | tr '\n' ' '))" >&2
-  done
-  for v in $names; do
-    for w in "${want[@]}"; do
-      if [ "$v" = "$w" ]; then printf '%s\n' "$v"; break; fi
-    done
-  done
-  return 0
 }

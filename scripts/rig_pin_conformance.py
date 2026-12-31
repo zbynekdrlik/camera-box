@@ -22,7 +22,7 @@ This module is the PURE decision (pytest, no rig). scripts/lib/rig-pin-conforman
                      --plans-dir DIR (the boxes' plans: a camera that did not answer and is outside
                      the layout is not at this venue, its scene is a NOTE). Where vswitcher cuts (issue
                      1676): --vswitcher-file F (its /api/v1/cameras) instead, a camera = one row.
-  phone              the rows on stdin -> one plain Slovak line for the EVENT Discord confirmation.
+  phone              the rows on stdin -> one plain Slovak line for the EVENT summary.
 
 issue 1592 (the 12.12.2026 Poprad concert: cam4 ran on the Teradek receiver's 1280x720 @ 25 fps, cam1 /
 cam3 went black, nothing flagged it): every camera that answers also gets ONE `(input) camN / capture`
@@ -623,7 +623,7 @@ def _input_item(box, text):
 
 
 def phone_line(rows):
-    """The FAIL rows -> ONE plain Slovak line for the EVENT Discord confirmation (rig-mode puts it on top),
+    """The FAIL rows -> ONE plain Slovak line for the EVENT summary (rig-mode puts it on top),
     "" when nothing failed. Names each box / app with the version read and its pin, each camera input with
     what it reads (issue 1592); never a command."""
     items, scopes = [], set()

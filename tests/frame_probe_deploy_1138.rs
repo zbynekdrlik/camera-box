@@ -86,7 +86,7 @@ fn ci_deploy_job_downloads_probe_tools_and_passes_frame_probe() {
         .find("deploy-fleet:")
         .expect("ci.yml must have the deploy-fleet job");
     let end = ci[job..]
-        .find("notify-on-failure:")
+        .find("\n  release-test:")
         .map(|i| job + i)
         .unwrap_or(ci.len());
     let block = &ci[job..end];

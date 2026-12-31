@@ -480,9 +480,4 @@ fn ci_checks_dev_is_above_main_on_every_dev_push() {
         "{job}"
     );
     assert!(!job.contains("continue-on-error"), "{job}");
-    let notify = job_block(&ci, "notify-on-failure");
-    assert!(
-        notify.contains("version-check, release-tag, release]"),
-        "a red version check or release must ping: {notify}"
-    );
 }

@@ -4,7 +4,7 @@ A/V-sync LINE's GO/NO-GO (pre-event assert) + stream-state-bound liveness alarm.
 Trigger: two silent-failure incidents. (1) 2026-07-22: the measurement watchdog was dead the whole
 event and nobody noticed. (2) 2026-08-17: the measurement audio chain went digitally silent (~-91 dB)
 while the watchdog PROCESS stayed alive (heartbeat FRESH), caught only ~7h later at the #748 E2E
-preflight. The existing dev1 avsync-report-post.sh alarms on staleness only + always.
+preflight. The alarm is dcontroller's; it reads dev2's status page.
 
 CRITICAL: the fixtures below use the REAL heartbeat vocabulary. avsync-watchdog.ps1 writes
 `measured: db=<max_volume> <last line of av_sync_measure.py>`. av_sync_measure.py (verified: zero

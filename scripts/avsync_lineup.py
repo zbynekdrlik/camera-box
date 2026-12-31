@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """The PURE readers and deciders for what the lip-sync measurement on dev2 wrote (issues 813, 1331, 1591).
 
-avsync_status.py (dev2's status page, which dcontroller alarms from) and avsync_report.py (the report of a
-session) take them from here. No ssh, no OBS, no I/O. Everything fails CLOSED: a missing or unreadable fact is
+avsync_status.py (dev2's status page, which dcontroller alarms from) takes them from here. No ssh, no OBS, no I/O. Everything fails CLOSED: a missing or unreadable fact is
 not fresh, not present, no alarm. The dev1 pager that called this file is gone since 28.12.2026 (issue 1642).
 
 The audio LEVEL, not the verdict text, tells a silent line from a song without a speaking face: both print

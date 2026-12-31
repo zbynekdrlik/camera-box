@@ -27,4 +27,4 @@ def test_no_script_unit_or_workflow_talks_to_discords_api():
 
 def test_the_fleet_parity_pass_pages_nobody():
     text = (ROOT / "scripts/fleet-parity-alert-watchdog.sh").read_text()
-    assert "airuleset" not in text and " notify " not in text
+    assert "airuleset.py" not in text and "AIRULESET_NOTIFY" not in text and " notify " not in text

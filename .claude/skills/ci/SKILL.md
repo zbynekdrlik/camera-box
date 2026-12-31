@@ -1,9 +1,8 @@
 ---
 name: ci
 description: >
-  CI pipeline for camera-box — artifact download, Discord CI notifications, and
-  probe binary flow. Load when working on CI (#25 notify-on-red, CI jobs, artifact
-  download, or Discord notification delivery).
+  CI pipeline for camera-box — artifact download and
+  probe binary flow. Load when working on CI (CI jobs, artifact download).
 ---
 
 # CI
@@ -46,59 +45,10 @@ has only the three deps above). Locally, disable the plugin:
 python3 -m pytest tests/python -q -p no:html -p no:cacheprovider
 ```
 
-## Discord CI Notifications (#25)
+## A red run is not announced (issue 1778)
 
-camera-box CI posts failures to Discord via the NewLevelMedia Discord bot REST API,
-channel `#notifications🔔` (ID `1257652233714270219`).
-
-**Mechanism:** `POST https://discord.com/api/v10/channels/<CHANNEL_ID>/messages`
-with `Authorization: Bot <token>` and `{content: "..."}`.
-Discord returns HTTP 200 + the **created message object** — the `id` field is real
-delivery proof (unlike a relay "accepted" ack).
-
-**GitHub secrets:** `DISCORD_BOT_TOKEN` (sourced from `~/.claude/channels/discord/.env`)
-+ `DISCORD_CHANNEL_ID` = `1257652233714270219`. The `notify-on-failure` job (`needs` all
-gates, `if: failure()`) skips gracefully (`exit 0`) if either secret is unset.
-
-**DEAD PATH — do NOT reuse:** `CLAUDE_DISCORD_WEBHOOK_URL` (the n8n relay at
-`~/.claude/env`) ACCEPTS POSTs (HTTP 200 `Workflow was started`) but **no longer DELIVERS
-to Discord** (retired). HTTP 200 from it is a liveness ack, NOT delivery.
-
-**DM vs notifications channel:**
-- `1491798759103795301` (`DISCORD_NOTIFICATION_CHANNEL_ID` in the channels .env) = bot↔user
-  **DM** channel used by `notify-discord.sh` idle pings — this is a DM, NOT the shared
-  #notifications channel. Cannot hold webhooks (404 Unknown Channel on the webhooks endpoint).
-
-**Lesson:** a relay/webhook returning 2xx only means "accepted", never "delivered".
-Confirm via the created-message `id` in the response body.
-
-The Discord bot can't `fetch_messages` on these channels from an in-session Discord plugin
-(not allowlisted) — verify delivery by the bot REST POST returning a message `id`.
-
-**#711/#719 Discord report routing:** `scripts/lib/e2e-discord-report.sh` prefers
-`DISCORD_NOTIFICATION_CHANNEL_ZBYNEK` (the owner's own thread, push-notifies via a
-`<@DISCORD_MENTION_ZBYNEK>` prefix on chunk 1) over the plain `#notifications` channel
-(`DISCORD_CHANNEL_ID`, now a logged fallback only — the user does not watch it and Discord never
-pushes a phone notification without a mention/DM). CI (`full-path-e2e.yml`) passes only
-`DISCORD_BOT_TOKEN`/`DISCORD_CHANNEL_ID` as GitHub secrets — the owner-thread vars are backfilled
-from `~/.claude/channels/discord/.env` on every send (this runs on the dev1 self-hosted runner, so
-that file is always present), preserving an already-set `DISCORD_BOT_TOKEN` so CI's real secret is
-never shadowed by the local file's own value.
-
-**TESTING PATTERN — a fake `curl` on PATH that records multi-line argv safely.** A test that drives
-a bash function calling `curl -d "$payload" ...` and wants to assert on the ACTUAL payload sent
-must capture the fake curl's argv into a log file — but the payload itself (a composed Discord
-report) is MULTI-LINE, so a newline-delimited log is ambiguous (one arg's embedded newlines look
-identical to arg boundaries). Use ASCII Record Separator (`\x1e`) between args and Group Separator
-(`\x1d`) between calls instead — bytes that never occur in real curl argv (headers, JSON, URLs):
-```bash
-# fake curl:
-{ for a in "$@"; do printf '%s\x1e' "$a"; done; printf '\x1d'; } >> "$CURL_LOG"
-printf '{"id":"999"}\n200'   # canned success response, mirrors `curl -w '\n%{http_code}'`
-```
-Parse in the test harness by splitting on `\x1d` then `\x1e`. See
-`tests/harness_e2e_discord_report_owner_thread_719.rs` for the full pattern (PATH-stub convention,
-same family as `tests/harness_deploy_fleet.rs`'s `sshpass`/`gh` stubs).
+Nothing here posts to Discord (owner, 31.12.2026); `tests/python/test_no_discord_1778.py` holds that. Whoever pushed
+follows the run until every job has ended.
 
 ## Probe Binary Flow — Run on stream.lan
 
@@ -257,9 +207,8 @@ path). Phase 2 (#188/#145) adds the rig-side cam2 QPSK audio marker so the phone
 `ci.yml` job `shellcheck` (GitHub-hosted `ubuntu-latest`) runs
 `shellcheck -S warning scripts/*.sh scripts/lib/*.sh` as a **binary** gate: errors + warnings fail
 the build, the many style/info-level findings are advisory-only (a deliberate floor, not
-weakening). No `continue-on-error`; wired into the `notify-on-failure` red-alert fan-in like every
-other gate. Guard test: `tests/shellcheck_workflow_gate.rs` (job exists on GitHub-hosted runner,
-runs `-S warning scripts/*.sh scripts/lib/*.sh`, no continue-on-error, in the notify fan-in).
+weakening). No `continue-on-error`. Guard test: `tests/shellcheck_workflow_gate.rs` (job exists on GitHub-hosted runner,
+runs `-S warning scripts/*.sh scripts/lib/*.sh`, no continue-on-error).
 
 **GOTCHA — the glob is NON-RECURSIVE**, so both `scripts/` AND `scripts/lib/` are listed
 EXPLICITLY. Most `scripts/lib/*.sh` are also covered transitively (shellcheck follows

@@ -158,7 +158,6 @@ def test_the_release_waits_for_it_and_only_main_starts_it():
     job = jobs["release-test"]
     assert "release-test" in jobs["release-tag"]["needs"] and "if" in jobs["release-tag"]
     assert "always()" not in jobs["release-tag"]["if"]
-    assert "release-test" in jobs["notify-on-failure"]["needs"]
     assert job["needs"] == ["deploy-fleet"] and job["environment"] == "start-runs"
     assert job["if"] == "github.ref == 'refs/heads/main' && github.event_name == 'push'"
     steps = {s["name"]: s for s in job["steps"] if "name" in s}

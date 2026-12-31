@@ -25,8 +25,8 @@ set -euo pipefail
 #      wedges the pass), holding the dev2 SyncNet lock (waiting up to the cap for another venue's run).
 #   4. write ~/.camera-box/avsync-watchdog-heartbeat-<venue>.txt ATOMICALLY as "<epoch>\t<status>".
 #
-# NO Discord here -- delivery/alerting is done from dev1 and by dcontroller (they read this heartbeat
-# through scripts/avsync_status.py). This script only measures.
+# NO Discord here -- the alarm is dcontroller's (it reads this heartbeat through
+# scripts/avsync_status.py). This script only measures.
 #
 # Usage:
 #   scripts/avsync-measure-dev2.sh [--venue VENUE] [--grab-url URL] [--repo DIR] [--python PY]
@@ -159,7 +159,7 @@ write_heartbeat() {
 # ── #1331: ALSO append this pass to the per-day DURABLE log the dev1 report reads ────────────────
 # The heartbeat above holds only the LAST pass (overwritten every ~90 s); this appends the SAME
 # "<epoch>\t<status>" row to ~/avsync/measurements-<local-day>.tsv so a live broadcast's whole
-# history survives for scripts/avsync_report.py to aggregate. A single printf append is atomic for a
+# history survives and dev2's status page serves it (/rows/<venue>). A single printf append is atomic for a
 # short line (< PIPE_BUF) on a local fs. NEVER fails the pass on an append error -- the heartbeat
 # contract is unchanged; a missing durable row only costs the report one sample (log + continue).
 avsync_measure_append_day_log() {
@@ -211,9 +211,8 @@ run_measure() {
   err_f="$(mktemp 2>/dev/null)" || { exec {lock_fd}>&-; rm -f "$out_f"; printf 'ERROR: mktemp failed (no temp space?)'; return 0; }
   rc=0
   # #1331 review 🔴: av_sync_measure.py's own DEFAULT alert delivery (deliver_alert -> airuleset.py
-  # notify, on |offset| >= threshold) would make dev2 PING DISCORD ITSELF -- a duplicate of the dev1
-  # watchdog alert and a violation of the "NO Discord on dev2" contract (delivery is the dev1
-  # watchdogs' job) + the owner's near-zero-Discord rule. av_sync_measure.py reads its notify binary
+  # notify, on |offset| >= threshold) would make dev2 post to Discord; the alarm is dcontroller's
+  # (issue 1778). av_sync_measure.py reads its notify binary
   # from AIRULESET_NOTIFY (default ~/devel/airuleset/airuleset.py, which IS deployed on dev2), so
   # neutralize it: point AIRULESET_NOTIFY at an empty python script (/dev/null) -- `python3 /dev/null
   # notify ...` runs nothing, ignores the argv, exits 0, never posts. The measurement itself is

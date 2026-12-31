@@ -474,10 +474,10 @@ def test_rig_mode_restores_before_the_relay_starts_and_never_aborts_the_event_sw
     assert ("\n  " + call + "\n") in body
     # the relay must still be stopped: the restore runs BEFORE the EVENT relay start
     assert body.index(call) < body.index("\n  bkshading_relay_mode_apply event")
-    # the outcome reaches the owner's EVENT Discord confirmation, appended before it is sent
+    # the outcome reaches the EVENT summary, appended before it is printed
     note = 'camera_test_settings_restore_note "${EVENT_ASSERT_NOTE_PATH:-}"'
     assert body.count(note) == 1
-    assert body.index("\n  event_mode_assert\n") < body.index(note) < body.index("event_mode_discord_confirm_send")
+    assert body.index("\n  event_mode_assert\n") < body.index(note) < body.index('cat "$EVENT_ASSERT_NOTE_PATH"')
 
 
 def test_rig_mode_sources_the_restore_helpers():
