@@ -308,6 +308,25 @@ def test_a_wall_shows_one_source_per_port_in_the_ports_order(tmp_path):
     assert "NSTACK_DIR=/usr/lib/nstack" in (box["root"] / DROPIN).read_text(), "the library vcapture has there"
 
 
+PARTS = "wall 60: SONGS-SNV (Arena - bridge) @860x360+0+0; SONGS-SNV (Arena - bridge) @860x360+860+0"
+
+
+def test_a_wall_can_cut_one_source_into_parts(tmp_path):
+    """The owner's idea of 31.12.2026: one picture of the whole composition, each screen shows its third."""
+    import argparse
+    import vdisplay_cambox_grade as g
+    r = _sh('vdisplay_wall_ok "$1" HDMI-A-1,HDMI-A-2 && vdisplay_config_json HDMI-A-1,HDMI-A-2 "$1" off auto 0,1 full', PARTS)
+    assert r.returncode == 0, r.stderr
+    cfg = json.loads(r.stdout)
+    assert [(x["video"]["ndi_source"], x["video"]["part"], x["video"]["wall_reserve_ms"]) for x in cfg["screens"].values()] == [
+        ("SONGS-SNV (Arena - bridge)", "860x360+0+0", 60), ("SONGS-SNV (Arena - bridge)", "860x360+860+0", 60)]
+    a = argparse.Namespace(source=PARTS, ports="HDMI-A-1,HDMI-A-2", bandwidth="full", sound="off")
+    assert g.config_faults(cfg, a, {0, 1}) == []
+    cfg["screens"]["HDMI-A-2"]["video"]["part"] = "860x360+0+0"
+    assert ["part" in t for t in g.config_faults(cfg, a, {0, 1})] == [True]
+    assert _sh('vdisplay_wall_ok "$1" HDMI-A-1,HDMI-A-2', PARTS.replace("860x360+0+0", "860x360")).returncode == 1
+
+
 def test_the_read_back_asks_each_screen_of_a_wall_for_its_own_source():
     r = _sh('vdisplay_readback() { echo "$2 <- $3 $4"; }; _vdc_print_rows() { :; }; curl() { return 7; }; DIAL=x LOCAL_TMP=/nonexistent; '
             '_vdc_readback root cam3 1 "$1"', f"HDMI-A-2,HDMI-A-1|{WALL}|off|housekeeping|full")
@@ -546,7 +565,7 @@ def test_only_cam3_is_switched_on_and_every_camera_box_has_a_row():
         assert r.returncode == 0, r.stderr
         conn, src, audio, cpus, bw = r.stdout.rstrip("\n").split("|")
         venue = {"snv": "STRIH-SNV (2ME PGM)", "pp": "STRIH-PP (2ME PGM)"}[boxes[name]["venue"]]
-        wall = "wall 40: " + "; ".join(f"RESOLUME-SNV (Arena - out{n})" for n in (1, 2, 3))
+        wall = "wall 60: " + "; ".join(f"SONGS-SNV (Arena - bridge) @860x360+{x}+0" for x in (0, 860, 1720))
         assert src == (wall if name == "cam3" else venue) and bw == "full"
         assert (cpus == "housekeeping") == (name in CAMS)
         # owner 18.12.2026 (vstack#51): besiedka's sound comes over NDI on its HDMI PCM, no dlisten any more

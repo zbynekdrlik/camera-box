@@ -165,14 +165,16 @@ vdisplay_ndi_source_ok() {
 
 # vdisplay_wall_ok TEXT PORTS -> 0 for a wall `wall MS: SOURCE; SOURCE` (dcontroller issue 464): screens that change
 # their pictures together, MS = vdisplay's wall_reserve_ms (its WALL_RESERVE_MS), one exact source per port of PORTS,
-# in their order. `auto` names no order, so a wall names its ports.
+# in their order; `SOURCE @WxH+X+Y` = only that part of its picture. `auto` names no order, so a wall names its ports.
 vdisplay_wall_ok() {
-  local re='^wall ([1-9][0-9]{0,2}): (.+)$' list n=0 ports="${2-}"
+  local re='^wall ([1-9][0-9]{0,2}): (.+)$' part='^[1-9][0-9]*x[1-9][0-9]*\+[0-9]+\+[0-9]+$' list one n=0 ports="${2-}"
   [[ "${1-}" =~ $re ]] && [ "$ports" != auto ] || return 1
   list="${BASH_REMATCH[2]}; "
   [ "${BASH_REMATCH[1]}" -ge 5 ] && [ "${BASH_REMATCH[1]}" -le 100 ] || return 1
   while [ -n "$list" ]; do
-    vdisplay_ndi_source_ok "${list%%; *}" || return 1
+    one="${list%%; *}"
+    [[ "$one" != *" @"* || "${one##* @}" =~ $part ]] || return 1
+    vdisplay_ndi_source_ok "${one% @*}" || return 1
     list="${list#*; }" n=$((n + 1))
   done
   ports="${ports//[!,]/}"
@@ -236,7 +238,7 @@ vdisplay_json_str() {
 # stay, so do a wall's reserve and the wait after a loss of the source (_vd_latency_ms,
 # _vd_gain_db, _vd_wall_ms, _vd_return_s: set there over vdisplay's API). Retired: `audio.dante_channel` (v0.1.46), `video.library` (v2.3.0).
 vdisplay_config_json() {
-  local ports="${1-}" src="${2-}" pcm="${3-}" card="${4-}" cpus="${5-}" bw="${6:-full}" cpus_json c sep="" source p wall="${_vd_wall_ms:-null}" list mode=auto
+  local ports="${1-}" src="${2-}" pcm="${3-}" card="${4-}" cpus="${5-}" bw="${6:-full}" cpus_json c sep="" source p wall="${_vd_wall_ms:-null}" list mode=auto name part
   local -A of=()
   if [[ "$src" = "wall "* ]]; then
     wall="${src#wall }" wall="${wall%%:*}" list="${src#*: }; " mode=1920x1080@60   # Arena's outputs, whatever the monitor offers
@@ -251,11 +253,12 @@ vdisplay_config_json() {
   fi
   printf '{\n  "version": 2,\n  "cpus": %s,\n  "screens": {\n' "$cpus_json"
   while IFS= read -r c; do
-    source="ndi" p="$pcm"
+    source="ndi" p="$pcm" name="${of[$c]:-$src}" part=""
+    [[ "$name" != *" @"* ]] || part=$'\n        "part": '"$(vdisplay_json_str "${name##* @}"),"
     if [ "$pcm" = off ] || [ "$c" != "${ports%%,*}" ]; then source="off" p="default"; fi
     printf '%s    %s: {\n      "enabled": true,\n' "$sep" "$(vdisplay_json_str "$c")"
-    printf '      "video": {\n        "ndi_source": %s,\n        "bandwidth": %s,\n        "wall_reserve_ms": %s,\n        "return_wait_s": %s\n      },\n' \
-      "$(vdisplay_json_str "${of[$c]:-$src}")" "$(vdisplay_json_str "$bw")" "$wall" "${_vd_return_s:-20}"
+    printf '      "video": {\n        "ndi_source": %s,\n        "bandwidth": %s,\n        "wall_reserve_ms": %s,%s\n        "return_wait_s": %s\n      },\n' \
+      "$(vdisplay_json_str "${name% @*}")" "$(vdisplay_json_str "$bw")" "$wall" "$part" "${_vd_return_s:-20}"
     printf '      "audio": {\n        "source": "%s",\n        "sync": "lowest_latency",\n' "$source"
     printf '        "pcm": %s,\n        "latency_ms": %s,\n        "gain_db": %s,\n        "limiter_ceiling_dbfs": -1.0\n      },\n' \
       "$(vdisplay_json_str "$p")" "${_vd_latency_ms:-60}" "${_vd_gain_db:-0.0}"

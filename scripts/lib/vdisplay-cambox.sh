@@ -522,7 +522,7 @@ _vdc_readback() {
     [[ "$src" != "wall "* ]] || wall="${src#*: }; "
     for p in ${ports//,/ }; do
       if [ -n "$wall" ]; then src="${wall%%; *}" wall="${wall#*; }"; fi
-      vdisplay_readback "$DIAL" "$p" "$src" "$pcm" "$3" || rc=1
+      vdisplay_readback "$DIAL" "$p" "${src% @*}" "$pcm" "$3" || rc=1
       pcm=off
     done
   fi

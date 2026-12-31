@@ -57,11 +57,12 @@ def screens(cfg):
 
 
 def declared_screens(source, ports):
-    """{port: (source, wall_reserve_ms)} of a row's source field: one source for every port, or `wall MS: A; B`."""
+    """{port: (source, wall_reserve_ms, part)} of a row's source field: one source for every port, or
+    `wall MS: A; B`, where `A @WxH+X+Y` is only that part of A's picture."""
     if not source.startswith("wall "):
-        return dict.fromkeys(ports, (source, None))
+        return dict.fromkeys(ports, (source, None, None))
     head, _, names = source.partition(": ")
-    return dict(zip(ports, ((n, int(head[5:])) for n in names.split("; "))))
+    return dict(zip(ports, ((n.partition(" @")[0], int(head[5:]), n.partition(" @")[2] or None) for n in names.split("; "))))
 
 
 def cores(text):
@@ -94,10 +95,13 @@ def config_faults(cfg, a, hk):
     want_of = declared_screens(a.source, ports)
     for n, port in enumerate(ports):
         src, sound, pcm, bw = got.get(port, (None,) * 4)
-        want_src, want_ms = want_of[port]
+        want_src, want_ms, want_part = want_of[port]
         if src != want_src or bw != a.bandwidth:
             out.append(f"{port} shows {src!r} at {bw} (declared {want_src!r} at {a.bandwidth})")
-        ms = (((cfg or {}).get("screens") or {}).get(port, {}).get("video") or {}).get("wall_reserve_ms")
+        video = ((cfg or {}).get("screens") or {}).get(port, {}).get("video") or {}
+        ms = video.get("wall_reserve_ms")
+        if video.get("part") != want_part:
+            out.append(f"{port} part {video.get('part')} (declared {want_part})")
         if ms != want_ms:
             out.append(f"{port} wall_reserve_ms {ms} (declared {want_ms})")
         want = "off" if a.sound == "off" or n else "ndi"

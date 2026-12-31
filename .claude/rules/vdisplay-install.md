@@ -121,7 +121,7 @@ The first box: `mediabox-besiedka-snv` (NUC7CJYHN, Ubuntu 26.04, i915 `card1`, H
   36112 captured frames, one 30 fps source 1 of 35778, three sources 27 of 36002. A second source is refused (in the table)
   and FAILs (saved over the API).
 - **A wall is the exception** (cam3, dcontroller issue 464, 31.12.2026): the row's source is `wall 40: A; B; C`, one source per
-  named port, `wall_reserve_ms` 40, 1920x1080@60, no sound. `--verify` still fails more than 1 lost captured picture per 10000.
+  named port (`A @WxH+X+Y` = only that part of it), the number = `wall_reserve_ms`, 1920x1080@60, no sound. `--verify` still fails more than 1 lost captured picture per 10000.
   When Arena moves to another PC, change the row and `--apply`: a source changed over the API is gone at the next start.
 - **nstack comes from `/usr/lib/nstack`** on a camera box (the one vcapture uses, `NSTACK_DIR` in our drop-in).
 - **Cores:** `housekeeping` = `cambox_hk_cpus` on the box (0,1 of a 4-core box), in the unit's `CPUAffinity` AND in the
