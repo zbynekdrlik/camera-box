@@ -31,6 +31,12 @@ if Path(sys.argv[0]).name == "curl":
             if want == "on": start(OBS)
             else: w["units"][OBS] = "inactive"; w["killed"] = w["obs_live"] or w["obs_records"]; w["obs_live"] = w["obs_records"] = False
     elif url.endswith(":8897/api/status"): print(json.dumps({"state": w["rig"]}))
+    elif ":8910/" in url:
+        if w["restreamer"] is None: rc = 7
+        elif "PATCH" in a:
+            w["told"].append([json.loads(a[a.index("-d") + 1])["broadcast"]["app"], sorted(k for k in (OBS, ENGINE) if w["units"].get(k) == "active"), w["obs_live"]])
+            if not w["restreamer_deaf"]: w["restreamer"] = w["told"][-1][0]
+        else: print(json.dumps({"broadcast": {"app": w["restreamer"]}}))
     elif w["units"].get(ENGINE) != "active" or w["hangs"]: rc = 7
     elif url.endswith("/api/v1/state"): print(json.dumps({"broadcast": {"on": w["live"], "state": "retrying" if w["live"] else "off"}}))
 else:
@@ -87,7 +93,8 @@ class Stream:
             p.write_text("OPTIONS=x\n")
         self.w = dict(units={OBS: "active"}, enabled=False, rig="on", log=[], pid=100, engine_restarts=False,
                       engine_broken=False, rig_broken=False, stop_broken=False, hangs=False, live=False, obs_live=False,
-                      obs_refuses=False, asked=0, obs_after=2, obs_records=False, killed=False)
+                      obs_refuses=False, asked=0, obs_after=2, obs_records=False, killed=False,
+                      restreamer="obs", restreamer_deaf=False, told=[])
 
     def run(self, arg, **kw):
         self.world.write_text(json.dumps({**self.w, **kw}))
@@ -186,3 +193,24 @@ def test_the_broadcast_that_was_ended_for_nothing_begins_again(stream, broken):
 def test_help_changes_nothing(stream):
     r = stream.run("--help")
     assert r.returncode == 2 and "stream-program streamer" in r.stdout and stream.w["log"] == []
+
+
+def test_restreamer_is_told_which_program_broadcasts(stream):
+    # issue 1779: with the wrong one it takes the end of a broadcast for an outage
+    r = stream.run("streamer")
+    assert (r.returncode, r.stderr, stream.w["told"]) == (0, "", [["streamer", [ENGINE], False]])
+    r = stream.run("obs", live=True, told=[], asked=0)
+    assert r.returncode == 0 and stream.w["obs_live"]
+    assert stream.w["told"] == [["obs", [OBS], False]], "it knows before OBS begins"
+
+
+def test_restreamer_hears_of_the_way_back_too(stream):
+    assert stream.run("streamer", engine_broken=True, restreamer="streamer").returncode == 1
+    assert stream.running == [OBS] and stream.w["restreamer"] == "obs"
+
+
+@pytest.mark.parametrize("off", [{"restreamer": None}, {"restreamer_deaf": True}])
+def test_a_restreamer_that_does_not_take_it_is_said_and_changes_nothing(stream, off):
+    r = stream.run("streamer", **off)
+    assert r.returncode == 0 and stream.running == [ENGINE]
+    assert "Restreamer" in r.stderr and "streamer" in r.stderr
