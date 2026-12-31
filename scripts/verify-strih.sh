@@ -980,6 +980,11 @@ while IFS='|' read -r _bl_item _bl_state _bl_detail; do
     bad "(baseline:${_bl_item}) ${_bl_detail} -- re-run setup-strih.sh step $([ "$_bl_item" = timezone ] && echo 1 || echo 11) (the shared OBS-box baseline) and reboot"
   fi
 done < <(obs_box_baseline_verdict <<<"$BASELINE_FACTS" || true)
+PL1_VERDICT="$(strih_lx_power_limit_verdict "$(systemctl show -p Environment --value imag-power-envelope.service 2>/dev/null || true)")"   # issue 1753
+case "$PL1_VERDICT" in
+  OK\|*) ok "(power-limit) ${PL1_VERDICT#*|}" ;;
+  *) bad "(power-limit) ${PL1_VERDICT#*|} -- re-run setup-strih.sh step 11" ;;
+esac
 CRASH_DIR_V="${STRIH_CRASH_DIR:-/var/crash}"
 CRASH_REPORTS_V="$(obs_box_crash_reports_count "$CRASH_DIR_V")"
 if [ "$CRASH_REPORTS_V" != 0 ]; then
