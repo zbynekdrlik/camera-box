@@ -504,7 +504,7 @@ _vdc_print_rows() {
 
 # _vdc_readback ROOT BOX VERSION ROW -> the API read-back of every port from here, then the rows.
 _vdc_readback() {
-  local ports src audio cpus bw p pcm rc=0 cfg
+  local ports src audio cpus bw p pcm rc=0 cfg wall=""
   IFS='|' read -r ports src audio cpus bw <<<"$4"
   if [ "$ports" = auto ]; then
     # shellcheck disable=SC2016 # expanded on the box
@@ -519,7 +519,9 @@ _vdc_readback() {
   fi
   if [ -n "$ports" ]; then
     pcm="$audio"
+    [[ "$src" != "wall "* ]] || wall="${src#*: }; "
     for p in ${ports//,/ }; do
+      if [ -n "$wall" ]; then src="${wall%%; *}" wall="${wall#*; }"; fi
       vdisplay_readback "$DIAL" "$p" "$src" "$pcm" "$3" || rc=1
       pcm=off
     done

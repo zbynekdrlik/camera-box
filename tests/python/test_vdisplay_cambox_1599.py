@@ -308,6 +308,13 @@ def test_a_wall_shows_one_source_per_port_in_the_ports_order(tmp_path):
     assert "NSTACK_DIR=/usr/lib/nstack" in (box["root"] / DROPIN).read_text(), "the library vcapture has there"
 
 
+def test_the_read_back_asks_each_screen_of_a_wall_for_its_own_source():
+    r = _sh('vdisplay_readback() { echo "$2 <- $3 $4"; }; _vdc_print_rows() { :; }; curl() { return 7; }; DIAL=x LOCAL_TMP=/nonexistent; '
+            '_vdc_readback root cam3 1 "$1"', f"HDMI-A-2,HDMI-A-1|{WALL}|off|housekeeping|full")
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.splitlines() == ["HDMI-A-2 <- RESOLUME-SNV (Arena - out1) off", "HDMI-A-1 <- RESOLUME-SNV (Arena - out2) off"]
+
+
 def test_one_source_may_go_to_several_ports_with_the_sound_on_the_first(tmp_path):
     box = _box(tmp_path)
     (box["root"] / "sys/class/drm/card1-HDMI-A-1/status").write_text("connected\n")
