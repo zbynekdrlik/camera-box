@@ -179,7 +179,8 @@ def test_the_config_is_vdisplays_own_v2_shape_and_passes_its_validate():
     assert list(cfg["screens"]) == ["HDMI-A-1"]
     s = cfg["screens"]["HDMI-A-1"]
     assert s["video"]["ndi_source"] == V.SOURCE and s["audio"]["pcm"] == "hdmi:CARD=PCH,DEV=0"
-    assert s["output"]["card"] == "/dev/dri/card1" and cfg["cpus"] == [0, 1]
+    assert s["output"]["card"] == "auto", "the card's number changes from boot to boot (cam3, 31.12.2026: card0, then card1, the wall dark)"
+    assert cfg["cpus"] == [0, 1]
     # the form vdisplay's to_json writes (serde_json pretty: 2 spaces, a final newline)
     assert text == json.dumps(cfg, indent=2, ensure_ascii=False) + "\n"
     assert json.loads(config_json(cpus=""))["cpus"] is None

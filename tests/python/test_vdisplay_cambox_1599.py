@@ -201,6 +201,7 @@ def test_one_window_then_camera_box_gives_the_hdmi_up_then_vdisplay_starts(tmp_p
     cfg = json.loads((root / CONFIG).read_text())
     assert cfg["cpus"] == [0, 1] and list(cfg["screens"]) == ["HDMI-A-2"]
     assert cfg["screens"]["HDMI-A-2"]["audio"]["source"] == "off"
+    assert cfg["screens"]["HDMI-A-2"]["output"]["card"] == "auto", "a card's number changes from boot to boot"
     assert [p.name for p in root.rglob("*.new")] == []
 
 
@@ -324,6 +325,9 @@ def test_a_wall_can_cut_one_source_into_parts(tmp_path):
     assert g.config_faults(cfg, a, {0, 1}) == []
     cfg["screens"]["HDMI-A-2"]["video"]["part"] = "860x360+0+0"
     assert ["part" in t for t in g.config_faults(cfg, a, {0, 1})] == [True]
+    cfg["screens"]["HDMI-A-2"]["video"]["part"] = "860x360+860+0"
+    cfg["screens"]["HDMI-A-2"]["output"]["card"] = "/dev/dri/card0"
+    assert ["card" in t for t in g.config_faults(cfg, a, {0, 1})] == [True], "dark after the next boot"
     assert _sh('vdisplay_wall_ok "$1" HDMI-A-1,HDMI-A-2', PARTS.replace("860x360+0+0", "860x360")).returncode == 1
 
 
