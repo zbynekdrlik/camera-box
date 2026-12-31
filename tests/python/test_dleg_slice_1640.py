@@ -106,37 +106,37 @@ def test_setup_installs_the_hub_drop_in_before_its_reload_and_verify_grades():
     assert "obs_box_dleg_grade_report" in (SCRIPTS / "verify-strih.sh").read_text()
 
 
-def test_strih_pp_gets_the_weight_and_no_other_box_does(tmp_path):
-    """issue 1710: on strih-pp the hub shares CPU 0 with RustDesk's polling; 49 late passes in ten minutes, 0 with it."""
+def test_every_strih_gets_the_weight_and_a_stream_box_does_not(tmp_path):
+    """issues 1710 and 1775: on a strih the hub shares CPU 0 with RustDesk's polling. One setup for both venues (owner 31.12.2026)."""
     d = tmp_path / "dleg.slice.d"
-    r = _bash(f'. "{LIB}"; obs_box_dleg_weight_install strih-pp "$1"', str(d))
+    r = _bash(f'. "{LIB}"; obs_box_dleg_weight_install strih "$1"', str(d))
     assert r.returncode == 0, r.stderr
     f = d / "50-cpu-weight.conf"
     assert "[Slice]\nCPUWeight=1000\n" in f.read_text() and f.stat().st_mode & 0o777 == 0o644
-    # a box without a weight of its own keeps no file of ours: strih-snv's priorities are frozen (owner 21.12.2026)
-    assert _bash(f'. "{LIB}"; obs_box_dleg_weight_install strih-snv "$1"', str(d)).returncode == 0
+    # a box without the weight keeps no file of ours
+    assert _bash(f'. "{LIB}"; obs_box_dleg_weight_install stream "$1"', str(d)).returncode == 0
     assert not f.exists()
     (tmp_path / "file").write_text("")
-    assert _bash(f'. "{LIB}"; obs_box_dleg_weight_install strih-pp "$1"', str(tmp_path / "file" / "x")).returncode != 0
+    assert _bash(f'. "{LIB}"; obs_box_dleg_weight_install strih "$1"', str(tmp_path / "file" / "x")).returncode != 0
 
 
-@pytest.mark.parametrize("box,live,want", [
-    ("strih-pp", "1000", "PASS"), ("strih-pp", "[not set]", "FAIL"), ("strih-pp", "", "FAIL"), ("strih-snv", "[not set]", None)])
-def test_the_report_reads_the_live_weight(tmp_path, box, live, want):
+@pytest.mark.parametrize("role,live,want", [
+    ("strih", "1000", "PASS"), ("strih", "[not set]", "FAIL"), ("strih", "", "FAIL"), ("stream", "[not set]", None)])
+def test_the_report_reads_the_live_weight(tmp_path, role, live, want):
     fake = tmp_path / "systemctl"
     fake.write_text('#!/bin/bash\ncase "$*" in *CPUWeight*) echo "%s" ;; *) echo LoadState=not-found ;; esac\n' % live)
     fake.chmod(0o755)
     r = _bash(f'''PATH="{tmp_path}:$PATH"
 ok() {{ echo "PASS $1"; }}; bad() {{ echo "FAIL $1"; }}; note() {{ echo "NOTE $1"; }}
 strih_session_apps_user_systemctl() {{ shift; systemctl --user "$@"; }}
-. "{LIB}"; obs_box_dleg_grade_report somebody {box}''')
+. "{LIB}"; obs_box_dleg_grade_report somebody {role}''')
     assert r.returncode == 0, r.stderr
     rows = [ln.split()[0] for ln in r.stdout.splitlines() if "CPUWeight" in ln]
     assert rows == ([want] if want else [])
 
 
-def test_setup_and_verify_pass_the_box():
+def test_setup_and_verify_pass_the_role():
     setup = (SCRIPTS / "setup-strih.sh").read_text()
-    at = setup.index('obs_box_dleg_weight_install "$(strih_box_loaded_name)"')
+    at = setup.index('obs_box_dleg_weight_install "$(strih_box_role)"')
     assert at < setup.index("systemctl enable intercom-hub")
-    assert 'obs_box_dleg_grade_report "${STRIH_LX_USER:-newlevel}" "$(strih_box_loaded_name)"' in (SCRIPTS / "verify-strih.sh").read_text()
+    assert 'obs_box_dleg_grade_report "${STRIH_LX_USER:-newlevel}" "$(strih_box_role)"' in (SCRIPTS / "verify-strih.sh").read_text()
