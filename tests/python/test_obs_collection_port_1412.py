@@ -390,7 +390,9 @@ def test_the_presets_follow_the_box_fact_files():
     # the live rename still carries it)
     assert strih["sender_prefixes"] == {lx["STRIH_NDI_PREFIX"]: spp["STRIH_NDI_PREFIX"],
                                         "STRIH-LX": spp["STRIH_NDI_PREFIX"]}  # issue 1414
-    assert strih["sender_renames"] == {lx["STRIH_CG_SENDER"]: spp["STRIH_CG_SENDER"]}
+    # plus the name until SongPlayer's move of 31.12.2026 (dcontroller issue 464), for an older collection
+    assert strih["sender_renames"] == {lx["STRIH_CG_SENDER"]: spp["STRIH_CG_SENDER"],
+                                       "RESOLUME-SNV (SP-program)": spp["STRIH_CG_SENDER"]}
     assert strih["name"] == spp["STRIH_OBS_COLLECTION"]
     stream = m.preset_options("stream-pp")
     old_prefix, new_prefix = next(iter(stream["sender_prefixes"].items()))

@@ -79,7 +79,7 @@ fn ndi_inputs_are_the_ten_role_inputs() {
         "CAM5 (usb)",
         "STRIH-SNV (2ME PGM)",
         "STRIH-SNV (2ME PVW)",
-        "RESOLUME-SNV (SP-program)",
+        "SONGS-SNV (SP-program)",
     ] {
         assert!(lines.contains(&want), "missing input {want} in: {out}");
     }

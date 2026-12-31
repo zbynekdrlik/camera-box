@@ -135,7 +135,8 @@ PRESETS = {
         "program_audio_vban": {"port": 6981, "stream_name": "strih-obs", "receive_buffer_ms": 40},
         "source_renames": {},
         "sender_prefixes": {"STRIH-SNV": "STRIH-PP", "STRIH-LX": "STRIH-PP"},  # issue 1414: + the pre-rename prefix
-        "sender_renames": {"RESOLUME-SNV (SP-program)": "RESOLUME-PP (SP-program)"},
+        "sender_renames": {"SONGS-SNV (SP-program)": "RESOLUME-PP (SP-program)",
+                           "RESOLUME-SNV (SP-program)": "RESOLUME-PP (SP-program)"},  # its computer until 31.12.2026
         "foreign_senders": [r"-SNV \(", r"^STRIH-SNV \(", r"^STRIH-LX \("],  # issue 1414: + the pre-rename prefix
         "drop_patterns": [r"^ytfast"],
         "drop_sources": [],
