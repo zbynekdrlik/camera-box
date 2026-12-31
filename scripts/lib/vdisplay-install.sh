@@ -253,12 +253,12 @@ vdisplay_config_json() {
   fi
   printf '{\n  "version": 2,\n  "cpus": %s,\n  "screens": {\n' "$cpus_json"
   while IFS= read -r c; do
-    source="ndi" p="$pcm" name="${of[$c]:-$src}" part=""
-    [[ "$name" != *" @"* ]] || part=$'\n        "part": '"$(vdisplay_json_str "${name##* @}"),"
+    source="ndi" p="$pcm" name="${of[$c]:-$src}" part=null
+    [[ "$name" != *" @"* ]] || part="$(vdisplay_json_str "${name##* @}")"
     if [ "$pcm" = off ] || [ "$c" != "${ports%%,*}" ]; then source="off" p="default"; fi
     printf '%s    %s: {\n      "enabled": true,\n' "$sep" "$(vdisplay_json_str "$c")"
-    printf '      "video": {\n        "ndi_source": %s,\n        "bandwidth": %s,\n        "wall_reserve_ms": %s,%s\n        "return_wait_s": %s\n      },\n' \
-      "$(vdisplay_json_str "${name% @*}")" "$(vdisplay_json_str "$bw")" "$wall" "$part" "${_vd_return_s:-20}"
+    printf '      "video": {\n        "ndi_source": %s,\n        "bandwidth": %s,\n        "part": %s,\n        "wall_reserve_ms": %s,\n        "return_wait_s": %s\n      },\n' \
+      "$(vdisplay_json_str "${name% @*}")" "$(vdisplay_json_str "$bw")" "$part" "$wall" "${_vd_return_s:-20}"
     printf '      "audio": {\n        "source": "%s",\n        "sync": "lowest_latency",\n' "$source"
     printf '        "pcm": %s,\n        "latency_ms": %s,\n        "gain_db": %s,\n        "limiter_ceiling_dbfs": -1.0\n      },\n' \
       "$(vdisplay_json_str "$p")" "${_vd_latency_ms:-60}" "${_vd_gain_db:-0.0}"
