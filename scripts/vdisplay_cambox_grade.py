@@ -56,6 +56,14 @@ def screens(cfg):
     return out
 
 
+def declared_screens(source, ports):
+    """{port: (source, wall_reserve_ms)} of a row's source field: one source for every port, or `wall MS: A; B`."""
+    if not source.startswith("wall "):
+        return dict.fromkeys(ports, (source, None))
+    head, _, names = source.partition(": ")
+    return dict(zip(ports, ((n, int(head[5:])) for n in names.split("; "))))
+
+
 def cores(text):
     out = set()
     for part in text.replace(" ", ",").split(","):
@@ -83,10 +91,15 @@ def config_faults(cfg, a, hk):
     ports = sorted(got) if a.ports == "auto" else a.ports.split(",")
     if sorted(got) != sorted(ports) or (a.ports == "auto" and len(got) != 1):
         out.append(f"ports {', '.join(sorted(got)) or 'none'} (declared {a.ports})")
+    want_of = declared_screens(a.source, ports)
     for n, port in enumerate(ports):
         src, sound, pcm, bw = got.get(port, (None,) * 4)
-        if src != a.source or bw != a.bandwidth:
-            out.append(f"{port} shows {src!r} at {bw} (declared {a.source!r} at {a.bandwidth})")
+        want_src, want_ms = want_of[port]
+        if src != want_src or bw != a.bandwidth:
+            out.append(f"{port} shows {src!r} at {bw} (declared {want_src!r} at {a.bandwidth})")
+        ms = (((cfg or {}).get("screens") or {}).get(port, {}).get("video") or {}).get("wall_reserve_ms")
+        if ms != want_ms:
+            out.append(f"{port} wall_reserve_ms {ms} (declared {want_ms})")
         want = "off" if a.sound == "off" or n else "ndi"
         if sound != want or (want == "ndi" and a.sound != "auto" and pcm != a.sound):
             out.append(f"{port} sound {sound} on {pcm} (declared {a.sound if not n else 'off'})")
@@ -142,7 +155,7 @@ def running(got, a, cfg):
     run = load(got.get("RUNCONFIG", ""))
     live = screens(run)
     names = sorted({str(v[0]) for v in live.values()})
-    if len(names) > 1:
+    if len(names) > 1 and not a.source.startswith("wall "):
         rows.append(("FAIL", f"{len(names)} NDI sources run ({clean(', '.join(names))}): more than one costs captured frames until vdisplay "
                              "has its fps backoff (vstack issue 51); --apply puts the declared one back"))
     elif run != cfg:

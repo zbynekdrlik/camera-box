@@ -45,6 +45,8 @@ if ! declare -F cambox_state_place >/dev/null; then
 fi
 
 VDISPLAY_CAMBOX_RUN=/run/vdisplay
+# The library a camera box already has for vcapture; the drop-in below names its directory.
+VDISPLAY_CAMBOX_NSTACK=/usr/lib/nstack/libnstack.so
 
 # vdisplay_cambox_fact ROOT BOX KEY -> one value of the box fact; rc 1 when the file or the key is missing.
 vdisplay_cambox_fact() {
@@ -90,6 +92,7 @@ ConfigurationDirectory=
 StateDirectory=
 ReadWritePaths=
 ReadWritePaths=/dev /run /var/lib/private
+Environment=NSTACK_DIR=/usr/lib/nstack
 RuntimeDirectory=vdisplay
 RuntimeDirectoryPreserve=yes
 ExecStartPre=/bin/sh -c '[ -s /run/vdisplay/vdisplay.json ] || { cp /etc/vstack/vdisplay.json /run/vdisplay/vdisplay.json.seed && mv -f /run/vdisplay/vdisplay.json.seed /run/vdisplay/vdisplay.json; }'
@@ -283,7 +286,7 @@ PROG
     return 0
   fi
   _vdisplay_assign _vd_stage "$2" _vd_ports "$3" _vd_src "$4" _vd_audio "$5" _vd_bw "$6" _vd_tag "$7" \
-    _vd_nstack_rel "$VDISPLAY_NSTACK"
+    _vd_nstack_rel "$VDISPLAY_CAMBOX_NSTACK"
   declare -f vdisplay_connector_ok vdisplay_json_str vdisplay_config_json \
     vdisplay_edid_vendor vdisplay_eld_vendor vdisplay_amixer_bytes vdisplay_hdmi_dev vdisplay_pick_pcm \
     _vd_pcm_listed _vd_pcm_auto cambox_hk_cpulist_expand cambox_hk_kernel_rt cambox_hk_reserved_core \
