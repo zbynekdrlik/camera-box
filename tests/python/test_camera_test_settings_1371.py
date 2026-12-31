@@ -503,8 +503,8 @@ class Rig:
                 "rrc=0\n"
                 'camera_test_settings_restore "%s" 10.0.0.2 10.0.0.4 pw "cam1=10.77.9.61" "cam2=10.77.9.62" || rrc=$?\n'
                 'echo "AFTER-RESTORE rc=$rrc outcome=${CTS_RESTORE_OUTCOME:-}"\n'
-                "printf 'EVENT contract ok\\n' >\"%s/discord.txt\"\n"
-                'camera_test_settings_restore_note "%s/discord.txt"\n'
+                "printf 'EVENT contract ok\\n' >\"%s/note.txt\"\n"
+                'camera_test_settings_restore_note "%s/note.txt"\n'
                 'echo "AFTER-NOTE"\n' % (self.here, self.here, self.root, self.root)
             )
         env = dict(os.environ)
@@ -540,8 +540,8 @@ class Rig:
         failed = os.path.join(self.snap_dir, "camera-prod-exposure.restore-failed.json")
         self.restore_failed = json.load(open(failed)) if os.path.exists(failed) else None
         self.consumed_docs = [json.load(open(os.path.join(self.snap_dir, n))) for n in self.consumed]
-        dpath = os.path.join(self.root, "discord.txt")
-        self.discord = open(dpath).read() if os.path.exists(dpath) else None
+        dpath = os.path.join(self.root, "note.txt")
+        self.note = open(dpath).read() if os.path.exists(dpath) else None
         shutil.rmtree(self.root)
         return self
 

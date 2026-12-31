@@ -238,7 +238,7 @@ def test_restore_without_a_snapshot_is_a_quiet_no_op():
     assert "AFTER-RESTORE rc=0 outcome=none" in r.out and "AFTER-NOTE" in r.out
     assert "nothing to restore" in r.out
     assert not any(c.startswith(("PRESENCE", "RELAYSTOP", "GET", "SET", "GUARD")) for c in r.calls), r.calls
-    assert r.discord == "EVENT contract ok\n"
+    assert r.note == "EVENT contract ok\n"
 
 
 def test_restore_puts_the_owners_exposure_back_and_consumes_the_snapshot():
@@ -254,8 +254,8 @@ def test_restore_puts_the_owners_exposure_back_and_consumes_the_snapshot():
     assert r.snapshot is None, "a verified restore moves the snapshot aside"
     assert len(r.consumed) == 1 and r.consumed_docs[0] == PROD
     assert "RESTORE iso 400 -> 800" in r.out and "RESTORED iso 800" in r.out
-    assert "✅" in r.discord and "ISO 800" in r.discord and "1/60 s" in r.discord
-    assert r.discord.startswith("EVENT contract ok\n"), r.discord
+    assert "✅" in r.note and "ISO 800" in r.note and "1/60 s" in r.note
+    assert r.note.startswith("EVENT contract ok\n"), r.note
 
 
 def test_a_legacy_snapshot_with_only_the_whole_fps_d007_still_restores_and_logs_the_same_shutter():
@@ -268,7 +268,7 @@ def test_a_legacy_snapshot_with_only_the_whole_fps_d007_still_restores_and_logs_
     assert r.camera["iso"] == 800 and r.camera["shutterAngle"] == 36000
     assert "pending production exposure: ISO 800, uzávierka 1/60 s (uhol 360°), cam1" in r.out
     assert "SHUTTER AFTER 1/60 s at 60 fps" in r.out
-    assert "1/60 s" in r.discord
+    assert "1/60 s" in r.note
     assert r.snapshot is None and len(r.consumed) == 1 and r.consumed_docs[0] == LEGACY_PROD
 
 
@@ -288,15 +288,15 @@ def test_restore_with_the_camera_absent_is_loud_and_keeps_the_snapshot():
     assert "NOT restored" in r.out and "cam1 (10.77.9.61)" in r.out
     assert "::warning" in r.out
     assert json.loads(r.snapshot) == PROD and r.consumed == []
-    assert "⚠️" in r.discord and "NEVRÁTILA" in r.discord
+    assert "⚠️" in r.note and "NEVRÁTILA" in r.note
     # the failure is ON TOP of the EVENT confirmation, not buried under a green message, and the
     # confirmation itself survives below it
-    assert r.discord.startswith("⚠️"), r.discord
-    assert "EVENT contract ok" in r.discord
+    assert r.note.startswith("⚠️"), r.note
+    assert "EVENT contract ok" in r.note
     # setting the camera by hand must also move the snapshot aside, or the next EVENT overwrites it;
     # the command is for the run log -- the owner's phone line asks him to tell Claude instead
     assert "camera_test_settings.py consume" in r.out
-    assert "camera_test_settings.py" not in r.discord and "Claud" in r.discord
+    assert "camera_test_settings.py" not in r.note and "Claud" in r.note
     # the handover check can tell a failed restore from a snapshot still waiting for its EVENT
     assert r.restore_failed is not None and r.restore_failed["utc"]
 
@@ -315,7 +315,7 @@ def test_restore_blocked_by_a_live_broadcast_keeps_the_snapshot():
     # a live broadcast: no relay stop, no camera session, no set
     assert not any(c.startswith(("RELAYSTOP", "GET", "SET")) for c in r.calls), r.calls
     assert json.loads(r.snapshot) == PROD
-    assert "nevysiela" in r.discord
+    assert "nevysiela" in r.note
 
 
 def test_restore_refuses_a_relay_that_comes_back_before_the_set():
@@ -348,8 +348,8 @@ def test_restore_that_cannot_move_the_snapshot_aside_is_restored_but_flagged():
     assert "NOT restored" not in r.out
     assert "camera_test_settings.py consume" in r.out
     assert json.loads(r.snapshot) == PROD
-    assert "✅" in r.discord and "odložiť" in r.discord and "EVENT contract ok" in r.discord
-    assert "camera_test_settings.py" not in r.discord
+    assert "✅" in r.note and "odložiť" in r.note and "EVENT contract ok" in r.note
+    assert "camera_test_settings.py" not in r.note
 
 
 def test_a_successful_restore_clears_an_earlier_failure_marker():
@@ -410,7 +410,7 @@ def test_snapshot_state_reports_a_failed_restore():
         shutil.rmtree(root)
 
 
-def test_the_discord_note_never_fails_without_a_message_file():
+def test_the_note_never_fails_without_a_message_file():
     here = os.path.join(REPO, "scripts")
     h = ('. "%s/lib/camera-test-settings.sh"\nCTS_RESTORE_OUTCOME=failed\n'
          'camera_test_settings_restore_note ""\n'

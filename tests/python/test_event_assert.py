@@ -237,7 +237,7 @@ def test_summary_on_failure_names_the_failing_item():
 
 
 # ---------------------------------------------------------------------------
-# #724 -- the Discord confirmation message (owner-thread + @mention, phone-readable). Sent on
+# #724 -- the Slovak summary of the EVENT switch. Printed on
 # BOTH outcomes: pass = "potvrdenie", fail = "varovanie" naming every failing item with a X mark.
 # Reuses format_summary_sk's per-item lines -- one source of truth for what "clean" means,
 # never a second, divergent description of the same 8 items.
@@ -273,12 +273,3 @@ def test_event_note_includes_details_when_provided():
         timestamp="2026-07-13 21:05:00",
     )
     assert "aktualna=925ms, kalibrovana=925ms" in msg
-
-
-def test_event_note_never_exceeds_a_single_discord_chunk():
-    # Discord's hard per-message cap is 2000 chars; this message is a short fixed checklist, so
-    # it must comfortably fit in ONE message even with details populated for every item.
-    results = _all_pass_item_results()
-    details = {name: "x" * 40 for name in ea.ITEM_ORDER}
-    msg = ea.format_event_note_sk(True, results, details=details, timestamp="2026-07-13 21:05:00")
-    assert len(msg) < 2000

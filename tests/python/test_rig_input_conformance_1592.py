@@ -165,7 +165,7 @@ def test_a_black_camera_outside_the_layout_is_noted_and_the_rig_passes(tmp_path)
 
 
 def test_the_event_check_puts_the_input_failure_on_top_of_the_phone_message(tmp_path):
-    msg = tmp_path / "discord.txt"
+    msg = tmp_path / "note.txt"
     msg.write_text("✅ EVENT kontrakt potvrdený\n")
     tail = f""". "{LIB.parent / 'event-mode-note.sh'}"
 EVENT_ASSERT_PASS=0

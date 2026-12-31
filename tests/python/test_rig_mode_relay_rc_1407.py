@@ -192,7 +192,7 @@ def test_event_an_unreachable_relay_box_is_the_same_record_and_fold(tmp_path):
     # not only a stuck root: a relay box that does not answer at all fails the step the same way
     proc, ran, _boxes, sent = _run(tmp_path, "event", missing=(SOURCE_IP,))
     assert proc.returncode != 0, proc.stdout + proc.stderr
-    assert _at(ran, "toggle_burn event") < _at(ran, "event_mode_assert") < _at(ran, "event_mode_discord_confirm_send")
+    assert _at(ran, "toggle_burn event") < _at(ran, "event_mode_assert")
     result = [ln for ln in proc.stderr.splitlines() if ln.startswith("RESULT:") and "bkshading relay" in ln]
     assert result and f"cam1 ({SOURCE_IP})" in result[0], proc.stderr
     assert sent is not None and sent.startswith("⚠️"), sent
@@ -293,18 +293,18 @@ def test_test_unreachable_painter_box_still_runs_the_painter_steps(tmp_path):
     assert "before the painter launch" not in proc.stderr, proc.stderr
 
 
-_DISCORD_LIB = ROOT / "scripts" / "lib" / "event-mode-note.sh"
+_NOTE_LIB = ROOT / "scripts" / "lib" / "event-mode-note.sh"
 
 
 def _note_add(msg, line, where):
-    script = f'. "{_DISCORD_LIB}"\nevent_mode_note_add "$1" "$2" "$3"\necho RC=$?\n'
+    script = f'. "{_NOTE_LIB}"\nevent_mode_note_add "$1" "$2" "$3"\necho RC=$?\n'
     return subprocess.run(["/bin/bash", "-c", "set -euo pipefail\n" + script, "h", str(msg), line, where],
                           capture_output=True, text=True, timeout=30)
 
 
-def test_the_event_discord_note_is_one_shared_helper(tmp_path):
+def test_the_event_note_is_one_shared_helper(tmp_path):
     # review round 1: the relay note copied the issue-1371 restore note's prepend-or-append code; both
-    # now call the ONE helper in the confirmation lib.
+    # now call the ONE helper in event-mode-note.sh.
     for rel in ("scripts/lib/camera-test-settings.sh", "scripts/lib/bkshading-relay-mode.sh"):
         text = (ROOT / rel).read_text()
         assert "event_mode_note_add " in text, rel
@@ -355,8 +355,7 @@ def test_event_refused_rw_remount_on_the_painter_box_never_stops_event(tmp_path)
     # EVENT never stops on a relay box: the burn-OFF, the mapping and the contract still run
     proc, ran, _boxes, sent = _run(tmp_path, "event", refused=(PAINTER_IP,))
     assert proc.returncode != 0, proc.stdout + proc.stderr
-    order = [_at(ran, s) for s in ("toggle_burn event", "enforce_strih_ndi_mapping", "event_mode_assert",
-                                   "event_mode_discord_confirm_send")]
+    order = [_at(ran, s) for s in ("toggle_burn event", "enforce_strih_ndi_mapping", "event_mode_assert")]
     assert order == sorted(order), "\n".join(ran)
     assert "before the painter launch" not in proc.stderr, proc.stderr
     assert sent is not None and sent.startswith("⚠️"), sent
