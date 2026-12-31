@@ -1,6 +1,6 @@
 # issue 1744: the ONE streamer release mediabox installs on a stream box (zbynekdrlik/streamer, docs/INSTALL.md
 # there). Read by scripts/lib/stream-streamer.sh. The sha256 is the release's own archive
 # streamer-<tag>-linux-amd64.tar.zst. Which boxes carry it: every box of the role `stream`.
-STREAMER_RELEASE_TAG=v0.15.1
-STREAMER_RELEASE_COMMIT=f1850f2cdfafc6566792719a614d08ab248b391d
-STREAMER_LINUX_AMD64_SHA256=13a3710eaf068d73f83ba6060a7c18a0fea02db550863d4eca431263d06ed7c1
+STREAMER_RELEASE_TAG=v1.0.1
+STREAMER_RELEASE_COMMIT=522214fa70431ffbaa4f8f88d455491feedb654a
+STREAMER_LINUX_AMD64_SHA256=2b1aea78617049f48286ee49bfc5ebd6fc90786ed6e7bde34d367fe60f1167c3

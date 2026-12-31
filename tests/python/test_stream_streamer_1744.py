@@ -108,12 +108,12 @@ def box(tmp_path):
     return b
 
 
-@pytest.mark.parametrize("name,options,sends", [
+@pytest.mark.parametrize("name,options", [
     ("stream-snv", "--box stream-snv --restreamer rtmp://127.0.0.1:1234/live/stream-snv --strih strih-snv --listen 0.0.0.0:7100"
-     " --hold-ms 800 --latency-ms 893 --sound-ms 147 --dante rig0.70 --dante-name stream-snv-streamer", ' --sends "PGM L" "PGM R"'),
+     " --hold-ms 800 --latency-ms 893 --sound-ms 147 --dante rig0.70 --dante-name stream-snv-streamer"),
     ("stream-pp", "--box stream-pp --restreamer rtmp://127.0.0.1:1234/live/stream-pp --strih strih-pp --listen 0.0.0.0:7100"
-     " --hold-ms 70 --latency-ms 163 --sound-ms 284 --dante rig0.70 --dante-name stream-pp-streamer", "")])   # nobody mixes there from the broadcast
-def test_both_stream_boxes_get_the_options_from_the_facts_of_obs(box, name, options, sends):
+     " --hold-ms 70 --latency-ms 163 --sound-ms 284 --dante rig0.70 --dante-name stream-pp-streamer")])
+def test_both_stream_boxes_get_the_options_from_the_facts_of_obs(box, name, options):
     old = box.home / ".config/streamer/pages.env"
     old.parent.mkdir(parents=True)
     old.write_text("OPTIONS=\n")
@@ -121,8 +121,9 @@ def test_both_stream_boxes_get_the_options_from_the_facts_of_obs(box, name, opti
     assert r.returncode == 0, r.stderr
     engine = box.home / ".config/streamer/engine.env"
     options += ' --people companion,page,dcontroller-page,mcontrol-page'   # issue 1766: the confirmed press in dcontroller's page is a person
-    options += ' --keep-free-gb 20' + sends + ' --hears "STREAM master L@desk-x" "STREAM master R@desk-x"'   # RX1 and RX2 of OBS, the marker is not sound
+    options += ' --keep-free-gb 20 --hears "STREAM master L@desk-x" "STREAM master R@desk-x"'   # RX1 and RX2 of OBS, the marker is not sound
     assert "OPTIONS=" + options in engine.read_text().splitlines()
+    assert "--sends" not in engine.read_text()             # issue 1777: streamer 1.0.1 ends at once with it
     assert engine.stat().st_mode & 0o777 == 0o600          # it holds the key of the broadcast
     assert box.read(".config/streamer/out.env").splitlines()[1:] == ["FOLDER=%s" % box.home]
     assert not old.exists()   # issue 1747: nothing reads it since 0.13.0

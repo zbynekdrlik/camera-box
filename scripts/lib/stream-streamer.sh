@@ -11,8 +11,7 @@
 # What is true of the box comes from the facts OBS uses, so the two cannot drift apart:
 #   engine.env   the broadcast to OBS's own address and key, the strih, the JPEG XS port, how long a picture waits for
 #                what is sent again (the hold of OBS's input), the delays of picture and sound, Dante's network card,
-#                RX1 and RX2 of OBS's own Dante device (the site file of strih-dante-input.sh), the channels OBS sends back
-#                (an engine before 0.15.0 ends at once with --sends: take it out first on the way back), the room that stays
+#                RX1 and RX2 of OBS's own Dante device (the site file of strih-dante-input.sh), the room that stays
 #                free on the disk; --pre and --post come with presenter issue 1185. What people change on the page
 #                Nastavenia counts more than these first values (issue 1747)
 #   out.env      the home folder, where OBS records too
@@ -57,26 +56,18 @@ _stream_streamer_hears() {
   printf '%s\n' "${out[*]:0:2}"
 }
 
-# _stream_streamer_sends -> ` --sends "LEFT" "RIGHT"` as OBS names the two channels it sends back over Dante (issue
-# 1757), nothing where OBS sends none.
-_stream_streamer_sends() {
-  local tx
-  tx="$(strih_box_fact STRIH_DANTE_TX)" || return 1
-  [ "$tx" = none ] || printf ' --sends "%s" "%s"' "${tx%%,*}" "${tx#*,}"
-}
-
 # stream_streamer_engine_env -> engine.env from the loaded facts; rc 1 + a line when one is missing.
 stream_streamer_engine_env() {
-  local box key strih port latency hold sound iface hears sends v
+  local box key strih port latency hold sound iface hears v
   box="$(strih_lx_hostname)" && key="$(obs_box_stream_key)" && strih="$(strih_jxs_venue_strih_fact STRIH_HOSTNAME)" \
     && port="$(strih_box_fact STRIH_JXS_PROGRAM_PORT)" && latency="$(strih_box_fact STRIH_JXS_PROGRAM_PIN_MS)" \
     && hold="$(strih_jxs_program_resend_hold)" && sound="$(strih_box_fact STRIH_PROGRAM_AUDIO_SYNC_MS)" \
-    && iface="$(_strih_dante_input_iface)" && hears="$(_stream_streamer_hears)" && sends="$(_stream_streamer_sends)" || return 1
+    && iface="$(_strih_dante_input_iface)" && hears="$(_stream_streamer_hears)" || return 1
   for v in "$port" "$latency" "$hold" "$sound"; do
     [[ "$v" =~ ^[0123456789]+$ ]] || { echo "streamer: a port or a delay of ${box} is '${v}', not a number (STRIH_JXS_PROGRAM_*, STRIH_PROGRAM_AUDIO_SYNC_MS)" >&2; return 1; }
   done
   printf '%s\n' "# mediabox issue 1744, written by setup-strih step 16p from the facts of this box" \
-    "OPTIONS=--box ${box} --restreamer ${OBS_BOX_STREAM_RTMP_SERVER}/${key} --strih ${strih} --listen 0.0.0.0:${port} --hold-ms ${hold} --latency-ms ${latency} --sound-ms ${sound} --dante ${iface} --dante-name ${box}-streamer --people ${STREAMER_PEOPLE} --keep-free-gb ${STREAMER_KEEP_FREE_GB}${sends} --hears ${hears}"
+    "OPTIONS=--box ${box} --restreamer ${OBS_BOX_STREAM_RTMP_SERVER}/${key} --strih ${strih} --listen 0.0.0.0:${port} --hold-ms ${hold} --latency-ms ${latency} --sound-ms ${sound} --dante ${iface} --dante-name ${box}-streamer --people ${STREAMER_PEOPLE} --keep-free-gb ${STREAMER_KEEP_FREE_GB} --hears ${hears}"
 }
 stream_streamer_out_env() {
   printf '%s\n' "# mediabox issue 1744, written by setup-strih step 16p" "FOLDER=$1"
