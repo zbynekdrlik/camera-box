@@ -98,7 +98,10 @@ def config_faults(cfg, a, hk):
         want_src, want_ms, want_part = want_of[port]
         if src != want_src or bw != a.bandwidth:
             out.append(f"{port} shows {src!r} at {bw} (declared {want_src!r} at {a.bandwidth})")
-        video = ((cfg or {}).get("screens") or {}).get(port, {}).get("video") or {}
+        screen = ((cfg or {}).get("screens") or {}).get(port, {})
+        video, card = screen.get("video") or {}, (screen.get("output") or {}).get("card", "auto")
+        if card != "auto":
+            out.append(f"{port} card {card} (its number changes from boot to boot: auto)")
         ms = video.get("wall_reserve_ms")
         if video.get("part") != want_part:
             out.append(f"{port} part {video.get('part')} (declared {want_part})")

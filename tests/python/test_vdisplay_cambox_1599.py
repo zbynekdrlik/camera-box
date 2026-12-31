@@ -316,7 +316,7 @@ def test_a_wall_can_cut_one_source_into_parts(tmp_path):
     """The owner's idea of 31.12.2026: one picture of the whole composition, each screen shows its third."""
     import argparse
     import vdisplay_cambox_grade as g
-    r = _sh('vdisplay_wall_ok "$1" HDMI-A-1,HDMI-A-2 && vdisplay_config_json HDMI-A-1,HDMI-A-2 "$1" off auto 0,1 full', PARTS)
+    r = _sh('vdisplay_wall_ok "$1" HDMI-A-1,HDMI-A-2 && vdisplay_config_json HDMI-A-1,HDMI-A-2 "$1" off 0,1 full', PARTS)
     assert r.returncode == 0, r.stderr
     cfg = json.loads(r.stdout)
     assert [(x["video"]["ndi_source"], x["video"]["part"], x["video"]["wall_reserve_ms"]) for x in cfg["screens"].values()] == [

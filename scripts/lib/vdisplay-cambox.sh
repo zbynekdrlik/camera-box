@@ -358,7 +358,7 @@ _vd_ver="$("$_vd_stage/vdisplay" --version 2>&1)" || fail "the copied vdisplay d
 echo "RESOLVED connector=$_vd_ports pcm=$_vd_pcm card=$_vd_card cpus=$_vd_hk"
 
 # --- 2. what differs ---
-vdisplay_config_json "$_vd_ports" "$_vd_src" "$_vd_pcm" "$_vd_card" "$_vd_hk" "$_vd_bw" >"$_vd_stage/vdisplay.json"
+vdisplay_config_json "$_vd_ports" "$_vd_src" "$_vd_pcm" "$_vd_hk" "$_vd_bw" >"$_vd_stage/vdisplay.json"
 vdisplay_cambox_dropin_text "$_vd_hk" >"$_vd_stage/camera-box-cambox.conf"
 display_owner_dropin_text >"$_vd_stage/zzz-vdisplay-owns-hdmi.conf"
 _vd_changed=""

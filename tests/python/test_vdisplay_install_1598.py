@@ -134,8 +134,8 @@ def validate_config(cfg, model=None):
     return errs
 
 
-def config_json(conn="HDMI-A-1", src=V.SOURCE, pcm="hdmi:CARD=PCH,DEV=0", card="/dev/dri/card1", cpus="0,1", bw="full"):
-    r = V.run_lib('vdisplay_config_json "$@"', conn, src, pcm, card, cpus, bw)
+def config_json(conn="HDMI-A-1", src=V.SOURCE, pcm="hdmi:CARD=PCH,DEV=0", cpus="0,1", bw="full"):
+    r = V.run_lib('vdisplay_config_json "$@"', conn, src, pcm, cpus, bw)
     assert r.returncode == 0, r.stderr
     return r.stdout
 

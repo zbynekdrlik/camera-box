@@ -227,7 +227,7 @@ vdisplay_json_str() {
   printf '"%s"' "$s"
 }
 
-# vdisplay_config_json PORTS NDI_SOURCE PCM CARD CPUS BANDWIDTH -> /etc/vstack/vdisplay.json: vdisplay's v2 config,
+# vdisplay_config_json PORTS NDI_SOURCE PCM CPUS BANDWIDTH -> /etc/vstack/vdisplay.json: vdisplay's v2 config,
 # one screen per port of PORTS (`HDMI-A-1` or `HDMI-A-2,HDMI-A-1`), all on the ONE source, or each on its own one of a
 # wall (`wall MS: SOURCE; SOURCE`, checked by vdisplay_wall_ok), in the form its own
 # to_json writes (serde field order, screens sorted by name, pretty JSON, a final newline), so a save from
@@ -236,9 +236,11 @@ vdisplay_json_str() {
 # `0,1` or empty (null = the unit's cores); BANDWIDTH = full | preview. Every other field is vdisplay's default
 # (the test pins them to the tag's default functions), but the sound's delay and gain a plain media box already has
 # stay, so do a wall's reserve and the wait after a loss of the source (_vd_latency_ms,
-# _vd_gain_db, _vd_wall_ms, _vd_return_s: set there over vdisplay's API). Retired: `audio.dante_channel` (v0.1.46), `video.library` (v2.3.0).
+# _vd_gain_db, _vd_wall_ms, _vd_return_s: set there over vdisplay's API). The card is always `auto`: its number
+# changes from boot to boot (cam3, 31.12.2026: card0, then card1, the screens dark), the port's name does not.
+# Retired: `audio.dante_channel` (v0.1.46), `video.library` (v2.3.0).
 vdisplay_config_json() {
-  local ports="${1-}" src="${2-}" pcm="${3-}" card="${4-}" cpus="${5-}" bw="${6:-full}" cpus_json c sep="" source p wall="${_vd_wall_ms:-null}" list mode=auto name part
+  local ports="${1-}" src="${2-}" pcm="${3-}" cpus="${4-}" bw="${5:-full}" cpus_json c sep="" source p wall="${_vd_wall_ms:-null}" list mode=auto name part
   local -A of=()
   if [[ "$src" = "wall "* ]]; then
     wall="${src#wall }" wall="${wall%%:*}" list="${src#*: }; " mode=1920x1080@60   # Arena's outputs, whatever the monitor offers
@@ -262,7 +264,7 @@ vdisplay_config_json() {
     printf '      "audio": {\n        "source": "%s",\n        "sync": "lowest_latency",\n' "$source"
     printf '        "pcm": %s,\n        "latency_ms": %s,\n        "gain_db": %s,\n        "limiter_ceiling_dbfs": -1.0\n      },\n' \
       "$(vdisplay_json_str "$p")" "${_vd_latency_ms:-60}" "${_vd_gain_db:-0.0}"
-    printf '      "output": {\n        "card": %s,\n        "mode": "%s"\n      }\n    }' "$(vdisplay_json_str "$card")" "$mode"
+    printf '      "output": {\n        "card": "auto",\n        "mode": "%s"\n      }\n    }' "$mode"
     sep=$',\n'
   done < <(printf '%s\n' "${ports//,/$'\n'}" | LC_ALL=C sort)
   printf '\n  }\n}\n'
@@ -608,7 +610,7 @@ if [ -f "$_vd_cfg" ]; then
     echo "NOTE: latency_ms $_vd_latency_ms, gain_db $_vd_gain_db, wall_reserve_ms $_vd_wall_ms, return_wait_s $_vd_return_s are set on the box; they stay"
   fi
 fi
-vdisplay_config_json "$_vd_conn" "$_vd_src" "$_vd_pcm" "$_vd_card" "$_vd_cpus" "$_vd_bw" >"$_vd_tmp/vdisplay.json"
+vdisplay_config_json "$_vd_conn" "$_vd_src" "$_vd_pcm" "$_vd_cpus" "$_vd_bw" >"$_vd_tmp/vdisplay.json"
 if cmp -s "$_vd_tmp/vdisplay.json" "$_vd_cfg"; then
   echo "CHECK config: $_vd_cfg_rel unchanged"
 else
