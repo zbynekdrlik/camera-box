@@ -1877,6 +1877,16 @@ strih_lx_power_limit_verdict() {
   fi
 }
 
+# strih_lx_power_limit_grade_here -> the row of verify-strih.sh, through its ok/bad. Always rc 0.
+strih_lx_power_limit_grade_here() {
+  local row
+  row="$(strih_lx_power_limit_verdict "$(systemctl show -p Environment --value imag-power-envelope.service 2>/dev/null || true)")"
+  case "$row" in
+    OK\|*) ok "(power-limit) ${row#*|}" ;;
+    *) bad "(power-limit) ${row#*|} -- re-run setup-strih.sh step 11" ;;
+  esac
+}
+
 # strih_lx_pl1_stepdown_watts -> the power-envelope guard's thermal STEP-DOWN wattage on strih-snv (the
 # guard drops PL1 to it after TCPU >= 93 C twice): imag's proven sustainable 45 W -- below the 55 W
 # spec base and the ~80 W firmware PL1, far above imag's 25 W iGPU clamp that would starve the cutter.

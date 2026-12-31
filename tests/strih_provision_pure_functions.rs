@@ -3511,7 +3511,15 @@ fn power_limit_verdict_compares_the_unit_with_the_box_fact() {
         assert!(out.starts_with(want), "{name} `{unit}`: {out}");
     }
     let verify = std::fs::read_to_string(manifest_dir().join("scripts/verify-strih.sh")).unwrap();
-    assert!(verify.contains("strih_lx_power_limit_verdict"));
+    assert!(verify.contains("\nstrih_lx_power_limit_grade_here "));
+    for (unit, want) in [("IMAG_PL1_W=50", "good"), ("IMAG_PL1_W=55", "wrong")] {
+        let (c, out, err) = run_sourced(
+            &[("E", unit)],
+            "ok() { echo good; }; bad() { echo wrong; }; systemctl() { echo \"$E\"; }; \
+             strih_box_load stream-snv && strih_lx_power_limit_grade_here",
+        );
+        assert_eq!((c, out.trim()), (0, want), "{unit}: stderr={err}");
+    }
 }
 
 /// The PL1 already baked into imag-power-envelope.service (`systemctl show -p Environment --value`).
