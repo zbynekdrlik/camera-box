@@ -20,7 +20,7 @@ graded the relay / intercom / service pins or a scene's sender. Design: issue co
 
 - `rig-mode.sh event`: `rig_pin_conformance_event_check "$here"` at the end of the EVENT-assert phase.
   A FAIL sets `EVENT_ASSERT_PASS=1` (the switch exits 1; its RESULT line reads "CONTRACT FAILED") and
-  puts one Slovak line on TOP of the owner's Discord confirmation. It never stops the switch half-way.
+  puts one Slovak line on TOP of the EVENT summary. It never stops the switch half-way.
 - `recording-e2e.sh` preflight: `rig_pin_conformance_gate ... || exit 1` right after the camera-box and
   painter parity aligns (the measured set is on the candidate by then).
 - By hand from dev1: `bash -c '. scripts/lib/obs-fleet.sh; . scripts/lib/rig-pin-conformance.sh; rig_pin_conformance_gate scripts
@@ -126,7 +126,7 @@ went black; every gate read green, none read the input. Every camera that ANSWER
 
 `tests/python/test_rig_pin_conformance_1588.py` (no rig): the pure grades, the bash gate end to end over
 a fake `sshpass` answering per box address and a scene-facts file (`RIG_PIN_SCENE_FACTS`), a FIFO for the
-scene-read bound, the EVENT check under errexit with the real Discord-note writer, the read command run
+scene-read bound, the EVENT check under errexit with the real summary writer, the read command run
 locally with stub `dsync` / `dantesync` / `curl`, and the two call sites. Seams:
 `RIG_PIN_CAMERA_BOX_ACCEPT`, `RIG_PIN_SCENE_FACTS`, `RIG_PIN_SCENE_WAIT_S`, `RIG_PIN_SCENE_READ_TIMEOUT`,
 `STRIH_BOXES_DIR`.

@@ -230,68 +230,7 @@ avsync_venue_rtmp_url() {
   printf 'rtmp://%s:%s/%s/%s' "$host" "$AVSYNC_RTMP_PORT" "$AVSYNC_RTMP_APP" "$key"
 }
 
-# avsync_venue_video_input VENUE -> the venue stream box's PROGRAM VIDEO input, whose delay is the knob
-# the A/V advice names (issue 1591, owner 12.12.2026: never the program audio, which keeps its delay for
-# the sample resend reserve). `JXS PGM src` when the box fact STRIH_JXS_PROGRAM_PORT is a port
-# (strih_jxs_input_name, the one naming rule), else the NDI input `NDI 2ME PGM`. Read from the fact file
-# with the loader's own parser. Empty, rc 0, when the box has no fact file or it does not parse (one
-# stderr line): the advice then says "oneskorenie obrazu programu". rc 1 + the named stderr line for a
-# venue with no row.
-avsync_venue_video_input() {
-  local box f parsed line port=none
-  box="$(avsync_venue_box "${1-}")" || return 1
-  f="$(strih_box_dir)/${box}.env"
-  [ -f "$f" ] || return 0
-  if ! parsed="$(strih_box_parse_file "$f" 2>/dev/null)"; then
-    echo "avsync-venues: box ${box}: its fact file ${f} does not parse -- no program video input for the advice" >&2
-    return 0
-  fi
-  while IFS= read -r line; do
-    case "$line" in STRIH_JXS_PROGRAM_PORT=*) port="${line#*=}" ;; esac
-  done <<<"$parsed"
-  case "$port" in
-    none | "") printf 'NDI 2ME PGM' ;;
-    *) printf '%s' "$(strih_jxs_input_name PGM)" ;;
-  esac
-}
-
-# avsync_pins_state_path -> the dev1 OBS pager's state (scripts/obs-change-alert-watchdog.py), where the
-# A/V messages read the knob's current value (issue 1591).
-avsync_pins_state_path() {
-  printf '%s' "${AVSYNC_PINS_STATE:-$HOME/.local/state/camera-box/obs-change-alert-watchdog.json}"
-}
-
-# avsync_venue_label VENUE -> the venue as a message shows it (`SNV`, `PP`).
-avsync_venue_label() {
-  printf '%s' "${1-}" | tr '[:lower:]' '[:upper:]'
-}
-
 # avsync_venue_heartbeat_file VENUE -> the venue's dev2 heartbeat file NAME (under ~/.camera-box/).
 avsync_venue_heartbeat_file() {
   printf 'avsync-watchdog-heartbeat-%s.txt' "${1-}"
-}
-
-# avsync_selected_venues -> the venues a dev1 watchdog pass handles, in table order: every table venue,
-# or only those AVSYNC_VENUES (space-separated) names; a name with no row is named on stderr.
-avsync_selected_venues() {
-  local names v w found
-  local -a want=()
-  names="$(avsync_venue_names)"
-  if [ -z "${AVSYNC_VENUES:-}" ]; then
-    [ -n "$names" ] && printf '%s\n' "$names"
-    return 0
-  fi
-  # split on whitespace WITHOUT glob expansion (a `*` names no venue, never the files in the cwd)
-  read -r -a want <<<"$AVSYNC_VENUES"
-  for w in "${want[@]}"; do
-    found=0
-    for v in $names; do [ "$v" = "$w" ] && found=1; done
-    [ "$found" = 1 ] || echo "avsync-venues: AVSYNC_VENUES names '${w}', which is no venue (known: $(printf '%s' "$names" | tr '\n' ' '))" >&2
-  done
-  for v in $names; do
-    for w in "${want[@]}"; do
-      if [ "$v" = "$w" ]; then printf '%s\n' "$v"; break; fi
-    done
-  done
-  return 0
 }

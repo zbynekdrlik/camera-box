@@ -147,9 +147,8 @@ avsync_measure_heartbeat_record() {
 
 # ── #1331 verified-A/V report: the per-day DURABLE measurement log ─────────────────────────────
 # The heartbeat file holds ONLY the last pass; a live broadcast's earlier measurements are
-# overwritten every ~90 s, so the owner saw only "two measurements" on Discord. To report that the
-# A/V was VERIFIED across the WHOLE broadcast, the measurer ALSO appends every pass's record as one
-# row to a per-day TSV that the dev1 report (scripts/avsync_report.py) reads. These two builders are
+# overwritten every ~90 s. To show the A/V across the WHOLE broadcast, the measurer ALSO appends every pass's record as one
+# row to a per-day TSV that dev2's status page serves. These two builders are
 # the single source of truth for the log PATH and the log ROW; the append I/O itself lives in the
 # orchestrator (scripts/avsync-measure-dev2.sh), keeping this lib pure.
 

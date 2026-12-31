@@ -95,7 +95,7 @@ the user caught it by EYE. So EVENT mode no longer trusts a process/flag check o
 after the burn-off + painter-stop above, `do_event` runs the rig-test LEDGER cleanup then the
 8-item `event_mode_assert` (→ `scripts/event_assert.py`, the pure decision; since issue 1380 it
 also prints the stream program scene as a report-only line, never an item), fails LOUD on any
-item, and posts a Slovak confirmation to the owner's Discord thread on BOTH pass AND fail (#724).
+item, and prints a Slovak summary on BOTH pass AND fail (#724).
 The two decisive additions this ticket demanded, which a supervisor must expect to see run:
 
 - **Fleet paint-process sweep (item 1 — catches a RENAMED painter).** `event_mode_assert` runs a

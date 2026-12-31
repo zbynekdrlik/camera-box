@@ -83,6 +83,6 @@ Rules:
 - Sound against picture → av-sync-dock-linux.md, av-sync-dock-twin-harness-testing.md, qpsk-marker-demod.md, av-step-upstream-detector.md, avsync-monitoring.md, lipsync-cross-check-fold.md, lipsync-drm-playback.md
 - Recordings and measuring → measurement-clip.md, recordings-retention.md, av-soak.md, mv-skew-measurement.md
 - Watchdogs: how to write one → watchdog-common.md, watchdog-notify-dedup.md, wedge-watchdog-pattern.md, dev1-systemd-user-unit-hardening.md, drift-guard-log-parsers.md
-- Watchdogs: the existing ones → bundle-state-gather-latency.md, obs-liveness-render-signal.md, obs-change-watchdog.md, obs-handles-watchdog.md, mv-fps-watchdog.md, audio-lag-watchdog.md, audio-mixer-watchdog.md, program-audio-rx-watchdog.md, measurement-audio-watchdog.md
+- Watchdogs: the existing ones → bundle-state-gather-latency.md, obs-liveness-render-signal.md, obs-handles-watchdog.md, mv-fps-watchdog.md, audio-lag-watchdog.md, audio-mixer-watchdog.md, program-audio-rx-watchdog.md, measurement-audio-watchdog.md
 
 Older CLAUDE.md text: `.claude/rules-reference/claude-md-2026-12.md`

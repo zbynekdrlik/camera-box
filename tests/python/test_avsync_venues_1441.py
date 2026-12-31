@@ -90,10 +90,6 @@ def test_box_host_and_ws_host_accessors():
     assert out == ["stream-pp stream-pp.remote.lan stream-pp.remote.lan", f"stream-snv {STREAM_SNV} {STREAM_SNV}"]
 
 
-def test_label_is_the_upper_case_venue():
-    assert _run('avsync_venue_label pp; echo; avsync_venue_label snv').stdout.split() == ["PP", "SNV"]
-
-
 def test_unknown_venue_fails_closed_with_a_named_error():
     p = _run("avsync_venue_rtmp_url zz", check=False)
     assert p.returncode != 0
@@ -202,24 +198,6 @@ def test_table_override_drops_a_malformed_row_loudly():
 def test_rtmp_port_and_app_are_the_restreamer_convention_constants():
     out = _run('printf "%s %s" "$AVSYNC_RTMP_PORT" "$AVSYNC_RTMP_APP"').stdout
     assert out == "1234 live"
-
-
-# ── the dev1 venue selection: AVSYNC_VENUES narrows, an unknown name is refused ──────────────────
-
-
-def test_selected_venues_default_is_every_table_venue():
-    assert _run("avsync_selected_venues").stdout.split() == ["pp", "snv"]
-
-
-def test_selected_venues_env_narrows_in_table_order():
-    assert _run("avsync_selected_venues", {"AVSYNC_VENUES": "snv pp"}).stdout.split() == ["pp", "snv"]
-    assert _run("avsync_selected_venues", {"AVSYNC_VENUES": "pp"}).stdout.split() == ["pp"]
-
-
-def test_selected_venues_names_an_unknown_venue_on_stderr():
-    p = _run("avsync_selected_venues", {"AVSYNC_VENUES": "snv qq"})
-    assert p.stdout.split() == ["snv"]
-    assert "qq" in p.stderr
 
 
 def test_sourcing_runs_nothing_and_leaks_no_errexit_failure():

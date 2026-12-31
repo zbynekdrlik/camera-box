@@ -610,11 +610,11 @@ def test_a_joint_rig_on_its_pins_passes_and_the_event_line_names_the_black_camer
     # 11.12.2026 by-hand read of the Saturday rig: every pin PASS, cam2 + cam5 answer (both capture ~60 fps)
     # but are off the joint layout, so their Cam 2 / Cam 5 scenes are black. That is the declared layout,
     # not a failure; the owner's EVENT confirmation still names them, so a wrong layout (10.12) is visible.
-    msg = tmp_path / "discord.txt"
+    msg = tmp_path / "note.txt"
     msg.write_text("✅ EVENT kontrakt potvrdený\n")
-    tail = f""". "{SCRIPTS / 'lib' / 'event-mode-discord-confirm.sh'}"
+    tail = f""". "{SCRIPTS / 'lib' / 'event-mode-note.sh'}"
 EVENT_ASSERT_PASS=0
-EVENT_ASSERT_DISCORD_MSG_PATH="{msg}"
+EVENT_ASSERT_NOTE_PATH="{msg}"
 STRIH_IP={STRIH_IP}; STREAM_IP={STREAM_IP}; CAM_PW=pw
 rig_pin_conformance_event_check "{SCRIPTS}"
 echo "EVENT_ASSERT_PASS=$EVENT_ASSERT_PASS"
@@ -751,11 +751,11 @@ def test_the_strih_shading_service_is_read_from_the_running_service_first(tmp_pa
 
 
 def test_the_event_check_fails_the_switch_and_puts_the_line_on_top_of_the_phone_message(tmp_path):
-    msg = tmp_path / "discord.txt"
+    msg = tmp_path / "note.txt"
     msg.write_text("✅ EVENT kontrakt potvrdený\n")
-    tail = f""". "{SCRIPTS / 'lib' / 'event-mode-discord-confirm.sh'}"
+    tail = f""". "{SCRIPTS / 'lib' / 'event-mode-note.sh'}"
 EVENT_ASSERT_PASS=0
-EVENT_ASSERT_DISCORD_MSG_PATH="{msg}"
+EVENT_ASSERT_NOTE_PATH="{msg}"
 STRIH_IP={STRIH_IP}; STREAM_IP={STREAM_IP}; CAM_PW=pw
 rig_pin_conformance_event_check "{SCRIPTS}"
 echo "EVENT_ASSERT_PASS=$EVENT_ASSERT_PASS"
