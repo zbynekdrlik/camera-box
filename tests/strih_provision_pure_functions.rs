@@ -3478,11 +3478,40 @@ fn pl1_watts_never_undercuts_the_firmware_pl1() {
     // issue 1753: the limit the box's cooling holds, a fact, stands above the firmware's and the baked one
     for (limit, by_hand, want) in [("65", "", "65"), ("none", "", "90"), ("65", "50", "50")] {
         let (c, out, _e) = run_sourced(
-            &[("STRIH_POWER_LIMIT_W", limit), ("STRIH_LX_PL1_W", by_hand)],
-            "strih_lx_pl1_watts 90000000 90",
+            &[("LIMIT", limit), ("STRIH_LX_PL1_W", by_hand)],
+            "strih_box_load stream-snv && STRIH_BOX_FACTS[STRIH_POWER_LIMIT_W]=$LIMIT && strih_lx_pl1_watts 90000000 90",
         );
         assert_eq!((c, out.as_str()), (0, want), "{limit} / {by_hand}");
     }
+    // The setup loads the facts of its box into the fact map, never into the environment: on 30.12.2026 an install put
+    // 55 W on stream-snv because only the environment was read.
+    for (name, want) in [("stream-snv", "50"), ("strih-snv", "90")] {
+        let (c, out, err) = run_sourced(
+            &[("BOX", name)],
+            "strih_box_load \"$BOX\" && strih_lx_pl1_watts 90000000 50",
+        );
+        assert_eq!((c, out.as_str()), (0, want), "{name}: stderr={err}");
+    }
+}
+
+/// issue 1753: the box check says when the limit in the unit is not the one the box file names.
+#[test]
+fn power_limit_verdict_compares_the_unit_with_the_box_fact() {
+    for (name, unit, want) in [
+        ("stream-snv", "IMAG_PL1_W=50", "OK|"),
+        ("stream-snv", "IMAG_PL1_W=55", "FAIL|"),
+        ("stream-snv", "", "FAIL|"),
+        ("strih-snv", "IMAG_PL1_W=80", "OK|"),
+    ] {
+        let (c, out, err) = run_sourced(
+            &[("BOX", name), ("E", unit)],
+            "strih_box_load \"$BOX\" && strih_lx_power_limit_verdict \"$E\"",
+        );
+        assert_eq!(c, 0, "{name} `{unit}`: stderr={err}");
+        assert!(out.starts_with(want), "{name} `{unit}`: {out}");
+    }
+    let verify = std::fs::read_to_string(manifest_dir().join("scripts/verify-strih.sh")).unwrap();
+    assert!(verify.contains("strih_lx_power_limit_verdict"));
 }
 
 /// The PL1 already baked into imag-power-envelope.service (`systemctl show -p Environment --value`).
