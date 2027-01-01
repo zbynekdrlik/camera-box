@@ -179,6 +179,7 @@ scripts/mediabox-services/strih-tally.env
 scripts/mediabox-services/vcapture.env
 scripts/mediabox-services/vdisplay.env
 scripts/mediabox-services/vswitcher.env
+scripts/mediabox-update.sh
 scripts/mediabox_manifest.py
 scripts/mediabox_status_grade.py
 scripts/ndi-discovery/ndi-config.v1.json
@@ -237,6 +238,8 @@ systemd/dtray.service
 systemd/intercom-tray.service
 systemd/mediabox-status.service
 systemd/mediabox-status.sysusers
+systemd/mediabox-update.service
+systemd/mediabox-update.timer
 systemd/power-cut.service
 systemd/program-audio-sampler.strih-snv.service
 systemd/rig-awake.service
