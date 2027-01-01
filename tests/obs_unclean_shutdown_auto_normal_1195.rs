@@ -33,8 +33,6 @@ fn squish(s: &str) -> String {
 }
 
 const OBS_APP: &str = "vendor/obs-studio/frontend/OBSApp.cpp";
-const STRIH_AHK: &str = "scripts/strih/NL_STARTUP.ahk";
-
 /// The unique, ASCII-only marker phrase from the #1195 auto-normal WARNING log line.
 /// Kept ASCII (no em-dash) so the C++ narrow literal and this Rust anchor are byte-identical
 /// on every compiler.
@@ -80,34 +78,4 @@ fn upstream_blocking_safe_mode_modal_is_gone() {
              auto-select a NORMAL launch)."
         );
     }
-}
-
-#[test]
-fn strih_ahk_clears_sentinels_before_launching_obs() {
-    let ahk = repo_file(STRIH_AHK);
-    let squished = squish(&ahk);
-
-    // Belt & braces: the strih respawn AHK must clear the OBS crash sentinels before it
-    // launches OBS, so even a not-yet-redeployed (pre-#1195) binary never hits the modal.
-    let sentinel_clear = r#"FileDelete A_AppData "\obs-studio\.sentinel\*""#;
-    assert!(
-        squished.contains(sentinel_clear),
-        "{STRIH_AHK}: the #1195 sentinel-clear ('{sentinel_clear}') is missing — app1() must \
-         clear %APPDATA%\\obs-studio\\.sentinel\\* before launching OBS (same cleanup as \
-         launch-obs-genlock.sh)."
-    );
-
-    // ...and it must run BEFORE the OBS launch, not after (order matters). Check on the raw
-    // text: the sentinel clear precedes the `Run app1_path` launch.
-    let clear_at = ahk
-        .find(".sentinel")
-        .expect("sentinel-clear line not found in the AHK");
-    let launch_at = ahk
-        .find("Run app1_path")
-        .expect("`Run app1_path` OBS launch not found in the AHK");
-    assert!(
-        clear_at < launch_at,
-        "{STRIH_AHK}: the sentinel clear must come BEFORE `Run app1_path` (clearing after the \
-         launch cannot stop the modal for that launch)."
-    );
 }

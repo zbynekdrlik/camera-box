@@ -71,5 +71,4 @@
 2	docs/superpowers/specs/2026-06-17-camera-rig-e2e-30fps-proof-design.md
 2	docs/superpowers/specs/2026-06-26-production-safe-genlock-ndi-hardening-design.md
 3	docs/wake-on-lan.md
-1	scripts/strih/README.md
 3	vendor/README.md

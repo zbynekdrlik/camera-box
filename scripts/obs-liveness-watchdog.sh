@@ -18,7 +18,7 @@
 # recovery itself is agent-mediated, consistent with 100% of existing Windows-recovery precedent in
 # this repo. A Windows-LOCAL unattended self-heal (Task Scheduler) was considered and intentionally
 # NOT built here — it would be the first unattended-control mechanism on these boxes and interacts
-# with the existing AHK auto-respawn watcher on strih (see .claude/skills/obs-ops "AHK on strih");
+# with an AutoHotkey watcher that starts OBS again by itself (see .claude/skills/obs-ops);
 # that is a bigger, riskier, precedent-setting change filed separately for the user's decision.
 # issue 1317: the Windows-box reasoning above covers a Windows box; the Linux strih-snv runs OBS as
 # a supervised systemd --user unit (strih-obs.service, Restart=on-failure), so its embedded recovery

@@ -101,9 +101,6 @@ The full text of this rule is in `.claude/rules-reference/obs-fleet-list.md`, wh
   OBS default filename carries a space). **The Windows literals stay INLINE in the else-branch** — Rust static-anchor
   tests pin `FileDownload $STRIH_PIXELS_WIN` and `Remove-Item -Force -LiteralPath '${STRIH_HOST_PATH`
   inside recording-e2e.sh itself, so moving them into a helper would break those pins.
-- **AHK defaults**: `ahk_resolve_and_relaunch_ps` has NO default script (rc 2 + named stderr
-  without one) and `build_launch_program` defaults to `has_ahk=0`; every box-facing caller passes the
-  box's identity from `scripts/lib/genlock-fleet-boxes.sh`.
 - **NIC self-heal watcher** (issue 1199: installer, watcher `.ps1`, decision mirror, its pytest, its
   rule): REMOVED with the PC — history only. strih-snv has no on-box self-heal; the dev1 reach
   watchdog is the only outage signal.

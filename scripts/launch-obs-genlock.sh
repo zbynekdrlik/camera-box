@@ -81,37 +81,23 @@ build_title_identity_ps() {
 PSTITLE
 }
 
-# build_launch_program OBS_DIR FORCE [HAS_AHK] -> the full PowerShell program that (re)launches OBS
-# env-free and then log-verifies + fails-loud. OBS_DIR is the OBS install root (its bin\64bit is the
-# mandatory cwd). FORCE="1" inserts a documented force-kill of a wedged obs64 first (obs-ops recovery
-# — this is a DEV rig, "kludne ho killni"); FORCE="0" aborts if obs64 is already running (relaunch
-# deliberately, never double-launch). HAS_AHK="1" emits the #786 AHK stop-first/restart-last bracket
-# around the redraw loop (a box with a managed watcher, none today); the DEFAULT "0" (issue 1317
-# part 4 -- the retired Windows strih was the only other AHK box) is a box with NO AutoHotkey64
-# auto-respawn watcher (stream), so its program never carries a real AutoHotkey64 command. HAS_AHK="guard" (issue 1372, owner ruling "ale ahk nespustaj" --
-# what the CLI passes for resolume-pp) is a box whose OWNER runs the watcher: the program stops
-# AutoHotkey64 only if it is running (before every obs64 kill), NEVER starts or restarts it, and the
-# AutoHotkey64 count is report-only (scripts/lib/ahk-watchdog.sh ahk_guard_*_ps). AHK_SCRIPT ($4,
-# REQUIRED when HAS_AHK=1 -- no default, a missing path fails closed with rc 2) / AHK_PREFER ($5,
-# 'exe' default | 'lnk') are the PER-BOX relaunch identity (issue 1295) passed to
-# scripts/lib/ahk-watchdog.sh; a guard box needs neither. TITLE_PROFILE ($6, optional, issue 1372)
-# adds a title identity check: the obs64 window title must carry `build <9-char short sha of
-# GENLOCK_BUILD_SHA.txt> - <label>: <profile>` (label localized; resolume-pp: `cg`); empty = no check. Pure string builder
-# so a unit test can assert the program is well-formed without a Windows host. Heredoc body is a
-# literal PowerShell here-string — bash-level interpolation is ONLY $OBS_DIR / the FORCE branch /
-# the AHK bracket; everything else (PowerShell $vars) is literal.
+# build_launch_program OBS_DIR FORCE [AHK_MODE] [TITLE_PROFILE] -> the full PowerShell program that (re)launches OBS
+# deterministically and verifies it. FORCE=1 kills a running (wedged) obs64 first; without it a running one is
+# refused. AHK_MODE is the box's row in scripts/lib/genlock-fleet-boxes.sh: `guard` (issue 1372, owner ruling "ale
+# ahk nespustaj", resolume-pp) = the owner runs AutoHotkey64: it is stopped only when it runs, before every obs64
+# kill, and exactly that is started again (issue 1627); its count is only reported. `0` (the default) = no
+# AutoHotkey64 here. Another mode is refused (rc 2). TITLE_PROFILE (issue 1372) adds a title identity check: the
+# obs64 window title must carry `build <9-char short sha of GENLOCK_BUILD_SHA.txt> - <label>: <profile>` (label
+# localized; resolume-pp: `cg`); empty = no check. Pure string builder, so a unit test can assert the program without
+# a Windows host: only $OBS_DIR, the FORCE branch and the AutoHotkey64 pieces are filled in by bash.
 build_launch_program() {
-  # issue 1295: $4 AHK_SCRIPT / $5 AHK_PREFER = the PER-BOX AHK relaunch identity passed to the
-  # shared scripts/lib/ahk-watchdog.sh primitive. issue 1317 part 4: the RETIRED Windows strih's
-  # defaults (has_ahk=1 + D:\_APPS) are gone -- a bare call is a NO-AHK box (has_ahk=0), and has_ahk=1
-  # with no AHK_SCRIPT fails closed (the primitive refuses, rc 2). Every box-facing caller (this
-  # script's main) passes the box's own mode from scripts/lib/genlock-fleet-boxes.sh.
-  local obs_dir="$1" force="$2" has_ahk="${3:-0}" ahk_script="${4:-}" ahk_prefer="${5:-exe}"
-  local title_profile="${6:-}"
+  local obs_dir="$1" force="$2" ahk_mode="${3:-0}" title_profile="${4:-}"
 
-  # #786/#411 — the AHK bracket is emitted ONLY for a box that actually runs the AHK watcher.
   local ahk_decl ahk_stop_ps ahk_restart_ps ahk_best_effort_restart_ps
-  if [ "$has_ahk" = "guard" ]; then
+  case "$ahk_mode" in guard | 0) ;; *)
+    echo "build_launch_program: AHK mode '$ahk_mode' is not guard|0 (scripts/lib/genlock-fleet-boxes.sh)" >&2; return 2 ;;
+  esac
+  if [ "$ahk_mode" = "guard" ]; then
     # issue 1372 + issue 1627: the owner's watcher -- stop-if-running (recorded) at every obs64-kill
     # site; what was stopped is started again once after the launch (verified) and best-effort before
     # an early failure exit; a watcher that was off is never started.
@@ -119,58 +105,6 @@ build_launch_program() {
     ahk_stop_ps="$(ahk_guard_stop_ps)"
     ahk_restart_ps="$(ahk_guard_restore_ps verified)"
     ahk_best_effort_restart_ps="# #1627: best-effort start of a stopped watcher before failing loud"$'\n'"$(ahk_guard_restore_ps best-effort)"
-  elif [ "$has_ahk" = "1" ]; then
-    ahk_decl='$ahkStopped = $false'
-    ahk_stop_ps=$(cat <<'PSAHK'
-  # Stop AHK BEFORE killing obs64 (AHK boxes only; no-op elsewhere): NL_STARTUP.ahk respawns obs64 via
-  # the BARE exe within seconds of the window vanishing, which would drop the shortcut params
-  # (--enable-media-stream --verbose -> interkom "Permissions denied") AND race a double-launch.
-  # Same stop-first/restart-last structure as the #411 self-heal. This snippet is embedded at every
-  # obs64-kill site in the program (the --force kill_block AND the #786 redraw loop) — idempotent
-  # (a no-op once AHK is already stopped), restarted exactly ONCE at the single shared point after
-  # the whole launch+audio-verify sequence (issue 1272).
-  if (Get-Process AutoHotkey64 -ErrorAction SilentlyContinue) {
-    Stop-Process -Name AutoHotkey64 -Force -ErrorAction SilentlyContinue
-    $ahkStopped = $true
-  }
-PSAHK
-)
-    local ahk_relaunch_ps
-    ahk_relaunch_ps="$(ahk_resolve_and_relaunch_ps "$ahk_script" "$ahk_prefer")" || return 2
-    # #867: the restart must be VERIFIED (Get-Process AutoHotkey64), never just "shortcut file
-    # exists -> assume success" — a resolved-but-failed relaunch here means the redraw loop leaves
-    # strih with NO respawn watcher, so this is fail-loud (Write-Error + a distinct exit), matching
-    # how this script already fails loud on its other post-launch checks (obs64 didn't start, the
-    # #786 audio buffering gate).
-    ahk_restart_ps=$(cat <<PSAHK
-if (\$ahkStopped) {
-${ahk_relaunch_ps}
-  if (\$ahkRelaunchVerified) {
-    Write-Host "#786: AHK watchdog restarted via \$ahkRelaunchTarget."
-  } else {
-    Write-Error "#867 FAIL: AutoHotkey64 did not come back after relaunch (target=\$ahkRelaunchTarget) -- this box has NO respawn watcher; investigate before trusting this box."
-    exit 9
-  }
-}
-PSAHK
-)
-    # issue 1272 (review finding): the single shared restart point above sits AFTER the whole
-    # launch+audio-verify sequence, so an EARLY failure exit that fires before it is reached
-    # (exe not found, obs64 never starts on the initial launch) would otherwise leave AHK
-    # permanently stopped -- a genuine regression this fix's own --force AHK-stop introduces at
-    # those two sites (they never touched AHK at all before this fix). A best-effort, NON-fail-loud
-    # attempt (no verify/log/exit -- the primary exit code 5/6 must stay the reported failure) is
-    # inserted right before each of those two exits. Deliberately reuses ONLY the resolve+relaunch
-    # primitive (ahk_resolve_and_relaunch_ps), never ahk_restart_ps's own log lines, so the
-    # "AHK watchdog restarted via ..." text -- and its exactly-once invariant -- stays scoped to the
-    # single success-path restart point.
-    ahk_best_effort_restart_ps=$(cat <<PSAHK
-if (\$ahkStopped) {
-${ahk_relaunch_ps}
-  Write-Warning "issue 1272: best-effort AHK restart before failing loud (verified=\$ahkRelaunchVerified, target=\$ahkRelaunchTarget)."
-}
-PSAHK
-)
   else
     ahk_decl='# (no AutoHotkey64 watcher on this box -- the #786 AHK stop/restart bracket is a no-op)'
     ahk_stop_ps='  # AutoHotkey64: no-op (this box has no AHK auto-respawn watcher -- nothing to stop)'
@@ -180,8 +114,7 @@ PSAHK
   # #978/#958 -- the SESSION-VISIBILITY GATE fragments. An obs64 launched via ssh+Invoke-CimMethod
   # lands in Windows SessionId=0 (invisible on the console) yet passes every OTHER check in this
   # program (log render tick, audio buffering) -- issue 958's real incident sat like this for
-  # ~3.5h. has_ahk=1 also gates AutoHotkey64's session (a session-0 AHK re-spawns
-  # obs64 into session 0 forever); has_ahk=0 (stream, no AHK watcher) gets a documented no-op.
+  # ~3.5h.
   #
   # Deliberately does NOT call scripts/lib/obs-session-visibility.sh's obs_session_visibility_*
   # functions (#977/#979's shared detector) -- that lib's shape (Write-Output field lines, parsed
@@ -189,25 +122,10 @@ PSAHK
   # use; THIS gate runs inline, already inside the SAME open PowerShell session pasted into the
   # win-* MCP Shell, with no ssh round-trip at all. The two express the IDENTICAL criteria (obs64
   # count==1, SessionId==the derived active console session, MainWindowTitle required only when
-  # this program's own session matches obs64's; AHK count==1, SessionId==the same derived active
-  # session) independently by necessity of the different execution model -- if the criteria ever
+  # this program's own session matches obs64's) independently by necessity of the different execution model -- if the criteria ever
   # change, update BOTH.
   local ahk_session_ps
-  if [ "$has_ahk" = "1" ]; then
-    ahk_session_ps=$(cat <<'PSAHKSESS'
-$ahkSessProcs = @(Get-Process AutoHotkey64 -ErrorAction SilentlyContinue)
-if ($ahkSessProcs.Count -ne 1) {
-  Write-Error "#978 FAIL: expected exactly 1 AutoHotkey64 process on this box, found $($ahkSessProcs.Count) -- the respawn watcher is missing/duplicated (issue 958)."
-  exit 8
-}
-if ($ahkSessProcs[0].SessionId -ne $activeSession) {
-  Write-Error "#978 FAIL: AutoHotkey64 PID $($ahkSessProcs[0].Id) is in SessionId=$($ahkSessProcs[0].SessionId) (must be $activeSession, the active interactive session) -- a session-0 AHK re-spawns obs64 into session 0 forever (issue 958)."
-  exit 8
-}
-Write-Host "SESSION OK: AutoHotkey64 PID $($ahkSessProcs[0].Id) SessionId=$activeSession"
-PSAHKSESS
-)
-  elif [ "$has_ahk" = "guard" ]; then
+  if [ "$ahk_mode" = "guard" ]; then
     # issue 1372: the #978 AutoHotkey64 count is REPORT-ONLY on a guard box -- logged, never a failure
     # (0 is the owner's normal state now; this program stopped any running watcher itself).
     ahk_session_ps="$(ahk_guard_report_ps)"
@@ -221,27 +139,13 @@ PSAHKSESS
   if [ -n "$title_profile" ]; then
     title_identity_ps=$'\n'"$(build_title_identity_ps "$title_profile")"
   fi
-  # The two comment blocks around the AHK flag + the single restart point describe the managed
-  # bracket; a guard box (issue 1372) gets its own wording so its program never reads as managed.
   local ahk_decl_note ahk_restart_note
-  if [ "$has_ahk" = "guard" ]; then
+  if [ "$ahk_mode" = "guard" ]; then
     ahk_decl_note='# issues 1372 + 1627: a guard box keeps its record on the box (not a $ahkStopped flag), so a deploy stop is restored here too.'
     ahk_restart_note='# issue 1627: start again the AutoHotkey64 watcher a guard stop recorded (never one that was off).'
   else
-    ahk_decl_note=$(cat <<'NOTE'
-# issue 1272: $ahkStopped is declared ONCE, here -- so both the --force kill below (kill_block,
-# wired in via the has_ahk check above) and the #786 redraw loop further down share the SAME flag
-# across the whole program. Never re-declare it later (a second "= $false" would silently wipe out
-# the --force branch's own stop before the single restart point below runs).
-NOTE
-)
-    ahk_restart_note=$(cat <<'NOTE'
-# issue 1272: restart AHK exactly ONCE here -- after the launch + #786 audio-verify sequence has
-# fully settled (whichever branch above ran: the guarded-launcher verify-only wait, or this
-# wrapper's own redraw loop) -- and BEFORE the (3c) session-visibility gate below, which itself
-# asserts AHK's own SessionId and would otherwise find it missing.
-NOTE
-)
+    ahk_decl_note='# AutoHotkey64: nothing is stopped or started on this box.'
+    ahk_restart_note='# AutoHotkey64: nothing to start again on this box.'
   fi
   local bin64="${obs_dir}\\bin\\64bit"
   local exe="${bin64}\\obs64.exe"
@@ -262,14 +166,9 @@ Get-Process obs64 -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process 
 Start-Sleep -Seconds 2
 PSKILL
 )
-    if [ "$has_ahk" = "1" ] || [ "$has_ahk" = "guard" ]; then
-      # issue 1272: stop AHK BEFORE killing obs64 (an AHK box; a guard box too, issue 1372). scripts/deploy-genlock-fleet.sh's
-      # own step 8 already restarted+verified AHK before this planner even runs, and NL_STARTUP.ahk
-      # respawns a BARE obs64 within seconds of the kill if left running -- racing this wrapper's
-      # own .lnk relaunch into a duplicate obs64 that fails the session-visibility gate's "expected
-      # exactly 1 obs64 process" check (the live 2026-09-02 incident this fixes). AHK is restarted
-      # exactly once, later, after the whole launch+audio-verify sequence -- see the single
-      # ${ahk_restart_ps} emission point below (never here, and never per-kill).
+    if [ "$ahk_mode" = "guard" ]; then
+      # issue 1272: the watcher is stopped BEFORE obs64 is killed, else it starts a second obs64 within seconds,
+      # which fails the session gate's "exactly 1 obs64". It comes back once, after the launch: ${ahk_restart_ps}.
       kill_block="${ahk_stop_ps}
 ${kill_body}"
     else
@@ -288,7 +187,7 @@ PSNOKILL
 )
     # issue 1372: on a guard box a running owner watcher is stopped before the launch here too (after
     # the refusal, so a refused run never touches it) -- it would otherwise race a second obs64.
-    if [ "$has_ahk" = "guard" ]; then
+    if [ "$ahk_mode" = "guard" ]; then
       kill_block="${kill_block}
 ${ahk_stop_ps}"
     fi
@@ -316,9 +215,7 @@ Remove-Item "\$env:APPDATA\\obs-studio\\.sentinel\\*" -Force -ErrorAction Silent
 #     for camera/mic access; a bare exe launch dropped them and rendered a "Permissions denied"
 #     box on program output, user-caught live). Fallback to the bare exe ONLY if the shortcut is
 #     genuinely absent (fail-open recovery beats no OBS at all -- the verify below still gates).
-#     NB on a MANAGED AHK box its NL_STARTUP.ahk auto-respawns obs64 from this same dir (a guard box has it stopped),
-#     but it won't double-launch once one is running, so this Start-Process wins; the log verify
-#     below fails loud on a non-genlock build regardless. See obs-ops skill.
+#     The log verify below fails loud on a non-genlock build. See obs-ops skill.
 \$obsDir = '${obs_dir_ps}'
 \$exe    = '${exe_ps}'
 \$lnk    = "\$env:ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\OBS Studio.lnk"
@@ -596,7 +493,7 @@ main() {
   title_profile="$(fleet_box_obs_profile "$box")" || title_profile=""
 
   local PROGRAM role
-  PROGRAM="$(build_launch_program "$obs_dir" "$force" "$ahk_mode" "" "" "$title_profile")"
+  PROGRAM="$(build_launch_program "$obs_dir" "$force" "$ahk_mode" "$title_profile")"
   # issue 1414: the role tools below (latency_pins_verify.py, mark-imag-restart.sh) take a ROLE token
   # (stream / resolume), never a fleet name -- the role is the fleet name before its venue.
   role="$(obs_fleet_canonical_name "$box")"
