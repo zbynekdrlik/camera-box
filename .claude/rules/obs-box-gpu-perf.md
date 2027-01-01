@@ -28,7 +28,9 @@ The lib is `scripts/lib/obs-box-gpu-perf.sh`, sourced by strih-provision.sh. It 
 ## What it sets and where each setting lives
 
 - **PowerMizer = 1, Prefer Maximum Performance.** This is an NV-CONTROL attribute of the RUNNING X
-  server, so it is lost whenever X ends. Two things set it:
+  server, so it is lost whenever X ends. Three things set it:
+  - The desktop's session start (`strih_session_start_text`), before it starts any program. Since 1.1.2027: a box
+    that runs vswitcher or streamer never starts OBS, and strih-pp read 2 after its restart.
   - `/usr/local/bin/obs-box-gpu-perf` (user side) at every OBS start. The launcher calls it under
     `timeout 30`, and the script runs each `nvidia-settings` call under `timeout 10`, so a hung X never
     holds the launch.

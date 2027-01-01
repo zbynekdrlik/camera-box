@@ -253,7 +253,7 @@ obs_box_gpu_perf_install() {
   else
     echo "  gpu perf: NVIDIA driver packages already held"
   fi
-  # PowerMizer is per X session: strih-obs-start.sh sets it at every OBS start. A running session gets it NOW too
+  # PowerMizer is per X session: the session start (issue 1441) and strih-obs-start.sh set it. A running session gets it NOW too
   # (no OBS / X restart), so step 17's verify does not FAIL a hand-run setup; a refusal is a WARN, the
   # (gpu-powermizer) verify row names it.
   if [ -e "${OBS_BOX_GPU_PERF_X11_DIR:-/tmp/.X11-unix}/X0" ]; then
@@ -261,10 +261,10 @@ obs_box_gpu_perf_install() {
     if strih_kiosk_x_run "${OBS_BOX_GPU_PERF_EUID:-$(id -u)}" "$u" "/home/${u}" 30 "$user_bin" >/dev/null 2>&1; then
       echo "  gpu perf: PowerMizer = Prefer Maximum Performance applied to the running X session :0"
     else
-      echo "  WARN gpu perf: PowerMizer could not be applied on :0 now -- strih-obs-start.sh sets it at the next OBS start"
+      echo "  WARN gpu perf: PowerMizer could not be applied on :0 now -- the next start of the desktop or of OBS sets it"
     fi
   else
-    echo "  gpu perf: no X display :0 -- PowerMizer is set by strih-obs-start.sh at the next OBS start"
+    echo "  gpu perf: no X display :0 -- the desktop's session start sets PowerMizer"
   fi
   return 0
 }
@@ -323,7 +323,7 @@ obs_box_gpu_perf_grade_report() {
   fi
   xdir="${OBS_BOX_GPU_PERF_X11_DIR:-/tmp/.X11-unix}"
   if [ ! -e "${xdir}/X0" ]; then
-    note "(gpu-powermizer) no X display :0 -- PowerMizer is set at the next OBS start (strih-obs-start.sh)"
+    note "(gpu-powermizer) no X display :0 -- the desktop's session start sets PowerMizer"
   else
     mode="$(strih_kiosk_x_run "${OBS_BOX_GPU_PERF_EUID:-$(id -u)}" "$user" "/home/${user}" 10 nvidia-settings -t -q "[gpu:0]/GPUPowerMizerMode" 2>/dev/null || true)"
     mode="${mode%%$'\n'*}"

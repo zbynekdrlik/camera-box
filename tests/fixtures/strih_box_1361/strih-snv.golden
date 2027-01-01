@@ -97,6 +97,7 @@ done
 xset s off -dpms s noblank 2>/dev/null || true
 rm -rf "$HOME/.config/obs-studio/.sentinel"/* 2>/dev/null || true
 systemctl --user import-environment DISPLAY XAUTHORITY || true
+timeout 30 /usr/local/bin/obs-box-gpu-perf 2>&1 | logger -t obs-box-gpu-perf &
 systemctl --user start strih-obs.service || true
 systemctl --user start strih-bundle-state-server.service || true
 systemctl --user start strih-browser-keeper.service || true
