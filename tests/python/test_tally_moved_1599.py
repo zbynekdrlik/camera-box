@@ -23,8 +23,6 @@ def test_the_moved_tally_code_is_not_in_this_tree():
 def test_ci_builds_no_tally_firmware_any_more():
     ci = (REPO / ".github/workflows/ci.yml").read_text()
     assert "\n  tally-firmware:\n" not in ci and "build-firmware" not in ci
-    notify = ci[ci.index("\n  notify-on-failure:"):]
-    assert "tally-firmware" not in notify.split("needs:", 1)[1].split("\n", 1)[0]
 
 
 def test_the_strih_deploy_stages_the_release_and_archives_no_tally_dir():

@@ -380,8 +380,7 @@ def test_event_with_a_failed_jxs_mapping_runs_every_step_then_exits_nonzero_nami
     out = proc.stdout + proc.stderr
     assert proc.returncode == 1, out
     order = [_at(ran, s) for s in ("toggle_burn event", "enforce_strih_ndi_mapping", "jxs_mapping_enforce event",
-                                   "print_genlock_relaunch_note event", "event_mode_assert",
-                                   "event_mode_discord_confirm_send")]
+                                   "print_genlock_relaunch_note event", "event_mode_assert")]
     assert order == sorted(order), "\n".join(ran)
     results = [ln for ln in proc.stderr.splitlines() if ln.startswith("RESULT:")]
     assert any("strih JPEG XS camera mapping enforce FAILED (issue 1387, rc=3)" in ln for ln in results), proc.stderr

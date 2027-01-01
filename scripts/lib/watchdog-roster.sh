@@ -18,7 +18,5 @@
 
 # shellcheck disable=SC2034  # consumed by the sourcing orchestrator, not this file
 WATCHDOG_TIMERS=(
-  obs-change-alert-watchdog.timer:core          # issue 1591 -- a latency changed on air, both venues
-  avsync-report-post.timer:core                 # issue 1331 -- the lip-sync report of a session
   imag-obs-alert-watchdog.timer:imag            # issue 882  -- imag OBS down / drift (imag-scoped)
 )

@@ -245,12 +245,12 @@ going into a production (the issue-868 class). TEST aborted before the painter s
 - **The boxes are named at the end:** the apply sets `BKSHADING_RELAY_MODE_FAILED`
   (`label (ip) [writers: ...]`, `, `-joined) and `BKSHADING_RELAY_MODE_FAILED_BOXES` (`label (ip)`)
   in the CALLER's shell (it is never run in a subshell). The WARNING and RESULT lines read the first.
-- **The owner's EVENT Discord confirmation says it:** `bkshading_relay_mode_discord_note` puts one
+- **The EVENT summary says it:** `bkshading_relay_mode_note` puts one
   plain-Slovak ⚠️ line ON TOP of the issue-724 message, naming the boxes only, never process names,
   and claiming nothing the contract below it decides. Without it the phone would read a clean
   confirmation while the run exits 1.
-- **ONE writer for every EVENT Discord note:** `event_mode_discord_note_add MSG LINE top|end` in
-  `scripts/lib/event-mode-discord-confirm.sh` (top = a temp file moved over only when complete, else
+- **ONE writer for every line of the EVENT summary:** `event_mode_note_add MSG LINE top|end` in
+  `scripts/lib/event-mode-note.sh` (top = a temp file moved over only when complete, else
   an append; a missing file adds nothing; always 0). The issue-1371 exposure-restore note and the
   relay note both call it, and both libs source that lib at load time. A new EVENT note calls it
   too, never a third copy of the prepend (review round 1 found the relay note copying it). The
@@ -259,7 +259,7 @@ going into a production (the issue-868 class). TEST aborted before the painter s
 - **Say only what is not confirmed:** a failed box can still run its relay (the start runs after a
   failed enable) or still be armed, so the RESULT reads "may not be running / not armed for a
   reboot", never "is NOT running".
-- The warn / RESULT / Discord helpers are reports: nothing for rc 0, always return 0.
+- The warn / RESULT / summary helpers are reports: nothing for rc 0, always return 0.
 - **The ONE exception: TEST stops when the PAINTER box's rw window itself is broken.** Two cases,
   both decided: its root stayed read-WRITE (decision 5996845165, Q1 = B), or it REFUSED the rw
   remount (decision 5997211658, Q3; e.g. a filesystem forced read-only on errors, a failing stick).
@@ -294,8 +294,8 @@ going into a production (the issue-868 class). TEST aborted before the painter s
   defines `do_event` / `do_test`), stubs every other function to a step logger, and keeps the whole
   relay chain real against fake read-only-root boxes behind a fake `sshpass` (TEST-NET addresses).
   It asserts the step order after a failed relay step, the exit code, the named WARNING/RESULT and
-  the Discord top line, plus the healthy controls. Its `_KEEP` pattern lists the functions that stay
-  REAL: when kept code starts calling another lib's helper (the shared `event_mode_discord_note_add`),
+  the summary's top line, plus the healthy controls. Its `_KEEP` pattern lists the functions that stay
+  REAL: when kept code starts calling another lib's helper (the shared `event_mode_note_add`),
   that helper must join `_KEEP`, or the stub silently swallows its effect and the test reads
   "nothing written". A test can run one more override through `_run(..., extra=...)` (the combo
   test fails only the first `cam_ssh`, the issue-868 cam-side restore).

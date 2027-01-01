@@ -19,8 +19,7 @@ place, never re-derived ad hoc.
 
 CLI entrypoint (`decide`): reads a facts JSON (assembled by rig-mode.sh's event_mode_ledger_...
 / event assert wiring), computes the 8-item verdict + aggregate, prints the Slovak summary, and
-exits 0 (PASS) / 1 (FAIL). Also writes a machine-readable result JSON (consumed by the #724
-Discord confirmation composer) when --result-out is given.
+exits 0 (PASS) / 1 (FAIL). Also writes a machine-readable result JSON when --result-out is given.
 """
 
 import argparse
@@ -436,16 +435,12 @@ def format_summary_sk(overall_pass: bool, item_results: dict, details: dict = No
     return "\n".join(lines)
 
 
-def format_discord_message_sk(overall_pass: bool, item_results: dict, details: dict = None,
-                               timestamp: str = "") -> str:
-    """#724 -- the EVENT-mode Discord confirmation message: sent to the owner's Discord thread
-    after EVERY assert-phase run (pass AND fail), so the user never again has to trust a bare
-    terminal claim about the rig being broadcast-clean. PASS -> "EVENT mod POTVRDENY" (a
+def format_event_note_sk(overall_pass: bool, item_results: dict, details: dict = None,
+                         timestamp: str = "") -> str:
+    """#724 -- the Slovak summary rig-mode.sh prints after EVERY assert-phase run (pass AND fail). PASS -> "EVENT mod POTVRDENY" (a
     confirmation); FAIL -> "EVENT mod NEPRESIEL" (a WARNING naming every failing item with a
     CHYBA mark). Reuses format_summary_sk's per-item lines -- one source of truth for what
-    "clean" means, never a second, divergent description of the same 8 items. Always
-    comfortably under Discord's 2000-char single-message hard cap (a short fixed 8-item
-    checklist, even with details populated for every item)."""
+    "clean" means, never a second, divergent description of the same 8 items."""
     header_emoji = "✅" if overall_pass else "⚠️"  # checkmark / warning
     summary = format_summary_sk(overall_pass, item_results, details)
     lines = [f"{header_emoji} {summary}"]
@@ -483,8 +478,8 @@ def main(argv=None):
     ap.add_argument("--facts", required=True, help="path to the gathered-facts JSON")
     ap.add_argument("--result-out", default="", help="optional: write the result JSON here")
     ap.add_argument(
-        "--discord-out", default="",
-        help="optional: write the #724 Discord confirmation message here (plain text)",
+        "--note-out", default="",
+        help="optional: write the #724 summary here (plain text)",
     )
     a = ap.parse_args(argv)
 
@@ -513,21 +508,21 @@ def main(argv=None):
     print(summary)
 
     timestamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    discord_message = format_discord_message_sk(overall_pass, item_results, details, timestamp)
+    event_note = format_event_note_sk(overall_pass, item_results, details, timestamp)
 
     result = {
         "overall_pass": overall_pass,
         "item_results": item_results,
         "failed_items": failed,
         "summary_sk": summary,
-        "discord_message_sk": discord_message,
+        "event_note_sk": event_note,
     }
     if a.result_out:
         with open(a.result_out, "w", encoding="utf-8") as f:
             json.dump(result, f, indent=2)
-    if a.discord_out:
-        with open(a.discord_out, "w", encoding="utf-8") as f:
-            f.write(discord_message)
+    if a.note_out:
+        with open(a.note_out, "w", encoding="utf-8") as f:
+            f.write(event_note)
 
     sys.exit(0 if overall_pass else 1)
 

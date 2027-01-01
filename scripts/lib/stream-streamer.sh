@@ -28,8 +28,8 @@ STREAMER_PARTS=(streamer-engine.service streamer-ndi.service streamer-out.servic
   streamer-tray.service streamer-view.service)
 STREAMER_UNITS=("${STREAMER_PARTS[@]}" streamer.target streamerpages.slice)
 STREAMER_SHARE_GROUP=video
-# who may change a running broadcast; dcontroller-page is only the press a person confirmed in its page (streamer issue 30)
-STREAMER_PEOPLE="companion,page,dcontroller-page"
+# who may change a running broadcast; dcontroller-page is only the press a person confirmed in its page (streamer issue 30); mcontrol-page is its name from 3.1.2027 on (issue 1728)
+STREAMER_PEOPLE="companion,page,dcontroller-page,mcontrol-page"
 STREAMER_KEEP_FREE_GB=20   # the recordings lie on the disk of the system
 # Chromium of streamer-pages, then the icon (streamer docs/INSTALL.md)
 STREAMER_PACKAGES=(libasound2t64 libatk-bridge2.0-0t64 libatspi2.0-0t64 libcairo2 libcups2t64 libgbm1 libnss3

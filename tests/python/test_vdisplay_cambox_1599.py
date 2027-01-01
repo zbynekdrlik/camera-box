@@ -113,7 +113,7 @@ def _box(tmp_path, root="ro"):
     (cpu / "isolated").write_text("3\n")
     (root_dir / "proc/asound/card0/pcm3p").mkdir(parents=True)
     (root_dir / "proc/asound/card0/id").write_text("PCH\n")
-    ndi = root_dir / "var/lib/vdisplay/nstack"
+    ndi = root_dir / "usr/lib/nstack"
     ndi.mkdir(parents=True)
     (ndi / "libnstack.so").write_text("fake\n")
     st = box["state"]
@@ -153,8 +153,8 @@ def _stage(tmp_path, binary=BINARY):
     return d
 
 
-def _on(tmp_path, box, conn="auto", audio="off", binary=BINARY, **fake):
-    r = _sh('vdisplay_cambox_program on "$1" "$2" "$3" "$4" full "$5"', _stage(tmp_path, binary), conn, V.SOURCE, audio, TAG)
+def _on(tmp_path, box, conn="auto", audio="off", binary=BINARY, source=V.SOURCE, **fake):
+    r = _sh('vdisplay_cambox_program on "$1" "$2" "$3" "$4" full "$5"', _stage(tmp_path, binary), conn, source, audio, TAG)
     assert r.returncode == 0, r.stderr
     return _run(box, r.stdout, **fake)
 
@@ -201,6 +201,7 @@ def test_one_window_then_camera_box_gives_the_hdmi_up_then_vdisplay_starts(tmp_p
     cfg = json.loads((root / CONFIG).read_text())
     assert cfg["cpus"] == [0, 1] and list(cfg["screens"]) == ["HDMI-A-2"]
     assert cfg["screens"]["HDMI-A-2"]["audio"]["source"] == "off"
+    assert cfg["screens"]["HDMI-A-2"]["output"]["card"] == "auto", "a card's number changes from boot to boot"
     assert [p.name for p in root.rglob("*.new")] == []
 
 
@@ -291,6 +292,52 @@ def test_audio_auto_is_the_connectors_own_hdmi_pcm(tmp_path):
     assert a["source"] == "ndi" and a["pcm"] == "hdmi:CARD=PCH,DEV=0"
 
 
+WALL = "wall 40: RESOLUME-SNV (Arena - out1); RESOLUME-SNV (Arena - out2)"
+
+
+def test_a_wall_shows_one_source_per_port_in_the_ports_order(tmp_path):
+    """dcontroller issue 464: the wall's screens hang on cam3, each with its own picture of Arena, all in step."""
+    box = _box(tmp_path)
+    (box["root"] / "sys/class/drm/card1-HDMI-A-1/status").write_text("connected\n")
+    r = _on(tmp_path, box, conn="HDMI-A-2,HDMI-A-1", source=WALL, audio="off")
+    assert r.returncode == 0, r.stdout + r.stderr
+    screens = json.loads((box["root"] / CONFIG).read_text())["screens"]
+    assert {p: x["video"]["ndi_source"] for p, x in screens.items()} == {
+        "HDMI-A-2": "RESOLUME-SNV (Arena - out1)", "HDMI-A-1": "RESOLUME-SNV (Arena - out2)"}
+    assert {(x["video"]["wall_reserve_ms"], x["audio"]["source"]) for x in screens.values()} == {(40, "off")}
+    assert {x["output"]["mode"] for x in screens.values()} == {"1920x1080@60"}
+    assert "NSTACK_DIR=/usr/lib/nstack" in (box["root"] / DROPIN).read_text(), "the library vcapture has there"
+
+
+PARTS = "wall 60: SONGS-SNV (Arena - bridge) @860x360+0+0; SONGS-SNV (Arena - bridge) @860x360+860+0"
+
+
+def test_a_wall_can_cut_one_source_into_parts(tmp_path):
+    """The owner's idea of 31.12.2026: one picture of the whole composition, each screen shows its third."""
+    import argparse
+    import vdisplay_cambox_grade as g
+    r = _sh('vdisplay_wall_ok "$1" HDMI-A-1,HDMI-A-2 && vdisplay_config_json HDMI-A-1,HDMI-A-2 "$1" off 0,1 full', PARTS)
+    assert r.returncode == 0, r.stderr
+    cfg = json.loads(r.stdout)
+    assert [(x["video"]["ndi_source"], x["video"]["part"], x["video"]["wall_reserve_ms"]) for x in cfg["screens"].values()] == [
+        ("SONGS-SNV (Arena - bridge)", "860x360+0+0", 60), ("SONGS-SNV (Arena - bridge)", "860x360+860+0", 60)]
+    a = argparse.Namespace(source=PARTS, ports="HDMI-A-1,HDMI-A-2", bandwidth="full", sound="off")
+    assert g.config_faults(cfg, a, {0, 1}) == []
+    cfg["screens"]["HDMI-A-2"]["video"]["part"] = "860x360+0+0"
+    assert ["part" in t for t in g.config_faults(cfg, a, {0, 1})] == [True]
+    cfg["screens"]["HDMI-A-2"]["video"]["part"] = "860x360+860+0"
+    cfg["screens"]["HDMI-A-2"]["output"]["card"] = "/dev/dri/card0"
+    assert ["card" in t for t in g.config_faults(cfg, a, {0, 1})] == [True], "dark after the next boot"
+    assert _sh('vdisplay_wall_ok "$1" HDMI-A-1,HDMI-A-2', PARTS.replace("860x360+0+0", "860x360")).returncode == 1
+
+
+def test_the_read_back_asks_each_screen_of_a_wall_for_its_own_source():
+    r = _sh('vdisplay_readback() { echo "$2 <- $3 $4"; }; _vdc_print_rows() { :; }; curl() { return 7; }; DIAL=x LOCAL_TMP=/nonexistent; '
+            '_vdc_readback root cam3 1 "$1"', f"HDMI-A-2,HDMI-A-1|{WALL}|off|housekeeping|full")
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.splitlines() == ["HDMI-A-2 <- RESOLUME-SNV (Arena - out1) off", "HDMI-A-1 <- RESOLUME-SNV (Arena - out2) off"]
+
+
 def test_one_source_may_go_to_several_ports_with_the_sound_on_the_first(tmp_path):
     box = _box(tmp_path)
     (box["root"] / "sys/class/drm/card1-HDMI-A-1/status").write_text("connected\n")
@@ -337,7 +384,7 @@ def _file(rel, text):
     (lambda b: None, {"conn": "HDMI-A-3"}, "HDMI-A-3"),
     (lambda b: None, {"conn": "HDMI-A-1"}, "HDMI-A-1 of cam5 has no monitor"),
     (lambda b: None, {"conn": "HDMI-A-1,HDMI-A-2"}, "HDMI-A-1 of cam5 has no monitor"),
-    (lambda b: (b["root"] / "var/lib/vdisplay/nstack/libnstack.so").unlink(), {}, "libnstack.so is not on"),
+    (lambda b: (b["root"] / "usr/lib/nstack/libnstack.so").unlink(), {}, "libnstack.so is not on"),
     (lambda b: None, {"binary": V.fake_binary("0.0.1")}, "0.0.1"),
     (lambda b: (b["state"] / "eld/0-3").write_text(""), {"audio": "auto"}, "ELD"),
 ])
@@ -513,15 +560,17 @@ def test_a_failed_step_in_the_window_still_leaves_one_owner(tmp_path, mode):
 
 # --- the declarations ---------------------------------------------------------------------------------------
 
-def test_no_real_camera_box_is_switched_on_and_every_one_has_a_row():
+def test_only_cam3_is_switched_on_and_every_camera_box_has_a_row():
     _, boxes = mm.load_facts(SCRIPTS)
-    assert [b for b in CAMS if "vdisplay" in boxes[b]["services"]] == []
+    # the wall of the hall in SNV hangs on cam3 (owner 31.12.2026, dcontroller issue 464)
+    assert [b for b in CAMS if "vdisplay" in boxes[b]["services"]] == ["cam3"]
     for name in CAMS + [b for b in boxes if "vdisplay" in boxes[b]["services"]]:
         r = _sh('vdisplay_screen_row "$1" "$2"', REPO, name)
         assert r.returncode == 0, r.stderr
         conn, src, audio, cpus, bw = r.stdout.rstrip("\n").split("|")
         venue = {"snv": "STRIH-SNV (2ME PGM)", "pp": "STRIH-PP (2ME PGM)"}[boxes[name]["venue"]]
-        assert src == venue and bw == "full"
+        wall = "wall 60: " + "; ".join(f"SONGS-SNV (Arena - bridge) @860x360+{x}+0" for x in (0, 860, 1720))
+        assert src == (wall if name == "cam3" else venue) and bw == "full"
         assert (cpus == "housekeeping") == (name in CAMS)
         # owner 18.12.2026 (vstack#51): besiedka's sound comes over NDI on its HDMI PCM, no dlisten any more
         assert name in CAMS or (conn, audio) == ("HDMI-A-1", "plughw:CARD=PCH,DEV=3"), "besiedka plays the NDI sound"
@@ -538,12 +587,43 @@ def test_no_real_camera_box_is_switched_on_and_every_one_has_a_row():
     ("cam5 | auto | STRIH-SNV (2ME PGM) | hw:CARD=HID,DEV=0 | housekeeping | full\n", "sound"),
     ("cam5 | auto | STRIH-SNV (2ME PGM) | off | 0,3 | full\n", "housekeeping"),
     ("cam5 | auto | STRIH-SNV (2ME PGM) | off | housekeeping | half\n", "bandwidth"),
+    (f"cam5 | auto | {WALL} | off | housekeeping | full\n", "no wall"),
+    (f"cam5 | HDMI-A-1 | {WALL} | off | housekeeping | full\n", "no wall"),
+    (f"cam5 | HDMI-A-1,HDMI-A-2,HDMI-A-3 | {WALL} | off | housekeeping | full\n", "no wall"),
+    (f"cam5 | HDMI-A-1,HDMI-A-2 | {WALL.replace('40', '101')} | off | housekeeping | full\n", "no wall"),
+    (f"cam5 | HDMI-A-1,HDMI-A-2 | {WALL.replace('RESOLUME-SNV (Arena - out2)', 'out2')} | off | housekeeping | full\n", "no wall"),
+    (f"cam5 | HDMI-A-1,HDMI-A-2 | {WALL} | auto | housekeeping | full\n", "sound"),
 ])
 def test_a_bad_row_is_refused_by_name(tmp_path, rows, want):
     (tmp_path / "scripts").mkdir()
     (tmp_path / "scripts/vdisplay-screens.txt").write_text(rows)
     r = _sh('vdisplay_cambox_settings "$1" cam5', tmp_path)
     assert r.returncode == 1 and want in r.stderr, r.stdout + r.stderr
+
+
+def test_a_wall_row_is_accepted(tmp_path):
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "scripts/vdisplay-screens.txt").write_text(f"cam5 | HDMI-A-1,HDMI-A-2 | {WALL} | off | housekeeping | full\n")
+    r = _sh('vdisplay_cambox_settings "$1" cam5', tmp_path)
+    assert r.returncode == 0 and r.stdout == f"HDMI-A-1,HDMI-A-2|{WALL}|off|housekeeping|full\n", r.stderr
+
+
+def test_the_grader_holds_each_screen_of_a_wall_to_its_own_source():
+    import argparse
+    import vdisplay_cambox_grade as g
+    a = argparse.Namespace(source=WALL, ports="HDMI-A-1,HDMI-A-2", bandwidth="full", sound="off")
+
+    def cfg(one, two, ms=40):
+        def screen(src):
+            return {"video": {"ndi_source": src, "bandwidth": "full", "wall_reserve_ms": ms}, "audio": {"source": "off"}}
+        return {"cpus": [0, 1], "screens": {"HDMI-A-1": screen(one), "HDMI-A-2": screen(two)}}
+    out1, out2 = "RESOLUME-SNV (Arena - out1)", "RESOLUME-SNV (Arena - out2)"
+    assert g.config_faults(cfg(out1, out2), a, {0, 1}) == []
+    assert len(g.config_faults(cfg(out2, out1), a, {0, 1})) == 2
+    assert all("wall_reserve_ms" in t for t in g.config_faults(cfg(out1, out2, None), a, {0, 1})) and g.config_faults(cfg(out1, out2, None), a, {0, 1})
+    run = {"RUNCONFIG": json.dumps(cfg(out1, out2)), "API2": ""}
+    a.version, a.want_picture = "1", False
+    assert not [t for _, t in g.running(run, a, cfg(out1, out2)) if "NDI sources" in t]
 
 
 def _facts(tmp_path, *on):
@@ -558,7 +638,7 @@ def _facts(tmp_path, *on):
 def test_one_owner_per_box(tmp_path):
     d = _facts(tmp_path, "cam5", "cam2")
     for name, real, switched in (("cam5", "camera-box", "vdisplay"), ("cam2", "rig", "vdisplay"),
-                                 ("cam3", "camera-box", "camera-box")):
+                                 ("cam1", "camera-box", "camera-box")):
         assert _sh('display_owner "$1"', name, lib=OWNER_LIB).stdout.strip() == real
         assert _sh('display_owner "$1"', name, lib=OWNER_LIB, env={"DISPLAY_OWNER_FACTS": str(d)}).stdout.strip() == switched
     r = _sh("display_owner cam99", lib=OWNER_LIB)
@@ -731,9 +811,9 @@ def test_declared_but_missing_and_undeclared_but_present_fail_and_an_untouched_b
     _tree_with(tmp_path, "cam5")
     box = _box(tmp_path)
     assert "not installed" in _fails(_rows(tmp_path, box))[0]
-    assert _fails(_rows(tmp_path, box, name="cam3")) == []
+    assert _fails(_rows(tmp_path, box, name="cam1")) == []
     assert _on(tmp_path, box).returncode == 0
-    fails = _fails(_rows(tmp_path, box, name="cam3"))
+    fails = _fails(_rows(tmp_path, box, name="cam1"))
     assert len(fails) == 1 and "does not declare vdisplay" in fails[0]
 
 
@@ -809,7 +889,7 @@ def test_the_plan_contacts_nothing_and_shows_the_program(tmp_path):
     assert "root@10.77.9.65" in r.stdout and V.SOURCE in r.stdout and "campw" not in r.stdout
     program = r.stdout.split("----- program -----\n", 1)[1].split("----- end of program -----", 1)[0]
     assert subprocess.run(["bash", "-n"], input=program, text=True, capture_output=True).returncode == 0
-    r, ssh = _cli(tmp_path, _box(tmp_path / "b2") if (tmp_path / "b2").mkdir() is None else None, "--plan", "--box", "cam3")
+    r, ssh = _cli(tmp_path, _box(tmp_path / "b2") if (tmp_path / "b2").mkdir() is None else None, "--plan", "--box", "cam1")
     assert r.returncode == 0 and "does not declare vdisplay" in r.stdout and ssh == "", r.stdout + r.stderr
 
 

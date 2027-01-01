@@ -3,7 +3,7 @@ with the dantesync catch-up for a box that comes back after a roll).
 
 Pure decision tests on scripts/fleet_build_parity_decision.py, then the real
 scripts/fleet-parity-alert-watchdog.sh driven through its seams (no network: every probe, the two
-dantesync scripts, the rig-busy read and the notify are stubs; the obs-fleet resolve / port-probe /
+dantesync scripts and the rig-busy read are stubs; the obs-fleet resolve / port-probe /
 identity seams decide who is home, so nothing reaches the live rig from dev1).
 PP not powered is NORMAL (owner 14.10.2026): an away box is never a page and never blocks a roll.
 """
@@ -101,8 +101,6 @@ class Watchdog(unittest.TestCase):
         busyc = os.path.join(d_, "busy")
         _exe(busyc, "#!/usr/bin/env bash\necho \"$1 $2\" >> '%s/busy.log'\nprintf '{\"busy\": %s}'\n"
              % (d_, "true" if busy == "True" else "false"))
-        notify = os.path.join(d_, "notify.py")
-        _exe(notify, "import sys\nopen('%s/notify.log','a').write(' '.join(sys.argv[1:])+'\\n')\n" % d_)
         lease_dir = os.path.join(d_, "lease")
         if lease:
             os.makedirs(lease_dir)
@@ -112,7 +110,7 @@ class Watchdog(unittest.TestCase):
         env.update({
             "FLEET_PARITY_FETCH_CMD": fetch, "FLEET_PARITY_DSYNC_GATE_CMD": gate,
             "FLEET_PARITY_DSYNC_UPGRADE_CMD": upgrade, "FLEET_PARITY_BUSY_CMD": busyc,
-            "AIRULESET_NOTIFY": notify, "FLEET_PARITY_STATE_FILE": os.path.join(d_, "state"),
+            "FLEET_PARITY_STATE_FILE": os.path.join(d_, "state"),
             "RIG_LEASE_DIR": lease_dir, "OBS_FLEET_RESOLVE_CMD": resolve,
             "OBS_FLEET_STATUS_PROBE_CMD": probe, "OBS_FLEET_IDENTITY_CMD": ident,
         })
@@ -155,24 +153,24 @@ class Watchdog(unittest.TestCase):
         self.assertIn("verdict=OK", r.stderr)
         self.assertIn("away=strih-pp,stream-pp", r.stderr)
         self.assertNotIn("resolume", r.stderr)
-        self.assertEqual(read("notify.log"), "")
+        self.assertNotIn("ALERT", r.stderr)
 
-    def test_a_returning_box_on_an_old_build_pages_after_the_confirm(self):
+    def test_a_returning_box_on_an_old_build_is_said_after_the_confirm(self):
         shas = dict(self.SNV, **{"stream-pp.remote.lan": B})
         up = {"stream-pp.remote.lan": [4455, 8899]}
         r, read, d_ = self.run_pass(shas, self.SNV_HOME, GATE_OK, 0, dry=False, ports=up)
         self.assertIn("verdict=DRIFT", r.stderr)
-        self.assertEqual(read("notify.log"), "", "one pass is not confirmed")
+        self.assertNotIn("ALERT", r.stderr, "one pass is not confirmed")
         r, read, _ = self.run_pass(shas, self.SNV_HOME, GATE_OK, 0, dry=False, state=d_, ports=up)
-        log = read("notify.log")
-        self.assertIn("--dedup-key fleet-parity", log)
-        self.assertIn("stream-pp:" + B[:12], log)
+        alert = [ln for ln in r.stderr.splitlines() if "ALERT: " in ln]
+        self.assertEqual(len(alert), 1, r.stderr)
+        self.assertIn("stream-pp:" + B[:12], alert[0])
 
     def test_a_dantesync_drift_is_caught_up_on_an_idle_rig(self):
         r, read, _ = self.run_pass(self.SNV, self.SNV_HOME, GATE_DRIFT, 20, dry=False)
         self.assertIn("UPGRADE-RAN", read("upgrade.log"), r.stderr)
         self.assertIn("dorovnané", r.stderr)
-        self.assertEqual(read("notify.log"), "")
+        self.assertNotIn("ALERT", r.stderr)
 
     def test_no_catch_up_while_a_box_streams(self):
         r, read, _ = self.run_pass(self.SNV, self.SNV_HOME, GATE_DRIFT, 20, busy="True", dry=False)
@@ -188,12 +186,12 @@ class Watchdog(unittest.TestCase):
         r, read, _ = self.run_pass(self.SNV, self.SNV_HOME, GATE_DRIFT, 20, dry=False)
         self.assertNotIn("strih-pp.remote.lan", read("busy.log"))
 
-    def test_dry_run_never_rolls_or_pages(self):
+    def test_dry_run_never_rolls(self):
         shas = dict(self.SNV, **{"stream-pp.remote.lan": B})
         up = {"stream-pp.remote.lan": [4455, 8899]}
         r, read, d_ = self.run_pass(shas, self.SNV_HOME, GATE_DRIFT, 20, ports=up)
         self.run_pass(shas, self.SNV_HOME, GATE_DRIFT, 20, state=d_, ports=up)
-        self.assertEqual(read("upgrade.log") + read("notify.log"), "")
+        self.assertEqual(read("upgrade.log"), "")
 
 
 if __name__ == "__main__":

@@ -17,7 +17,7 @@ CAM3 (usb)
 CAM5 (usb)
 STRIH-SNV (2ME PGM)
 STRIH-SNV (2ME PVW)
-RESOLUME-SNV (SP-program)
+SONGS-SNV (SP-program)
 === seed-manifest ===
 {
   "mode": "update-only",
@@ -28,8 +28,8 @@ RESOLUME-SNV (SP-program)
     {"sender": "CAM5 (usb)", "input": "NDI cam5", "scene": "Cam 5"},
     {"sender": "STRIH-SNV (2ME PVW)", "input": "NDI 2ME PVW", "scene": "2ME PVW"},
     {"sender": "STRIH-SNV (2ME PGM)", "input": "NDI 2ME PGM (mv)", "scene": "2ME PGM"},
-    {"sender": "RESOLUME-SNV (SP-program)", "input": "cg", "scene": "CG"},
-    {"sender": "RESOLUME-SNV (SP-program)", "input": "CG-obs", "scene": "CG-obs"}
+    {"sender": "SONGS-SNV (SP-program)", "input": "cg", "scene": "CG"},
+    {"sender": "SONGS-SNV (SP-program)", "input": "CG-obs", "scene": "CG-obs"}
   ],
   "outputs": [
     "STRIH-SNV (2ME PGM)",

@@ -120,7 +120,7 @@ def test_both_stream_boxes_get_the_options_from_the_facts_of_obs(box, name, opti
     r = box.install(box=name)
     assert r.returncode == 0, r.stderr
     engine = box.home / ".config/streamer/engine.env"
-    options += ' --people companion,page,dcontroller-page'   # issue 1766: the confirmed press in dcontroller's page is a person
+    options += ' --people companion,page,dcontroller-page,mcontrol-page'   # issue 1766: the confirmed press in dcontroller's page is a person
     options += ' --keep-free-gb 20' + sends + ' --hears "STREAM master L@desk-x" "STREAM master R@desk-x"'   # RX1 and RX2 of OBS, the marker is not sound
     assert "OPTIONS=" + options in engine.read_text().splitlines()
     assert engine.stat().st_mode & 0o777 == 0o600          # it holds the key of the broadcast

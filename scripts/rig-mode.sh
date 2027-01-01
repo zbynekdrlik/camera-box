@@ -140,11 +140,9 @@ RIG_MODE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # orchestrates these + the existing OBS-side tools into scripts/event_assert.py's decision.
 # shellcheck source=scripts/lib/event-assert.sh
 . "$RIG_MODE_DIR/lib/event-assert.sh"
-# #724: EVENT-mode Discord confirmation sender — after the #722 assert phase, ONE Slovak message
-# lands in the owner's Discord thread (pass=confirmation, fail=warning naming what failed). See
-# scripts/lib/event-mode-discord-confirm.sh for the full #724 story.
-# shellcheck source=scripts/lib/event-mode-discord-confirm.sh
-. "$RIG_MODE_DIR/lib/event-mode-discord-confirm.sh"
+# The Slovak summary of the EVENT switch, printed at its end (pass or fail, naming what failed).
+# shellcheck source=scripts/lib/event-mode-note.sh
+. "$RIG_MODE_DIR/lib/event-mode-note.sh"
 # #464: SINGLE SOURCE OF TRUTH for the presenter-aware painter-liveness check (KMS page-flip vs
 # fbdev) — see scripts/lib/presenter-liveness-check.sh for the full #464 story. Mirrors
 # vstack:cambox/src/presenter_kind.rs's "will this run ever touch /dev/fb0?" answer.
@@ -1606,8 +1604,8 @@ _bool_or_failclosed() {
 # qr_screenshot_check.py), hand them to scripts/event_assert.py for the pure decision +
 # aggregation, and set two globals for the caller: EVENT_ASSERT_PASS (0=pass/1=fail, matching
 # event_assert.py's own exit code) and EVENT_ASSERT_SUMMARY (the printed Slovak summary).
-# EVENT_ASSERT_RESULT_JSON is left pointing at the written machine-readable result (consumed by
-# the #724 Discord confirmation). Best-effort collection throughout — an unreachable box or a
+# EVENT_ASSERT_RESULT_JSON is left pointing at the written machine-readable result.
+# Best-effort collection throughout — an unreachable box or a
 # failed sub-check is recorded as a FAILING fact (via _bool_or_failclosed / sentinel values),
 # never silently omitted, so the aggregate decision always reflects the REAL rig state.
 event_mode_assert() {
@@ -1619,10 +1617,9 @@ event_mode_assert() {
   local here; here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
   local facts_json; facts_json="$(mktemp /tmp/event-assert-facts.XXXXXX.json)"
   EVENT_ASSERT_RESULT_JSON="$(mktemp /tmp/event-assert-result.XXXXXX.json)"
-  # #724: the composed Discord confirmation message (Slovak, phone-readable) -- populated by
-  # event_assert.py below, sent by the EVENT-mode caller after this function returns (on BOTH
-  # outcomes).
-  EVENT_ASSERT_DISCORD_MSG_PATH="$(mktemp /tmp/event-assert-discord.XXXXXX.txt)"
+  # #724: the composed Slovak summary -- written by event_assert.py below, printed by the EVENT-mode
+  # caller after this function returns (on BOTH outcomes).
+  EVENT_ASSERT_NOTE_PATH="$(mktemp /tmp/event-assert-note.XXXXXX.txt)"
 
   echo "[#722] EVENT-mode CONTRACT -- gathering the 8-item assert-phase facts (issue 1380: the stream program scene is a report-only line):"
 
@@ -1865,7 +1862,7 @@ event_mode_assert() {
   echo "[#722] running the aggregate decision (scripts/event_assert.py):"
   EVENT_ASSERT_PASS=0
   EVENT_ASSERT_SUMMARY="$(python3 "$here/event_assert.py" --facts "$facts_json" \
-    --result-out "$EVENT_ASSERT_RESULT_JSON" --discord-out "$EVENT_ASSERT_DISCORD_MSG_PATH")" || EVENT_ASSERT_PASS=$?
+    --result-out "$EVENT_ASSERT_RESULT_JSON" --note-out "$EVENT_ASSERT_NOTE_PATH")" || EVENT_ASSERT_PASS=$?
   echo "$EVENT_ASSERT_SUMMARY"
   # issue 1588: the pinned rig apps on every answering box + a live source in every strih camera scene;
   # a FAIL fails this switch and goes on top of the owner's phone message (never stops the switch here).
@@ -1954,7 +1951,7 @@ do_event() {
   echo
   echo "[obs] #257 toggle per-source genlock_burn OFF over WebSocket (no relaunch — the #246 guard):"
   # issue 1410: the burn clear and the mapping enforce reach strih too, so an unreachable strih made
-  # them return non-zero and ended EVENT before the contract and the Discord confirmation. Same
+  # them return non-zero and ended EVENT before the contract and the summary. Same
   # record-and-fold shape: the loops inside still clear every reachable box, the rc reaches the exit.
   local _burn_rc=0 _ndimap_rc=0
   toggle_burn event || _burn_rc=$?
@@ -1983,8 +1980,8 @@ do_event() {
   echo
   echo "===== [#722] EVENT-mode CONTRACT — the full machine-checkable assert phase ====="
   event_mode_assert
-  camera_test_settings_restore_discord_note "${EVENT_ASSERT_DISCORD_MSG_PATH:-}"
-  bkshading_relay_mode_discord_note "${EVENT_ASSERT_DISCORD_MSG_PATH:-}" "$_relay_rc"
+  camera_test_settings_restore_note "${EVENT_ASSERT_NOTE_PATH:-}"
+  bkshading_relay_mode_note "${EVENT_ASSERT_NOTE_PATH:-}" "$_relay_rc"
   # issue 1410: the owner reads this on the phone, so a failed OBS-box step goes on top of it (the run
   # exits non-zero below) instead of a confirmation that reads clean. Plain Slovak, no commands.
   local _obs_failed=""
@@ -1993,14 +1990,14 @@ do_event() {
   [ "$_ndimap_rc" -eq 0 ] || _obs_failed="${_obs_failed:+$_obs_failed, }nastavenie NDI kamier na strihu"
   [ "$_jxsmap_rc" -eq 0 ] || _obs_failed="${_obs_failed:+$_obs_failed, }nastavenie JPEG XS kamier na strihu"
   [ "$_irq_rc" -eq 0 ] || _obs_failed="${_obs_failed:+$_obs_failed, }odloženie pravidelnej kontroly sieťovky"
-  [ -z "$_obs_failed" ] || event_mode_discord_note_add "${EVENT_ASSERT_DISCORD_MSG_PATH:-}" "⚠️ Prepnutie do EVENT: na OBS boxoch sa nepodarilo: ${_obs_failed}. Niektorý OBS box (strih, stream alebo imag) asi nebol dosiahnuteľný. Ostatné kroky prepnutia prebehli, výsledok kontroly je nižšie. Napíš Claudovi, nech to skontroluje." top
+  [ -z "$_obs_failed" ] || event_mode_note_add "${EVENT_ASSERT_NOTE_PATH:-}" "⚠️ Prepnutie do EVENT: na OBS boxoch sa nepodarilo: ${_obs_failed}. Niektorý OBS box (strih, stream alebo imag) asi nebol dosiahnuteľný. Ostatné kroky prepnutia prebehli, výsledok kontroly je nižšie. Napíš Claudovi, nech to skontroluje." top
   echo "=================================================================================="
   echo
-  # #724: send the Discord confirmation on BOTH outcomes (pass=confirmation, fail=warning naming
-  # what failed) — UNCONDITIONALLY, before the exit below, never gated on EVENT_ASSERT_PASS.
-  echo "[#724] posting the EVENT-mode Discord confirmation to the owner's thread:"
-  event_mode_discord_confirm_send "$(cat "$EVENT_ASSERT_DISCORD_MSG_PATH" 2>/dev/null || echo "$EVENT_ASSERT_SUMMARY")"
-  rm -f "$EVENT_ASSERT_DISCORD_MSG_PATH" "$EVENT_ASSERT_RESULT_JSON" 2>/dev/null || true
+  # The summary on BOTH outcomes (issue 724), before the exit below; printed, never sent (issue 1778).
+  echo "[#724] EVENT-mode summary:"
+  cat "$EVENT_ASSERT_NOTE_PATH" 2>/dev/null || echo "$EVENT_ASSERT_SUMMARY"
+  echo
+  rm -f "$EVENT_ASSERT_NOTE_PATH" "$EVENT_ASSERT_RESULT_JSON" 2>/dev/null || true
   echo
   # #868: fold the recorded cam-side restore failure (and, issue 1407, the relay step's; issue 1410,
   # the stray-recording guard's, the burn clear's and the mapping enforce's) into the final verdict —
@@ -2038,11 +2035,7 @@ main() {
   local mode="${1:-}"
   case "$mode" in
     test)      do_test ;;
-    event)
-      # issue 1591: our own switch never pages as an on-air OBS change (do_event exits by itself).
-      rig_own_switch_mark 900 || echo "WARNING: could not mark the EVENT switch (issue 1591)" >&2
-      trap 'rig_own_switch_mark 0 || true' EXIT
-      do_event ;;
+    event)     do_event ;;
     -h|--help) usage; exit 0 ;;
     *) echo "ERROR: mode must be 'test' or 'event' (got '${mode}')" >&2; usage >&2; exit 2 ;;
   esac

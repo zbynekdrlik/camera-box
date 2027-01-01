@@ -43,7 +43,7 @@ module, because nothing forced the None-path to be exercised until a real RPC hi
    check — never fold None into the existing empty-collection branch, since that would silently
    convert a real gather failure into a false PASS.
 4. **When a per-item value can go unreadable (not just per-facet), consider naming it in the
-   printed/Discord summary** — see `pixel_proof_detail()` for the pattern: sort the unreadable
+   printed summary** — see `pixel_proof_detail()` for the pattern: sort the unreadable
    keys, add a `"facet unreadable: <keys>"` string to `main()`'s `details` dict via
    `details.setdefault(item_name, detail)` so an operator can tell "we couldn't check this" apart
    from "a QR is actually live" without reading a traceback.

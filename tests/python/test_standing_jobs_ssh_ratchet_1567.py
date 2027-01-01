@@ -58,7 +58,7 @@ def _calls():
 def test_the_walk_sees_the_standing_jobs():
     names = {p.relative_to(SCRIPTS).as_posix() for p in _standing_files()}
     assert {"fleet-parity-alert-watchdog.sh", "lib/watchdog-common.sh"} <= names
-    assert len(names) > 30, len(names)
+    assert len(names) > 25, len(names)   # 29 since issue 1778 took the Discord jobs away
 
 
 def test_no_standing_job_gains_an_ssh_call():

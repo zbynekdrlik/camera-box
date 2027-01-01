@@ -45,7 +45,7 @@
 #   rig_pin_conformance_gate HERE CAM_PW STRIH STRIH_USER STRIH_PW STREAM STREAM_USER STREAM_PW [OBS_PW]
 #       -> the rows; rc 0 = every row PASS / NOTE, 1 = a FAIL. Never exits the caller.
 #   rig_pin_conformance_event_check HERE -> rig-mode EVENT: runs the gate with rig-mode's names and, on
-#       a FAIL, sets EVENT_ASSERT_PASS=1 and puts one Slovak line on top of the Discord confirmation.
+#       a FAIL, sets EVENT_ASSERT_PASS=1 and puts one Slovak line on top of the EVENT summary.
 # Seams (tests): RIG_PIN_CAMERA_BOX_ACCEPT (the accepted camera-box versions), RIG_PIN_SCENE_FACTS (a
 # gathered scene-facts JSON instead of the obs-websocket read), STRIH_BOXES_DIR (the fact files).
 
@@ -344,7 +344,7 @@ rig_pin_conformance_gate() {
 
 # rig_pin_conformance_event_check HERE -> the EVENT switch's call (rig-mode.sh, inside the EVENT-assert
 # phase, after the contract's own verdict): a FAIL fails the EVENT switch (EVENT_ASSERT_PASS=1) and puts
-# one Slovak line ON TOP of the owner's Discord confirmation. PASS or FAIL, the black scenes of cameras
+# one Slovak line ON TOP of the EVENT summary. PASS or FAIL, the black scenes of cameras
 # that answer outside the layout get one line at the END (ROZHODNUTE 11.12.2026: noted, never failed, but
 # a wrong layout must be visible). Always returns 0.
 rig_pin_conformance_event_check() {
@@ -354,8 +354,8 @@ rig_pin_conformance_event_check() {
     "${OBS_WS_PASSWORD:-}")" || rc=$?
   printf '%s\n' "$out"
   layout="$(printf '%s\n' "$out" | python3 "$here/rig_pin_conformance.py" layout 2>/dev/null)" || layout=""
-  if [ -n "$layout" ] && declare -F event_mode_discord_note_add >/dev/null; then
-    event_mode_discord_note_add "${EVENT_ASSERT_DISCORD_MSG_PATH:-}" "$layout" end || true
+  if [ -n "$layout" ] && declare -F event_mode_note_add >/dev/null; then
+    event_mode_note_add "${EVENT_ASSERT_NOTE_PATH:-}" "$layout" end || true
   fi
   [ "$rc" -ne 0 ] || return 0
   # shellcheck disable=SC2034  # the EVENT verdict rig-mode.sh folds into its exit
@@ -363,8 +363,8 @@ rig_pin_conformance_event_check() {
   echo "WARNING issue 1588: the rig pin conformance gate FAILED (the FAIL rows above) -- EVENT mode exits non-zero; its RESULT line reads CONTRACT FAILED for this gate too." >&2
   note="$(printf '%s\n' "$out" | python3 "$here/rig_pin_conformance.py" phone 2>/dev/null)" || note=""
   [ -n "$note" ] || note="⚠️ Kontrola verzií v rigu (pin) ZLYHALA. Rig NIE JE pripravený na event. Napíš Claudovi, nech to skontroluje."
-  if declare -F event_mode_discord_note_add >/dev/null; then
-    event_mode_discord_note_add "${EVENT_ASSERT_DISCORD_MSG_PATH:-}" "$note" top || true
+  if declare -F event_mode_note_add >/dev/null; then
+    event_mode_note_add "${EVENT_ASSERT_NOTE_PATH:-}" "$note" top || true
   fi
   return 0
 }

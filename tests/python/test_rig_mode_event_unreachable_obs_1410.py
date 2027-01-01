@@ -3,13 +3,13 @@
 On 11.10.2026 strih-snv (10.77.9.202) was powered off when the owner asked for EVENT mode. The
 stray-recording guard got `OSError: [Errno 113] No route to host`, and rig-mode.sh called it bare
 under `set -euo pipefail`, so EVENT ended there: the cam2 painter stop, the relay start, the
-program-audio stop, the burn clear, the EVENT contract and the Discord confirmation never ran. The
+program-audio stop, the burn clear, the EVENT contract and the summary never ran. The
 burn clear (`toggle_burn event`) and the strih NDI-mapping enforce also reach strih and return its
 rc, so with only the guard fixed EVENT would still end at the burn step.
 
 Every one of those three steps now gets the issue-868 / issue-1407 record-and-fold shape: the rc is
 recorded, a named WARNING goes to stderr, every later step runs, each failure has its own RESULT
-line, the run exits non-zero even when the contract passes, and the owner's Discord confirmation
+line, the run exits non-zero even when the contract passes, and the EVENT summary
 carries one plain-Slovak line on top so the phone never reads "clean" for a failed run.
 
 These tests RUN the real EVENT body through the issue-1407 harness (tests/python/
@@ -32,7 +32,7 @@ FAIL_FIRST_CAM_SSH = (
 
 # the EVENT steps that must run after the stray-recording guard, in this order
 AFTER_GUARD = ("cam_ssh", "toggle_burn event", "enforce_strih_ndi_mapping", "print_genlock_relaunch_note event",
-               "event_mode_assert", "event_mode_discord_confirm_send")
+               "event_mode_assert")
 
 
 def _results(proc):
@@ -77,7 +77,7 @@ def test_failed_stray_guard_alone_with_a_passing_contract_still_exits_nonzero(tm
     assert sent.splitlines()[0].startswith("⚠️") and "nahrávok" in sent.splitlines()[0], sent
 
 
-def test_failed_burn_clear_alone_still_runs_the_mapping_the_contract_and_discord(tmp_path):
+def test_failed_burn_clear_alone_still_runs_the_mapping_the_contract_and_the_summary(tmp_path):
     proc, ran, _boxes, sent = _run(tmp_path, "event", extra=FAIL_BURN)
     assert proc.returncode == 1, proc.stdout + proc.stderr
     _ran_in_order(ran, AFTER_GUARD)
@@ -89,7 +89,7 @@ def test_failed_burn_clear_alone_still_runs_the_mapping_the_contract_and_discord
     assert "imag" in sent.splitlines()[0], sent
 
 
-def test_failed_ndi_mapping_alone_still_runs_the_contract_and_discord(tmp_path):
+def test_failed_ndi_mapping_alone_still_runs_the_contract_and_the_summary(tmp_path):
     proc, ran, _boxes, sent = _run(tmp_path, "event", extra=FAIL_MAP)
     assert proc.returncode == 1, proc.stdout + proc.stderr
     _ran_in_order(ran, AFTER_GUARD)

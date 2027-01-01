@@ -56,6 +56,15 @@ def screens(cfg):
     return out
 
 
+def declared_screens(source, ports):
+    """{port: (source, wall_reserve_ms, part)} of a row's source field: one source for every port, or
+    `wall MS: A; B`, where `A @WxH+X+Y` is only that part of A's picture."""
+    if not source.startswith("wall "):
+        return dict.fromkeys(ports, (source, None, None))
+    head, _, names = source.partition(": ")
+    return dict(zip(ports, ((n.partition(" @")[0], int(head[5:]), n.partition(" @")[2] or None) for n in names.split("; "))))
+
+
 def cores(text):
     out = set()
     for part in text.replace(" ", ",").split(","):
@@ -83,10 +92,21 @@ def config_faults(cfg, a, hk):
     ports = sorted(got) if a.ports == "auto" else a.ports.split(",")
     if sorted(got) != sorted(ports) or (a.ports == "auto" and len(got) != 1):
         out.append(f"ports {', '.join(sorted(got)) or 'none'} (declared {a.ports})")
+    want_of = declared_screens(a.source, ports)
     for n, port in enumerate(ports):
         src, sound, pcm, bw = got.get(port, (None,) * 4)
-        if src != a.source or bw != a.bandwidth:
-            out.append(f"{port} shows {src!r} at {bw} (declared {a.source!r} at {a.bandwidth})")
+        want_src, want_ms, want_part = want_of[port]
+        if src != want_src or bw != a.bandwidth:
+            out.append(f"{port} shows {src!r} at {bw} (declared {want_src!r} at {a.bandwidth})")
+        screen = ((cfg or {}).get("screens") or {}).get(port, {})
+        video, card = screen.get("video") or {}, (screen.get("output") or {}).get("card", "auto")
+        if card != "auto":
+            out.append(f"{port} card {card} (its number changes from boot to boot: auto)")
+        ms = video.get("wall_reserve_ms")
+        if video.get("part") != want_part:
+            out.append(f"{port} part {video.get('part')} (declared {want_part})")
+        if ms != want_ms:
+            out.append(f"{port} wall_reserve_ms {ms} (declared {want_ms})")
         want = "off" if a.sound == "off" or n else "ndi"
         if sound != want or (want == "ndi" and a.sound != "auto" and pcm != a.sound):
             out.append(f"{port} sound {sound} on {pcm} (declared {a.sound if not n else 'off'})")
@@ -142,7 +162,7 @@ def running(got, a, cfg):
     run = load(got.get("RUNCONFIG", ""))
     live = screens(run)
     names = sorted({str(v[0]) for v in live.values()})
-    if len(names) > 1:
+    if len(names) > 1 and not a.source.startswith("wall "):
         rows.append(("FAIL", f"{len(names)} NDI sources run ({clean(', '.join(names))}): more than one costs captured frames until vdisplay "
                              "has its fps backoff (vstack issue 51); --apply puts the declared one back"))
     elif run != cfg:

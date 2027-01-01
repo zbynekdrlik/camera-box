@@ -62,6 +62,19 @@ def test_playing_another_output_than_pinned_fails(tmp_path):
     assert rows[0].startswith("FAIL (vestibule)") and "not its pinned 'Blackmagic'" in rows[0], rows
 
 
+def test_a_screen_that_went_off_is_a_note_1441(tmp_path):
+    """strih-pp, 30.12.2026 (dstack#733): with its screen off ALSA calls the output `HDMI <n>`; dlisten keeps playing."""
+    off = dict(GOOD, line="HDA NVidia, HDMI 1 [alsa:hw:CARD=NVidia,DEV=7] (48000 Hz): audio flowing, depth 8.0 ms")
+    rows = _grade(tmp_path, off)
+    assert len(rows) == 1 and rows[0].startswith("NOTE (vestibule)") and "screen of 'Blackmagic' is off" in rows[0], rows
+
+
+def test_a_screen_that_went_off_hides_no_other_fault_1441(tmp_path):
+    off = dict(GOOD, line="HDA NVidia, HDMI 1 [alsa:hw:CARD=NVidia,DEV=7] (48000 Hz): audio flowing, depth 8.0 ms")
+    rows = _grade(tmp_path, off, dict(off, underruns=3))
+    assert rows[0].startswith("FAIL (vestibule)") and "underruns rose 0 -> 3" in rows[0], rows
+
+
 def test_rising_underruns_fail(tmp_path):
     rows = _grade(tmp_path, GOOD, dict(GOOD, underruns=3))
     assert rows[0].startswith("FAIL (vestibule)") and "underruns rose 0 -> 3" in rows[0], rows

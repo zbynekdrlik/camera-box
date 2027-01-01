@@ -6,8 +6,9 @@
 #              MEDIABOX_SERVICES names `vdisplay` (scripts/lib/display-owner.sh).
 #   ports      the DRM connector (HDMI-A-1), several for the SAME source (HDMI-A-1,HDMI-A-2; a camera box only),
 #              or auto = the one port with a monitor (a camera box only). A port without a monitor is refused.
-#   NDI source the exact name. ONE per box: a second one costs a camera box captured frames until vstack ships
-#              vdisplay's fps backoff.
+#   NDI source the exact name. ONE per box: a second one costs a camera box captured frames (vstack issue 51).
+#              Or a WALL, `wall MS: NAME; NAME; NAME`: one source per named port, in their order, all changing their
+#              pictures together, MS = vdisplay's wall_reserve_ms. `NAME @WxH+X+Y` = only that part of the picture. 1920x1080@60, no sound (dcontroller issue 464).
 #   sound      off | auto (the first port's own HDMI PCM, EDID == ELD) | an ALSA PCM id
 #   cpus       housekeeping (every camera box: never the capture core or the capture-IRQ core) | all | a list
 #   bandwidth  full | preview
@@ -17,7 +18,8 @@
 mediabox-besiedka-snv | HDMI-A-1 | STRIH-SNV (2ME PGM) | plughw:CARD=PCH,DEV=3 | 0,1 | full
 cam1 | auto | STRIH-PP (2ME PGM) | off | housekeeping | full
 cam2 | auto | STRIH-SNV (2ME PGM) | off | housekeeping | full
-cam3 | auto | STRIH-SNV (2ME PGM) | off | housekeeping | full
+# cam3: the three screens of the wall in the hall, from Arena (owner 31.12.2026, dcontroller issue 464).
+cam3 | HDMI-A-1,HDMI-A-2,HDMI-A-3 | wall 60: SONGS-SNV (Arena - bridge) @860x360+0+0; SONGS-SNV (Arena - bridge) @860x360+860+0; SONGS-SNV (Arena - bridge) @860x360+1720+0 | off | housekeeping | full
 cam4 | auto | STRIH-PP (2ME PGM) | off | housekeeping | full
 cam5 | auto | STRIH-SNV (2ME PGM) | off | housekeeping | full
 cam6 | auto | STRIH-PP (2ME PGM) | off | housekeeping | full

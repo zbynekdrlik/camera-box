@@ -1825,13 +1825,14 @@ strih_lx_rig_nic() {
 # The issue-1411 notebook is AMD (Ryzen 7 250): no intel-rapl-mmio zone and no x86_pkg_temp, so the read
 # is empty (this prints the 55 W floor), the envelope oneshot logs "no zone" and exits 0, and the guard holds.
 strih_lx_pl1_watts() {
-  local fw_uw="${1-}" baked="${2-}" best=55 fw_w
+  local fw_uw="${1-}" baked="${2-}" best=55 fw_w limit
   if [ -n "${STRIH_LX_PL1_W:-}" ]; then
     printf '%s' "$STRIH_LX_PL1_W"
     return 0
   fi
-  if [ "${STRIH_POWER_LIMIT_W:-none}" != none ]; then
-    printf '%s' "$STRIH_POWER_LIMIT_W"
+  limit="$(strih_box_fact STRIH_POWER_LIMIT_W)" || return 1
+  if [ "$limit" != none ]; then
+    printf '%s' "$limit"
     return 0
   fi
   if [[ "$fw_uw" =~ ^[0-9]+$ ]]; then
@@ -1859,6 +1860,31 @@ strih_lx_baked_pl1_watts() {
     esac
   done
   return 0
+}
+
+# strih_lx_power_limit_verdict UNIT_ENVIRONMENT -> `OK|..` or `FAIL|..`: is the limit in imag-power-envelope.service the
+# one of the box file (issue 1753)? A box whose file says `none` keeps whatever the setup took from the firmware.
+strih_lx_power_limit_verdict() {
+  local limit baked
+  limit="$(strih_box_fact STRIH_POWER_LIMIT_W)" || { printf 'FAIL|the box fact STRIH_POWER_LIMIT_W cannot be read'; return 0; }
+  baked="$(strih_lx_baked_pl1_watts "${1-}")"
+  if [ "$limit" = none ]; then
+    printf 'OK|no limit in the box file, the unit has %s W' "${baked:-no}"
+  elif [ "$baked" = "$limit" ]; then
+    printf 'OK|the unit has the %s W of the box file' "$limit"
+  else
+    printf 'FAIL|the unit has %s W, the box file says %s W' "${baked:-no}" "$limit"
+  fi
+}
+
+# strih_lx_power_limit_grade_here -> the row of verify-strih.sh, through its ok/bad. Always rc 0.
+strih_lx_power_limit_grade_here() {
+  local row
+  row="$(strih_lx_power_limit_verdict "$(systemctl show -p Environment --value imag-power-envelope.service 2>/dev/null || true)")"
+  case "$row" in
+    OK\|*) ok "(power-limit) ${row#*|}" ;;
+    *) bad "(power-limit) ${row#*|} -- re-run setup-strih.sh step 11" ;;
+  esac
 }
 
 # strih_lx_pl1_stepdown_watts -> the power-envelope guard's thermal STEP-DOWN wattage on strih-snv (the

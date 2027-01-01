@@ -437,7 +437,7 @@ strih_home_ownership_grade "$USER_HOME"   # issue 1412: a root-owned ~/.config l
 if WHY="$(obs_box_step_applies 3-nvenc)"; then   # issue 1412: the stream role grades its own encoder
 { ffmpeg -hide_banner -encoders 2>/dev/null; cat "$LOG" 2>/dev/null; } | strih_lx_nvenc_available_ok && ok "NVENC encoder available" || bad "NVENC encoder not available"; obs_box_strih_profile_grade "${USER_HOME}/.config/obs-studio/basic/profiles/$(strih_lx_obs_profile)"; obs_box_stream_audio_sync_grade "$HERE"
 else obs_box_stream_encoder_grade "${USER_HOME}/.config/obs-studio/basic/profiles/$(strih_lx_obs_profile)"; obs_box_stream_dev_grade "$HERE"; obs_box_stream_audio_sync_grade "$HERE"; obs_box_stream_restreamer_host_grade; fi
-obs_box_dleg_grade_report "${STRIH_LX_USER:-newlevel}" "$(strih_box_loaded_name)"   # issue 1640: the Dante programs run in dleg.slice; its weight: issue 1710
+obs_box_dleg_grade_report "${STRIH_LX_USER:-newlevel}" "$(strih_box_role)"   # issue 1640: the Dante programs run in dleg.slice; its weight: issue 1710
 obs_box_dmdns_grade_report "${HERE}/.."   # issue 1670: one Dante name service for the box
 obs_box_lease_host_grade   # issue 1474: dev1 (the rig-lease host) resolves on the box and answers 200
 
@@ -980,6 +980,7 @@ while IFS='|' read -r _bl_item _bl_state _bl_detail; do
     bad "(baseline:${_bl_item}) ${_bl_detail} -- re-run setup-strih.sh step $([ "$_bl_item" = timezone ] && echo 1 || echo 11) (the shared OBS-box baseline) and reboot"
   fi
 done < <(obs_box_baseline_verdict <<<"$BASELINE_FACTS" || true)
+strih_lx_power_limit_grade_here   # issue 1753: the power limit in the unit is the one of the box file
 CRASH_DIR_V="${STRIH_CRASH_DIR:-/var/crash}"
 CRASH_REPORTS_V="$(obs_box_crash_reports_count "$CRASH_DIR_V")"
 if [ "$CRASH_REPORTS_V" != 0 ]; then
