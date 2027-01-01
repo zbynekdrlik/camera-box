@@ -1,0 +1,301 @@
+"""Issue 1791 -- a computer installs the pinned version of its programs itself, and goes back when one is not well.
+
+The whole run of scripts/mediabox_install.py is real: the bundles are real archives fetched by curl from a folder, and the
+program and dcontroller answer over HTTP. Only scripts/mediabox-install-rows.sh of a test bundle is a stand-in, which
+does to the "computer" what the real installers do: the link of the program, and what it then says of itself.
+"""
+import hashlib
+import io
+import json
+import os
+import subprocess
+import sys
+import tarfile
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO / "scripts"))
+import mediabox_install as mi  # noqa: E402
+
+FREE = {"stream": {"live": "no"}, "recording": {"active": False}}
+OK_ROWS = ["OK|(vswitcher-release) v1.2.0, every file as released", "NOTE|(vswitcher-state) vswitcher is chosen"]
+STATUS = {"version": "1.2.0", "state": "on", "health": "ok", "problems": []}
+
+
+# --- the decisions ----------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("program,state,free", [
+    ("vswitcher", FREE, True),
+    ("vswitcher", {**FREE, "stream": {"live": "yes"}}, False),
+    ("vswitcher", {**FREE, "stream": {"live": "unknown"}}, False),
+    ("vswitcher", {**FREE, "recording": {"active": True}}, False),
+    ("vswitcher", {}, False),
+    ("vswitcher", None, False),
+    ("streamer", {"broadcast": {"on": False}, "recording": {"on": False}}, True),
+    ("streamer", {"broadcast": {"on": True}, "recording": {"on": False}}, False),
+    ("streamer", {"broadcast": {"on": False}, "recording": {"on": True}}, False),
+    ("streamer", {"broadcast": {"on": None}, "recording": {"on": False}}, False),
+    ("streamer", FREE, False),
+])
+def test_only_a_program_that_plainly_says_so_is_free(program, state, free):
+    assert (mi.not_free(program, state) is None) is free
+
+
+@pytest.mark.parametrize("change,rows,cameras,said", [
+    ({}, OK_ROWS, ["cam2"], None),
+    ({"version": "1.1.0"}, OK_ROWS, ["cam2"], "it runs 1.1.0, not 1.2.0"),
+    ({"state": "off"}, OK_ROWS, ["cam2"], "it is off"),
+    ({"health": "warning", "problems": ["no clock"]}, OK_ROWS, ["cam2"], "it says warning: no clock"),
+    ({}, OK_ROWS, [], "no picture from cam2"),
+    ({}, [], ["cam2"], "its files were not graded"),
+    ({}, [*OK_ROWS, "FAIL|(vswitcher-config) not as the facts say"], ["cam2"], "(vswitcher-config) not as the facts say"),
+    ({}, [*OK_ROWS, "FAIL|(intercom-picture) another program's row"], ["cam2"], None),
+])
+def test_well_is_version_state_health_files_and_the_cameras_it_had(change, rows, cameras, said):
+    assert mi.not_well("vswitcher", "1.2.0", {**STATUS, **change}, rows, ["cam2"], cameras) == said
+
+
+def test_no_status_is_not_well_but_a_program_that_is_off_is_judged_by_its_files():
+    assert mi.not_well("vswitcher", "1.2.0", None, OK_ROWS) == "no status"
+    assert mi.not_well("vswitcher", "1.2.0", None, OK_ROWS, chosen=False) is None
+
+
+@pytest.mark.parametrize("want,runs,good,refused,what", [
+    ("1.2.0", "1.1.0", "old", [], "switch"),
+    ("1.1.0", "1.2.0", "old", [], "switch"),       # a pin that goes back is followed too
+    ("1.2.0", "1.1.0", None, [], "none"),
+    ("1.2.0", "1.1.0", "old", ["1.2.0"], "none"),
+    ("1.3.0", "1.1.0", "old", ["1.2.0"], "switch"),
+    ("1.2.0", "1.2.0", "old", [], "mark"),
+    ("1.2.0", "1.2.0", "new", [], "none"),
+    (None, "1.2.0", "old", [], "none"),
+])
+def test_what_one_run_does(want, runs, good, refused, what):
+    assert mi.step("vswitcher", want, runs, "new", good, refused)[0] == what
+
+
+# --- a whole run ------------------------------------------------------------------------------------------------
+
+ROWS = """#!/usr/bin/env bash
+set -euo pipefail
+here="$(cd "$(dirname "$0")/.." && pwd)"
+v="$(sed -n 's/^VSWITCHER_RELEASE_TAG=//p' "$here/scripts/vswitcher-release.pin")"
+[ "$3" = strih-test ]
+if [ "$1" = install ]; then
+  echo "$v" >> "$FAKE/installs"
+  [ -f "$VSWITCHER_RELEASE_CACHE/$v/vswitcher-$v-linux-amd64.tar.zst" ]
+  ln -sfn "vswitcher-$v" "$5/.local/lib/vswitcher"
+  [ ! -f "$FAKE/dies-$v" ] || { kill -9 "$PPID"; exit 1; }
+  [ ! -f "$FAKE/fails-$v" ] || exit 1
+else
+  echo "OK|(vswitcher-release) $v, every file as released"
+fi
+"""
+
+
+class Computer:
+    def __init__(self, tmp_path, monkeypatch):
+        self.dir, self.offer, self.home = tmp_path, tmp_path / "offer", tmp_path / "home"
+        self.calls, self.state, self.may = [], json.loads(json.dumps(FREE)), {"may": True, "why": ""}
+        self.sick = set()
+        for d in (self.offer, self.home / ".local/lib", self.home / ".config/systemd/user/default.target.wants"):
+            d.mkdir(parents=True)
+        (self.home / ".config/systemd/user/default.target.wants/vswitcher.target").symlink_to("../vswitcher.target")
+        self.link = self.home / ".local/lib/vswitcher"
+        self.server = HTTPServer(("127.0.0.1", 0), self._handler())
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.url = f"http://127.0.0.1:{self.server.server_port}"
+        (tmp_path / "machine.json").write_text('{"name": "strih-test"}')
+        (tmp_path / "install.json").write_text(json.dumps({"bundle": self.offer.as_uri(), "may_change": self.url + "/may"}))
+        monkeypatch.setenv("FAKE", str(tmp_path))
+        for name, value in {
+            "STATE": tmp_path / "state", "RUN": tmp_path / "run", "CONFIG": tmp_path / "install.json",
+            "MACHINE": tmp_path / "machine.json", "HOME": str(self.home), "WELL_WITHIN_S": 0.3, "WELL_FOR_S": 0.05,
+            "LOOK_S": 0.05, "PROGRAMS": {"vswitcher": {"url": self.url, "target": "vswitcher.target"}},
+        }.items():
+            monkeypatch.setattr(mi, name, value)
+
+    def _handler(self):
+        computer = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def answer(self, data, code=200):
+                self.send_response(code)
+                self.end_headers()
+                self.wfile.write(json.dumps(data).encode())
+
+            def do_GET(self):
+                runs = os.readlink(computer.link).removeprefix("vswitcher-v")
+                if self.path == "/api/status":
+                    self.answer({**STATUS, "version": runs, "health": "error" if runs in computer.sick else "ok"})
+                elif self.path == "/api/v1/state":
+                    self.answer(computer.state)
+                elif self.path == "/api/v1/cameras":
+                    self.answer([{"camera": "cam2", "signal": "ok"}])
+                elif self.path == "/may/strih-test":
+                    self.answer(computer.may)
+                else:
+                    self.answer({}, 404)
+
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                computer.calls.append((self.path, body))
+                self.answer({"lease": "L1"} if self.path.endswith("/take") else {"given": True})
+        return Handler
+
+    def release(self, version):
+        """Offer a bundle that pins VERSION; its archive is already in the cache, the test needs no network."""
+        name = f"vswitcher-v{version}-linux-amd64.tar.zst"
+        archive = mi.STATE / "archives/vswitcher" / f"v{version}" / name
+        archive.parent.mkdir(parents=True, exist_ok=True)
+        archive.write_text(version)
+        commit = hashlib.sha1(version.encode()).hexdigest()
+        pin = (f"VSWITCHER_RELEASE_TAG=v{version}\n"
+               f"VSWITCHER_LINUX_AMD64_SHA256={hashlib.sha256(version.encode()).hexdigest()}\n")
+        files = {"BUNDLE.json": json.dumps({"commit": commit}), "scripts/vswitcher-release.pin": pin,
+                 "scripts/mediabox-install-rows.sh": ROWS}
+        with tarfile.open(self.offer / mi.BUNDLE, "w:gz") as tar:
+            for path, text in files.items():
+                info = tarfile.TarInfo(path)
+                info.size = len(text)
+                tar.addfile(info, io.BytesIO(text.encode()))
+        sha = hashlib.sha256((self.offer / mi.BUNDLE).read_bytes()).hexdigest()
+        (self.offer / f"{mi.BUNDLE}.sha256").write_text(f"{sha}  {mi.BUNDLE}\n")
+        return commit
+
+    def run(self, *args):
+        rc = mi.main(list(args))
+        return rc, json.loads((mi.RUN / "last.json").read_text())["programs"].get("vswitcher")
+
+    def installs(self):
+        f = self.dir / "installs"
+        return f.read_text().split() if f.exists() else []
+
+
+@pytest.fixture
+def computer(tmp_path, monkeypatch):
+    c = Computer(tmp_path, monkeypatch)
+    c.link.symlink_to("vswitcher-v1.1.0")
+    c.release("1.1.0")
+    assert c.run()[1]["result"] == "good"
+    assert c.installs() == [] and c.calls == []
+    yield c
+    c.server.shutdown()
+
+
+def test_a_new_version_is_installed_under_a_hold_that_is_given_back(computer):
+    computer.release("1.2.0")
+    rc, said = computer.run()
+    assert (rc, said["result"], said["runs"]) == (0, "done", "1.2.0")
+    assert [path for path, _ in computer.calls] == ["/may/strih-test/take", "/may/give"]
+    assert computer.calls[0][1]["who"] == "zbynekdrlik/mediabox" and computer.calls[1][1] == {"lease": "L1"}
+    assert computer.run()[1]["why"] == "right"
+    assert computer.installs() == ["v1.2.0"]
+
+
+@pytest.mark.parametrize("fault", ["sick", "fails"])
+def test_a_version_that_is_not_well_goes_back_by_itself_and_is_not_tried_again(computer, fault):
+    computer.release("1.2.0")
+    if fault == "sick":
+        computer.sick.add("1.2.0")
+    else:
+        (computer.dir / "fails-v1.2.0").touch()
+    rc, said = computer.run()
+    assert (rc, said["result"], said["runs"]) == (1, "back", "1.1.0")
+    assert computer.calls[-1][0] == "/may/give"
+    rc, said = computer.run()
+    assert (rc, said["result"]) == (0, "none") and "not tried again" in said["why"]
+    assert computer.installs() == ["v1.2.0", "v1.1.0"]
+    computer.release("1.3.0")
+    assert computer.run()[1]["result"] == "done"
+
+
+def test_when_the_way_back_is_not_well_either_it_says_so(computer):
+    computer.release("1.2.0")
+    computer.sick |= {"1.1.0", "1.2.0"}
+    rc, said = computer.run()
+    assert (rc, said["result"]) == (1, "broken")
+
+
+@pytest.mark.parametrize("no", ["dcontroller", "broadcast", "recording", "no answer"])
+def test_every_answer_but_a_plain_yes_changes_nothing(computer, no):
+    computer.release("1.2.0")
+    if no == "dcontroller":
+        computer.may = {"may": False, "why": "an event from 08:00"}
+    elif no == "broadcast":
+        computer.state["stream"]["live"] = "yes"
+    elif no == "recording":
+        computer.state["recording"]["active"] = True
+    else:
+        computer.may = "yes"
+    rc, said = computer.run()
+    assert (rc, said["result"], said["runs"]) == (0, "waits", "1.1.0")
+    assert computer.installs() == [] and computer.calls == []
+
+
+def test_without_a_version_known_to_be_well_nothing_is_switched(tmp_path, monkeypatch):
+    c = Computer(tmp_path, monkeypatch)
+    c.link.symlink_to("vswitcher-v1.1.0")
+    c.release("1.2.0")
+    assert "no way back" in c.run()[1]["why"]
+    c.release("1.1.0")
+    c.sick.add("1.1.0")
+    assert "no way back" in c.run()[1]["why"]
+    assert c.installs() == []
+
+
+def test_a_run_that_dies_in_the_middle_is_undone_by_the_next_one(computer):
+    computer.release("1.2.0")
+    (computer.dir / "dies-v1.2.0").touch()
+    names = ("STATE", "RUN", "CONFIG", "MACHINE", "HOME", "WELL_WITHIN_S", "WELL_FOR_S", "LOOK_S", "PROGRAMS")
+    code = "import sys; from pathlib import Path, PosixPath; import mediabox_install as m\n"
+    code += "".join(f"m.{n} = {getattr(mi, n)!r}\n" for n in names) + "sys.exit(m.main([]))"
+    died = subprocess.run([sys.executable, "-c", code], cwd=REPO / "scripts", check=False, capture_output=True)
+    assert died.returncode == -9
+    assert os.readlink(computer.link) == "vswitcher-v1.2.0"
+    rc, said = computer.run()
+    assert (rc, said["result"], said["runs"]) == (1, "back", "1.1.0") and "cut off" in said["why"]
+    assert "not tried again" in computer.run()[1]["why"]
+
+
+def test_looking_changes_nothing(computer):
+    before = (mi.STATE / "state.json").read_text()
+    computer.release("1.2.0")
+    assert computer.run("--look")[1] == {"runs": "1.1.0", "wanted": "1.2.0", "result": "waits", "why": "1.1.0 -> 1.2.0"}
+    assert (mi.STATE / "state.json").read_text() == before and computer.calls == []
+
+
+def test_a_bundle_that_is_not_the_one_named_is_refused(computer):
+    computer.release("1.2.0")
+    (computer.offer / f"{mi.BUNDLE}.sha256").write_text("0" * 64 + "\n")
+    assert mi.main([]) == 1
+    assert "not the one" in json.loads((mi.RUN / "last.json").read_text())["error"]
+    assert computer.installs() == []
+
+
+def test_only_what_is_needed_stays_on_the_disk(computer):
+    for version in ("1.2.0", "1.3.0"):
+        computer.release(version)
+        computer.run()
+    assert {p.name for p in (mi.STATE / "archives/vswitcher").iterdir()} == {"v1.3.0"}
+    assert len(list((mi.STATE / "bundles").iterdir())) == 1
+
+
+def test_a_computer_without_the_settings_does_nothing(computer):
+    mi.CONFIG.unlink()
+    computer.release("1.2.0")
+    assert mi.main([]) == 0
+    assert computer.installs() == []
+
+
+def test_the_pins_of_this_tree_are_read():
+    for program in ("vswitcher", "streamer"):
+        assert mi.pinned(REPO, program)
