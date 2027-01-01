@@ -59,10 +59,6 @@ MEASURE_CAP_S="${AVSYNC_MEASURE_CAP_S:-180}"
 # the measurement cap -- one whole other run fits; the template unit's TimeoutStartSec covers it).
 LOCK_FILE="${AVSYNC_MEASURE_LOCK:-$(avsync_measure_lock_path)}"
 LOCK_WAIT_S="${AVSYNC_MEASURE_LOCK_WAIT_S:-}"
-# #1331 review 🔴: neutralize av_sync_measure.py's own Discord delivery on dev2 -- AIRULESET_NOTIFY
-# is pointed here; /dev/null (an empty python script) makes its `python3 <bin> notify ...` a no-op.
-# Overridable ONLY for tests; production MUST stay a neutralizing path (never the real airuleset.py).
-MEASURE_NOTIFY_BIN="${AVSYNC_MEASURE_NOTIFY_BIN:-/dev/null}"
 CLIP_SECS="$AVSYNC_MEASURE_CLIP_SECS"   # default 35, single-sourced in scripts/lib/avsync-measure.sh
 FFMPEG="${AVSYNC_MEASURE_FFMPEG:-ffmpeg}"
 FFPROBE="${AVSYNC_MEASURE_FFPROBE:-ffprobe}"
@@ -210,15 +206,7 @@ run_measure() {
   out_f="$(mktemp 2>/dev/null)" || { exec {lock_fd}>&-; printf 'ERROR: mktemp failed (no temp space?)'; return 0; }
   err_f="$(mktemp 2>/dev/null)" || { exec {lock_fd}>&-; rm -f "$out_f"; printf 'ERROR: mktemp failed (no temp space?)'; return 0; }
   rc=0
-  # #1331 review 🔴: av_sync_measure.py's own DEFAULT alert delivery (deliver_alert -> airuleset.py
-  # notify, on |offset| >= threshold) would make dev2 post to Discord; the alarm is dcontroller's
-  # (issue 1778). av_sync_measure.py reads its notify binary
-  # from AIRULESET_NOTIFY (default ~/devel/airuleset/airuleset.py, which IS deployed on dev2), so
-  # neutralize it: point AIRULESET_NOTIFY at an empty python script (/dev/null) -- `python3 /dev/null
-  # notify ...` runs nothing, ignores the argv, exits 0, never posts. The measurement itself is
-  # UNCHANGED; only the (unwanted) self-delivery is disabled.
-  AIRULESET_NOTIFY="$MEASURE_NOTIFY_BIN" \
-    timeout "$MEASURE_CAP_S" "$PYTHON_BIN" "$MEASURE_SCRIPT" --media "$clip" --repo "$REPO" \
+  timeout "$MEASURE_CAP_S" "$PYTHON_BIN" "$MEASURE_SCRIPT" --media "$clip" --repo "$REPO" \
     >"$out_f" 2>"$err_f" || rc=$?
   exec {lock_fd}>&-
   if [ "$rc" -eq 124 ]; then

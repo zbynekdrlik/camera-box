@@ -42,12 +42,6 @@ h="${u#http://}"; h="${h%%[:/]*}"
 cat "$STUB/$h.json"
 """
 
-NOTIFY = """import os, sys
-with open(os.environ["STUB"] + "/notify.log", "a") as f:
-    f.write(" ".join(sys.argv[1:]) + "\\n")
-"""
-
-
 def _exe(path, body):
     path.write_text(body)
     path.chmod(0o755)
@@ -72,8 +66,6 @@ class Rig:
         self.ws = tmp / "p2"
         self.ws.mkdir()
         (self.ws / "obs_phase2.py").write_text("import sys\nsys.exit(0)\n")
-        self.notify = tmp / "notify.py"
-        self.notify.write_text(NOTIFY)
         self.no = _exe(tmp / "no", "#!/bin/sh\nexit 1\n")
         self.epoch = 1000
 
@@ -92,7 +84,7 @@ class Rig:
     def run(self, script, *args, **env):
         e = {k: v for k, v in os.environ.items() if k in _KEEP}
         e.update({"PATH": f"{self.bin}:{os.environ['PATH']}", "STUB": str(self.dir),
-                  "AIRULESET_NOTIFY": str(self.notify), "XDG_RUNTIME_DIR": str(self.dir),
+                  "XDG_RUNTIME_DIR": str(self.dir),
                   "OBS_SESSION_OBS_PHASE2_DIR": str(self.ws),
                   # the traveling boxes are away and nothing reaches the live rig
                   "OBS_FLEET_STATUS_PROBE_CMD": str(self.no), "OBS_FLEET_RESOLVE_CMD": str(self.no),

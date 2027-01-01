@@ -2,7 +2,7 @@
 
 scripts/lib/watchdog-common.sh holds every helper that was the same code (bash `declare -f`) in at
 least three watchdogs: read_state_field, write_state_field, clear_throttle, clear_box_throttle,
-clear_source_throttle, source_key, netreach_box_alerted, fetch_bundle_json. A helper whose code
+fetch_bundle_json. A helper whose code
 differed stayed local; where such a local copy shares a lib name it is defined AFTER the source
 line, so the local copy is the one that runs. The follow-up (slice C) removed the differing copies
 of three of them: the one write_state_field (never drops state, loud, -e safe), recovery_latch_fires
@@ -35,7 +35,7 @@ _SOURCE_LINE = '. "$HERE/lib/watchdog-common.sh"'
 
 LIB_FUNCS = {
     "read_state_field", "bundle_json_facet", "write_state_field", "clear_throttle", "clear_box_throttle",
-    "clear_source_throttle", "source_key", "netreach_box_alerted", "fetch_bundle_json",
+    "fetch_bundle_json",
     "recovery_latch_fires", "obs_switched_off",
 }
 
@@ -213,31 +213,14 @@ def test_throttle_clears_reset_the_confirm_sig_passes_triples(tmp_path):
     state = tmp_path / "t.state"
     r = _run(tmp_path, f'STATE_FILE="{state}"\n'
              'for k in confirm alert_sig alert_passes confirm_box1 alert_sig_box1 alert_passes_box1 '
-             'confirm_src alert_sig_src alert_passes_src alerted_box1; do write_state_field "$k" 5; done\n'
-             'clear_throttle\nclear_box_throttle box1\nclear_source_throttle src\ncat "$STATE_FILE"\n')
+             'alerted_box1; do write_state_field "$k" 5; done\n'
+             'clear_throttle\nclear_box_throttle box1\ncat "$STATE_FILE"\n')
     got = dict(l.split("=", 1) for l in r.stdout.split("\n") if l)
-    for sfx in ("", "_box1", "_src"):
+    for sfx in ("", "_box1"):
         assert got["confirm" + sfx] == "0"
         assert got["alert_sig" + sfx] == ""
         assert got["alert_passes" + sfx] == "0"
     assert got["alerted_box1"] == "5", "the recovery latch is never touched by a throttle clear"
-
-
-def test_source_key_keeps_two_names_that_sanitize_alike_apart(tmp_path):
-    r = _run(tmp_path, 'source_key "NDI 2ME PGM"; echo; source_key "NDI-2ME-PGM"; echo\n')
-    a, b = r.stdout.split()
-    assert a.startswith("NDI_2ME_PGM_") and b.startswith("NDI_2ME_PGM_")
-    assert a != b
-    assert re.fullmatch(r"[A-Za-z0-9_]+", a)
-
-
-def test_netreach_box_alerted_reads_the_network_reach_latch(tmp_path):
-    nr = tmp_path / "nr.state"
-    nr.write_text("alerted_strih-snv=1\nalerted_stream=0\n")
-    r = _run(tmp_path, f'NETREACH_STATE_FILE="{nr}"\n'
-             'for b in strih-snv stream resolume; do printf "%s=%s " "$b" "$(netreach_box_alerted "$b")"; done\n'
-             f'NETREACH_STATE_FILE="{tmp_path}/none.state"\nprintf "absent=%s" "$(netreach_box_alerted stream)"\n')
-    assert r.stdout.split() == ["strih-snv=1", "stream=0", "resolume=0", "absent=0"]
 
 
 def test_no_watchdog_carries_the_lib_code_again(tmp_path):

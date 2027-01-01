@@ -16,8 +16,7 @@ No I/O, no WS, no OBS — exhaustively unit-testable (pytest, Tier-0, #557 kills
 strih-nic-selfheal #1199 / ndi-halving #1203 / dantesync-clock #1307 python-mirror precedent. The
 orchestrator `scripts/measurement-audio-alert-watchdog.sh` runs a WS-meter probe
 (`scripts/measurement_audio_meter_probe.py`, the I/O half), calls `analyze` here, and drives
-`obs-watchdog-decision.sh`'s 2-pass confirm + `airuleset notify` with a production-critical
-time-bucketed `--dedup-key` (`watchdog_notify_key`, #1308).
+`obs-watchdog-decision.sh`'s 2-pass confirm; the result is printed.
 
 THRESHOLD REUSE: the SILENT/PRESENT bar is the SAME -60 dB the #748 preflight uses. It is passed IN
 (the orchestrator sources `audio-presence-preflight.sh` and passes

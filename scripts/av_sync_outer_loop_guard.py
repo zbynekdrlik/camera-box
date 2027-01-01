@@ -38,7 +38,7 @@ OUTER_BIAS_MAX_PPM = 10.0
 @dataclass(frozen=True)
 class CorrectionEvent:
     """One correction the guard decided to apply -- the telemetry record the watchdog
-    Discord-reports and logs (the ticket's own "plna telemetria + Discord hlasenie kazdej upravy"
+    logs (the ticket's own "plna telemetria + Discord hlasenie kazdej upravy"
     safety rail). Mirrors src/asrc_outer_loop.rs CorrectionEvent."""
 
     avg_residual_ms: float

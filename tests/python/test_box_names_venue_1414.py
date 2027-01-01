@@ -145,9 +145,8 @@ def test_the_snv_fleet_rows_carry_the_venue():
         assert SNV_ROWS[name] == (host, cls, check)
 
 
-FACETS = ["audio-lag", "vb-matrix", "network-reach", "obs-liveness",
-          "genlock-lock", "obs-session", "burn-reconcile",
-          "rig-restore", "ndi-sender", "win-baseline"]
+FACETS = ["audio-lag", "network-reach", "obs-liveness",
+          "genlock-lock", "ndi-sender", "win-baseline"]
 
 
 @pytest.mark.parametrize("facet", FACETS)

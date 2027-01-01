@@ -26,11 +26,11 @@
 # DETECTION ONLY (alert-only) -- there is deliberately NO auto-action. The observed cure was a PC
 # reboot of a live prod box (a genuinely destructive owner-call per no-destructive-remote); the
 # preventive pre-service reboot is an OWNER decision on the ticket, not automation. Recovery is
-# log-only (machine channel), never a phone ping (.claude/rules/watchdog-notify-dedup.md #1206).
+# log-only (machine channel), nothing is sent (issue 1778).
 #
 # Topology: SAME dev1 alert-watchdog family as network-reach (#1001) / bundle-state (#732) --
 # a `set -uo pipefail` systemd `--user` oneshot + timer (5-min cadence), a PURE decision core
-# (scripts/audio_lag_decision.py, #1199 python-mirror pattern), and `airuleset.py notify` from dev1.
+# (scripts/audio_lag_decision.py, #1199 python-mirror pattern). It prints, it sends nothing (issue 1778).
 # It reuses scripts/lib/obs-watchdog-decision.sh (`obs_watchdog_confirm` 2-pass + `obs_watchdog_alert_throttle`
 # ~1h) VERBATIM.
 #
@@ -100,8 +100,7 @@ ALERT_THROTTLE_PASSES="${AUDIO_LAG_ALERT_THROTTLE_PASSES:-12}"   # ~1h at the 5-
 # resolution -- DRIFTING when the high mode sits BAND_DEV_THRESHOLD_MS above the flat-start baseline
 # AND at least BAND_DUTY_MIN_PCT of the recent window is up there (a genuine bimodal/creeping flap,
 # not one spike). This catches the exact 107↔180 ms mbc drift the 5000 ms lag arm is 23x blind to
-# (issue 1265). Report-only (detection-only, like the lag arm); its DRIFTING page carries a DISTINCT
-# stable dedup-key `audio-band-$box` (a ⚠️ warning, not the lag arm's 🚨), so the two never collide.
+# (issue 1265). Report-only (detection-only, like the lag arm).
 BAND_DEV_THRESHOLD_MS="${AUDIO_BAND_DEV_THRESHOLD_MS:-40}"
 BAND_DUTY_MIN_PCT="${AUDIO_BAND_DUTY_MIN_PCT:-10}"
 BAND_MIN_SAMPLES="${AUDIO_BAND_MIN_SAMPLES:-8}"
@@ -117,7 +116,6 @@ BUFFERED_MIN_SAMPLES="${AUDIO_BUFFERED_MIN_SAMPLES:-6}"
 BUFFERED_STALE_S="${AUDIO_BUFFERED_STALE_S:-180}"
 
 DECIDE="${AUDIO_LAG_DECIDE:-$HERE/audio_lag_decision.py}"
-NOTIFY="${AIRULESET_NOTIFY:-$HOME/devel/airuleset/airuleset.py}"
 REPO_SLUG="${AUDIO_LAG_ALERT_REPO:-zbynekdrlik/mediabox}"
 
 STATE_DIR="${AUDIO_LAG_ALERT_STATE_DIR:-${XDG_RUNTIME_DIR:-/tmp}}"
@@ -204,7 +202,7 @@ handle_box() {
         if [ "$DRY_RUN" -eq 1 ]; then
           log "[dry-run] WOULD send recovery: $box audio lag back to normal (${lag}ms)"
         else
-          log "RECOVERY: $box audio lag back to normal (${lag}ms) -- machine-channel only (#1206: recovery is not a phone ping)"
+          log "RECOVERY: $box audio lag back to normal (${lag}ms) -- machine-channel only"
         fi
         write_state_field "alerted_${box}" 0
       fi
@@ -252,11 +250,7 @@ handle_box() {
     return 0
   fi
   if [ "${alert_now:-0}" = "1" ]; then
-    log "ALERT: firing Discord notification for $box audio lag ${lag}ms"
-    python3 "$NOTIFY" notify --body \
-      "🚨 Audio-lag ($REPO_SLUG): **$box** ($ip) — audio v OBS zaostáva za realtime o **${lag} ms (~${mins} min)** (zdroj '${src}'). A/V sa na streame rozíde (YouTube desync). Prah ${THRESHOLD_MS} ms prekročený, potvrdené počas ${CONFIRM_THRESHOLD} po sebe idúcich kontrol. Skontroluj OBS na boxe; ak lag rastie ďalej, pomôže reštart OBS/boxu (owner rozhodnutie)." \
-      --dedup-key "$(watchdog_notify_key "audio-lag-$box" "$(date +%s)")" \
-      >/dev/null 2>&1 || log "ALERT: airuleset.py notify failed (non-fatal)"
+    log "ALERT: 🚨 Audio-lag ($REPO_SLUG): **$box** ($ip) — audio v OBS zaostáva za realtime o **${lag} ms (~${mins} min)** (zdroj '${src}'). A/V sa na streame rozíde (YouTube desync). Prah ${THRESHOLD_MS} ms prekročený, potvrdené počas ${CONFIRM_THRESHOLD} po sebe idúcich kontrol. Skontroluj OBS na boxe; ak lag rastie ďalej, pomôže reštart OBS/boxu (owner rozhodnutie)."
   else
     log "ALERT: suppressed by throttle (pass ${prior_passes}/${ALERT_THROTTLE_PASSES}) -- still lagging"
   fi
@@ -301,7 +295,7 @@ handle_box_band() {
         if [ "$DRY_RUN" -eq 1 ]; then
           log "[dry-run] WOULD send band recovery: $box '${src}' ts_lag band back to baseline (high=${high}ms base=${base}ms)"
         else
-          log "RECOVERY: $box '${src}' ts_lag band back to baseline (high=${high}ms base=${base}ms) -- machine-channel only (#1206: recovery is not a phone ping)"
+          log "RECOVERY: $box '${src}' ts_lag band back to baseline (high=${high}ms base=${base}ms) -- machine-channel only"
         fi
         write_state_field "band_alerted_${box}" 0
       fi
@@ -347,11 +341,7 @@ handle_box_band() {
     return 0
   fi
   if [ "${alert_now:-0}" = "1" ]; then
-    log "ALERT: firing Discord band notification for $box '${src}' ts_lag drift (high=${high}ms base=${base:-$low}ms duty=${duty}%)"
-    python3 "$NOTIFY" notify --body \
-      "⚠️ Audio ts_lag band ($REPO_SLUG): **$box** ($ip) — referenčný zdroj '${src}' kolíše: vysoký režim **${high} ms** oproti základni **${base:-$low} ms** (~${duty}% okna hore, n=${n}). A/V reziduál sa tým posúva k ±90 ms hranici (issue 1265). Nie je to výpadok — je to rozkmitanie audio timeline; pomôže reštart OBS na boxe (owner rozhodnutie). Prah drift>${BAND_DEV_THRESHOLD_MS} ms & duty>=${BAND_DUTY_MIN_PCT}%, potvrdené počas ${BAND_CONFIRM_THRESHOLD} kontrol." \
-      --dedup-key "$(watchdog_notify_key "audio-band-$box" "$(date +%s)")" \
-      >/dev/null 2>&1 || log "ALERT: airuleset.py notify (band) failed (non-fatal)"
+    log "ALERT: ⚠️ Audio ts_lag band ($REPO_SLUG): **$box** ($ip) — referenčný zdroj '${src}' kolíše: vysoký režim **${high} ms** oproti základni **${base:-$low} ms** (~${duty}% okna hore, n=${n}). A/V reziduál sa tým posúva k ±90 ms hranici (issue 1265). Nie je to výpadok — je to rozkmitanie audio timeline; pomôže reštart OBS na boxe (owner rozhodnutie). Prah drift>${BAND_DEV_THRESHOLD_MS} ms & duty>=${BAND_DUTY_MIN_PCT}%, potvrdené počas ${BAND_CONFIRM_THRESHOLD} kontrol."
   else
     log "ALERT: band alert suppressed by throttle (pass ${prior_passes}/${ALERT_THROTTLE_PASSES}) -- still drifting"
   fi

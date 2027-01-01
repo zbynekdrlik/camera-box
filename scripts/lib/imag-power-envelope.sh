@@ -526,10 +526,10 @@ imag_render_cause_from_signals() {
 }
 
 # imag_power_throttle_render_gate RENDER_LINE -> echoes `page | log-only`. Gates the #880
-# throttle-under-floor Discord PAGE on whether OBS render is ACTUALLY suffering. The iGPU sitting
+# throttle-under-floor alert on whether OBS render is ACTUALLY suffering. The iGPU sitting
 # below the pinned floor is a CHRONIC hardware condition (the punit steers below the software floor
 # at the power/thermal envelope; the cooling residual is the technician ticket, issue 1043) — a page
-# on it is only ACTIONABLE when it is degrading OBS render. So: `log-only` (no Discord) only when the
+# on it is only ACTIONABLE when it is degrading OBS render. So: `log-only` (no alert) only when the
 # render sample reads a clean, advancing 60fps render (`healthy`); `page` for everything else. This
 # FAILS OPEN on `stalled`/`unknown`/unreadable/malformed render — an unreadable render sample must
 # NEVER SILENTLY suppress a real clamp alert (the standing rig-alert rule: loud, never silent). Pure:

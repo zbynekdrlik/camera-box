@@ -161,12 +161,9 @@ is-enabled/is-active` + the timer's `LastTriggerUSec` age for every timer in the
 `scripts/lib/watchdog-roster.sh`, emits ONE raw per-timer line (`watchdog <t> scope=.. unit=..
 enabled=.. active=.. age_s=..`), and the pure `classify_watchdogs` decides it.
 
-- **The roster is the source of truth, NOT the test artefact.** `scripts/lib/watchdog-roster.sh`
-  (`WATCHDOG_TIMERS`, entries `timer:scope`) is authoritative. The
-  `_PRODUCTION_CRITICAL_TIME_BUCKETED` set in `tests/python/test_notify_dedup_key_sweep_1206.py`
-  asserts a *notify-dedup* property and is a TEST artefact — keep the two conceptually aligned, but
-  the roster is what the handover check reads. To add/remove a watchdog, edit the roster (and the
-  `WATCHDOGS_OK` fixture in `test_rig_dev_handover_1312.py`'s full-fleet capture set).
+- **The roster is the source of truth:** `scripts/lib/watchdog-roster.sh` (`WATCHDOG_TIMERS`, entries
+  `timer:scope`). To add or remove a timer, edit it and the `WATCHDOGS_OK` fixture in
+  `test_rig_dev_handover_1312.py`'s full-fleet capture set.
 - **A disabled/inactive/never-run/stale timer → SUPERVISOR, never FORGOT.** The owner cannot install
   a systemd unit; that is the supervisor's job. The Slovak line names the exact timers
   (`nezapnutý watchdog: <names>`) and the summary reads `supervisor musí zapnúť watchdogy: <names>`

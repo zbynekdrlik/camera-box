@@ -2312,7 +2312,7 @@ def stream_detail(a):
     printed even partially) + the current GetStreamStatus.outputDuration (ms) -- so a LIVE
     production broadcast is obvious straight from the log. Separate, ADDITIVE action: it does NOT
     touch stream_status (whose exact `active=<bool> path=` output the EVENT-contract tests pin and
-    rig-mode.sh/event_assert.py/lib/avsync-production.sh consume). Never starts/stops
+    rig-mode.sh/event_assert.py consume). Never starts/stops
     anything -- pure read (GetStreamStatus + GetStreamServiceSettings)."""
     ws = _conn(a.host, a.password)
     try:
@@ -3254,9 +3254,7 @@ def mbc_input_check(a):
 def program_scene(a):
     """#281 Fix#3: print the current program scene name to stdout (one line).
 
-    The rig-restore watchdog (scripts/rig-restore-watchdog.sh) reads the live OBS program scene to
-    detect a stranded TEST state (program left on PHASE2-PROBE). Reusing _conn/_rpc here means the
-    watchdog never re-implements the obs-websocket handshake/auth.
+    Shell callers read the live program scene through this, so none re-implements the obs-websocket handshake.
     """
     ws = _conn(a.host, a.password)
     try:

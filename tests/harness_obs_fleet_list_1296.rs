@@ -134,14 +134,12 @@ fn boxes(facet: &str) -> String {
 #[test]
 fn fleet_boxes_reproduces_the_legacy_byte_exact_defaults_1296() {
     // issue 1317: audio-lag watches the PRODUCTION strih (now the Linux strih-snv -- its
-    // vendored OBS emits the same `audio-telemetry #800` lines) + stream. vb-matrix is WINDOWS-only
-    // (PipeWire replaced VB-Matrix on strih-snv), so it is stream alone.
+    // vendored OBS emits the same `audio-telemetry #800` lines) + stream.
     // issue 1460: + the PP Linux boxes (traveling, read only while home).
     assert_eq!(
         boxes("audio-lag"),
         snv("strih-snv|@STRIH_SNV@ stream-snv|@STREAM_SNV@ strih-pp|strih-pp.remote.lan stream-pp|stream-pp.remote.lan")
     );
-    assert_eq!(boxes("vb-matrix"), snv("stream-snv|@STREAM_SNV@"));
 }
 
 #[test]
@@ -181,7 +179,7 @@ fn fleet_boxes_genlock_lock_excludes_retired_imag_1316() {
         snv("strih-snv|@STRIH_SNV@ stream-snv|@STREAM_SNV@ strih-pp|strih-pp.remote.lan stream-pp|stream-pp.remote.lan")
     );
     // A retired imag must not appear in ANY facet roster.
-    for facet in ["genlock-lock", "audio-lag", "vb-matrix"] {
+    for facet in ["genlock-lock", "audio-lag"] {
         assert!(
             !boxes(facet).contains("imag"),
             "facet {facet} must NOT carry retired imag: {}",
@@ -253,8 +251,6 @@ fn fleet_strih_lx_facet_membership_by_premise_1317() {
             boxes(facet)
         );
     }
-    // vb-matrix is a WINDOWS VB-Audio Matrix process check (PipeWire replaced it on strih-snv).
-    assert!(!boxes("vb-matrix").contains("strih-snv"));
 }
 
 #[test]
@@ -272,15 +268,11 @@ fn dantesync_clock_default_obs_nodes_name_the_production_strih_1317() {
     );
 }
 
-const ALL_FACETS: [&str; 10] = [
+const ALL_FACETS: [&str; 6] = [
     "audio-lag",
-    "vb-matrix",
     "network-reach",
     "obs-liveness",
     "genlock-lock",
-    "obs-session",
-    "burn-reconcile",
-    "rig-restore",
     "ndi-sender",
     "win-baseline",
 ];
@@ -289,26 +281,6 @@ const ALL_FACETS: [&str; 10] = [
 // issue 1317 part 2 -- the dev1 watchdogs that used to dial a LITERAL `strih` at .202 now derive
 // their rosters from the fleet list too, each facet by its own premise.
 // ---------------------------------------------------------------------------------------------
-#[test]
-fn fleet_obs_session_facet_watches_both_snv_linux_boxes_1474() {
-    // obs-session = the operator-visibility watchdog between E2E runs. Issue 1474: the consumer
-    // probes a linux-genlock box with the `[0/8]` Linux check (strih-obs.service + obs-websocket,
-    // plain ssh) and a windows-genlock box with the session-0 / AHK PowerShell probe, so the facet
-    // carries both SNV Linux boxes (stream-snv runs Linux since issue 1462) plus resolume (gated on
-    // is_home by the consumer). The PP boxes stay out, like obs-liveness / network-reach.
-    assert_eq!(
-        boxes("obs-session"),
-        snv("strih-snv|@STRIH_SNV@ stream-snv|@STREAM_SNV@")
-    );
-    for m in fleet_stdout("obs_fleet_facet_members obs-session").split_whitespace() {
-        let class = fleet_stdout(&format!("obs_fleet_class {m}"));
-        assert!(
-            class == "windows-genlock" || class == "linux-genlock",
-            "obs-session member {m} has class {class:?}: the consumer has a probe for neither"
-        );
-    }
-}
-
 #[test]
 fn fleet_win_baseline_facet_is_its_windows_rows_only_1474() {
     // issue 1474: the Windows OBS-box baseline (win-baseline-check.sh) means nothing on a Linux box,
@@ -325,20 +297,6 @@ resolume-pp|resolume-pp.remote.lan|windows-genlock|traveling");
         )),
         "stream-snv resolume-pp"
     );
-}
-
-#[test]
-fn fleet_burn_reconcile_and_rig_restore_facets_watch_strih_lx_1317() {
-    // Both are OBS-WebSocket-only (GetStats renderTotalFrames + obs_burn_filter sweeps; the
-    // obs_phase2 program-scene read + teardown) -- platform-neutral, so the production strih-snv
-    // keeps the coverage the Windows strih had.
-    for facet in ["burn-reconcile", "rig-restore"] {
-        assert_eq!(
-            boxes(facet),
-            snv("strih-snv|@STRIH_SNV@ stream-snv|@STREAM_SNV@"),
-            "facet {facet}"
-        );
-    }
 }
 
 /// `obs_fleet_poll_now <name>` -> 0 when a consumer should poll NAME this pass: an `always` box, or

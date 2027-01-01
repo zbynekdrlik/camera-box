@@ -4,15 +4,9 @@
 #
 # scripts/imag-obs-alert-watchdog.sh — #882 imag-nb OBS liveness alert, DEV1-SIDE.
 #
-# WHY: imag-nb's own imag-wallpaper-refresh.sh ALREADY detects "obs not running" every 5 minutes
-# (it logs "obs not running — keeping existing fallback") but has structurally NO WAY to alert
-# anyone from there — imag-nb is a remote appliance box with no ~/devel/airuleset checkout and no
-# Discord credentials. Confirmed LIVE (2026-07-30): a first attempt to fire `airuleset.py notify`
-# directly FROM imag-nb failed every time ("airuleset.py notify failed"), because the tool simply
-# isn't there. The #391 broadcast-OBS liveness watchdog (scripts/obs-liveness-watchdog.sh) already
-# established the correct topology for this fleet: a DEV1 systemd --user timer (which DOES have
-# the airuleset checkout + Discord credentials) polls the REMOTE box's live state and fires the
-# alert from HERE. This script is that same topology applied to imag-nb's much simpler "is OBS
+# WHY: imag-nb's own imag-wallpaper-refresh.sh detects "obs not running" but only logs it there. This one
+# asks from dev1 and prints what it found; it sends nothing (issue 1778). The same topology as the #391
+# liveness check (scripts/obs-liveness-watchdog.sh), applied to imag-nb's much simpler "is OBS
 # running at all" liveness question (no render-wedge classification needed, unlike strih/stream),
 # via the #882 SSH reachability probe (scripts/lib/imag-obs-reachability.sh) reused unchanged.
 #
@@ -70,7 +64,6 @@ ALERT_THROTTLE_PASSES="${IMAG_OBS_ALERT_THROTTLE_PASSES:-12}"   # ~1h at the 5-m
 PAUSE_FILE="${IMAG_WATCHDOG_PAUSE_FILE:-/tmp/imag-watchdog-pause}"
 PAUSE_WINDOW_S="${IMAG_WATCHDOG_PAUSE_WINDOW_S:-3600}"           # 60 min from the pause file's mtime
 
-NOTIFY="${AIRULESET_NOTIFY:-$HOME/devel/airuleset/airuleset.py}"
 REPO_SLUG="${IMAG_OBS_ALERT_REPO:-zbynekdrlik/mediabox}"
 
 # #1156: restart-STORM detection config. imag-obs.service's NRestarts counter is read each pass (a
@@ -118,7 +111,7 @@ measure() {
 # ── #1070 latency-pin verify-at-start (REPORT-ONLY) ─────────────────────────
 # Run ONLY on a HEALTHY (OBS-up) pass. Reads imag's live per-source genlock_latency_ms_src over WS
 # (read-only) and diffs against the committed baseline (scripts/latency-pins-baseline.json) via
-# scripts/latency_pins_verify.py --box imag. On drift (exit 1) fires a THROTTLED Discord report,
+# scripts/latency_pins_verify.py --box imag. On drift (exit 1) prints a THROTTLED report,
 # signature + state distinct from the OBS-down alert. exit 2 (WS not ready / read failure) is NOT a
 # drift -- the down-alert path owns a genuinely-down OBS, so a transient WS read failure just skips
 # this pass. NEVER overwrites: per-source latency is the operator's A/V-align domain (imag is always
@@ -158,11 +151,7 @@ latency_drift_check() {
     return 0
   fi
   if [ "${alert_now:-0}" = "1" ]; then
-    log "ALERT: firing Discord report for imag latency-pin DRIFT (REPORT-ONLY, not overwritten)"
-    python3 "$NOTIFY" notify --body \
-      "⚠️ imag latencia pinov ($REPO_SLUG) — len INFO, piny sa neprepisujú (toto je doména operátora pre A/V zarovnanie): $out" \
-      --dedup-key "$(watchdog_notify_key "imag-obs-latency-drift" "$(date +%s)")" \
-      >/dev/null 2>&1 || log "latency report: airuleset.py notify failed (non-fatal)"
+    log "ALERT: ⚠️ imag latencia pinov ($REPO_SLUG) — len INFO, piny sa neprepisujú (toto je doména operátora pre A/V zarovnanie): $out"
   else
     log "latency drift report suppressed by throttle (pass ${prior_passes}/${LATENCY_ALERT_THROTTLE_PASSES})"
   fi
@@ -171,7 +160,7 @@ latency_drift_check() {
 # ── #1156 restart-STORM check (a 2nd small ssh for imag-obs.service's NRestarts) ─────────────
 # Ships DISABLED (IMAG_OBS_RESTART_STORM_ENABLE!=1 -> immediate no-op, no ssh). When enabled: read
 # the NRestarts counter, classify against the persisted baseline+ts (time-windowed "N per window_s",
-# fail-safe = never false-page), and on a STORM fire ONE throttled Discord page (sig imag-restart-storm,
+# fail-safe = never false-page), and on a STORM print ONE throttled alert (sig imag-restart-storm,
 # ~1h reminder while it persists, cleared on any non-storm pass so a NEW storm pages fresh). The ssh
 # probe is overridable via IMAG_OBS_RESTART_PROBE_CMD and the clock via IMAG_OBS_RESTART_NOW (offline
 # tests). Runs its own ssh, independent of the reachability measure() above -- a storm can flap OBS
@@ -235,11 +224,7 @@ restart_storm_check() {
   fi
 
   if [ "${alert_now:-0}" = "1" ]; then
-    log "ALERT: firing Discord notification for imag-obs restart storm"
-    python3 "$NOTIFY" notify --body \
-      "🚨 imag OBS reštart-storm ($REPO_SLUG): imag-obs.service sa reštartuje v slučke (${reason}). Pravdepodobne chýbajúci python sibling po deployi. Rieši Claude automaticky, ty nemusíš nič robiť." \
-      --dedup-key "$(watchdog_notify_key "imag-obs-restart-storm" "$(date +%s)")" \
-      >/dev/null 2>&1 || log "restart-storm ALERT: airuleset.py notify failed (non-fatal)"
+    log "ALERT: 🚨 imag OBS reštart-storm ($REPO_SLUG): imag-obs.service sa reštartuje v slučke (${reason}). Pravdepodobne chýbajúci python sibling po deployi. Rieši Claude automaticky, ty nemusíš nič robiť."
   else
     log "restart-storm alert suppressed by throttle (pass ${prior_passes}/${RESTART_STORM_THROTTLE_PASSES})"
   fi
@@ -277,7 +262,7 @@ main() {
     write_state_field alert_passes 0
     # #1070: OBS is up -> also run the REPORT-ONLY latency-pin verify-at-start for imag (the
     # "outside a gate run" residual of 1061). Never overwrites; a drift fires its own throttled
-    # Discord report. Only meaningful when OBS is up (it reads pins over WS), hence here.
+    # report. Only meaningful when OBS is up (it reads pins over WS), hence here.
     latency_drift_check
     log "pass end"
     return 0
@@ -338,11 +323,7 @@ main() {
   fi
 
   if [ "${alert_now:-0}" = "1" ]; then
-    log "ALERT: firing Discord notification for imag-nb"
-    python3 "$NOTIFY" notify --body \
-      "🚨 imag OBS ($REPO_SLUG): OBS na imag-nb je DOLE. ${msg} Rieši Claude automaticky, ty nemusíš nič robiť." \
-      --dedup-key "$(watchdog_notify_key "imag-obs-down" "$(date +%s)")" \
-      >/dev/null 2>&1 || log "ALERT: airuleset.py notify failed (non-fatal)"
+    log "ALERT: 🚨 imag OBS ($REPO_SLUG): OBS na imag-nb je DOLE. ${msg} Rieši Claude automaticky, ty nemusíš nič robiť."
   else
     log "ALERT: suppressed by throttle (pass ${prior_passes}/${ALERT_THROTTLE_PASSES})"
   fi

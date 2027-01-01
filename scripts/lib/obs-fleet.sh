@@ -37,25 +37,11 @@
 #   :8898), and stays OUT of the Windows-only ones:
 #   audio-lag     = strih-snv stream strih-pp stream-pp   (the vendored OBS `audio-telemetry #800` lines,
 #                   read off each box's own :8899 -- identical on Linux; issue 1460: the traveling PP boxes are polled only while home)
-#   vb-matrix     = stream            (a Windows VB-Audio Matrix process check; strih-snv has NO VB-Matrix --
-#                   PipeWire replaced it, issue 1344)
 #   network-reach = strih-snv stream
 #   obs-liveness  = strih-snv stream   (OBS-WS GetStats render liveness)
 #   genlock-lock  = strih-snv stream imag  (#1299: the genlock LOCKED/DEGRADED/UNLOCKED
 #                   facet is fleet-wide -- imag is a pure receiver that still locks every input to the
 #                   fleet clock, so it IS in scope)
-#   obs-session   = strih-snv stream   (the #979 operator-visibility watchdog between E2E
-#                   runs. The consumer picks the probe by CLASS: a windows-genlock box gets the obs64/AHK
-#                   SESSION-0 PowerShell probe over win_ssh_run, a linux-genlock box (issue 1474) the
-#                   recording-e2e [0/8] Linux check -- strih-obs.service over plain ssh + a bounded
-#                   obs-websocket round-trip -- and never PowerShell; any other class is skipped.
-#                   The PP boxes stay out, like obs-liveness / network-reach.)
-#   burn-reconcile = strih-snv stream  (issue 1317 part 2: the #1060 fresh-OBS-start burn reconcile
-#                   -- OBS-WS GetStats renderTotalFrames + obs_burn_filter sweeps, platform-neutral: a boot
-#                   autostart or a strih-obs.service restart reloads a saved burn.)
-#   rig-restore   = strih-snv stream   (issue 1317 part 2: the #281 stranded-rig restore -- the
-#                   recording-e2e harness's two OBS program boxes, read + torn down over OBS-WS via
-#                   obs_phase2.py; platform-neutral.)
 #   ndi-sender    = strih-snv stream songs-snv   (issue 1342: the managed OBS boxes that PUBLISH NDI
 #                   outputs -- STRIH-SNV (...), the stream outputs. Every
 #                   OBS-box receiver lists them -- and ONLY them, never a cambox (issue 1389; the
@@ -259,18 +245,14 @@ obs_fleet_facet_members() {
   local facet="${1:-}"
   case "$facet" in
     audio-lag)     printf 'strih-snv stream-snv strih-pp stream-pp' ;;   # issue 1460: + the PP Linux boxes, polled only while home
-    vb-matrix)     printf 'stream-snv' ;;
     network-reach) printf 'strih-snv stream-snv' ;;
     obs-liveness)  printf 'strih-snv stream-snv' ;;
     genlock-lock)  printf 'strih-snv stream-snv imag strih-pp stream-pp' ;;   # issue 1441: + the PP Linux boxes
-    obs-session)   printf 'strih-snv stream-snv' ;;   # issue 1474: the probe is picked by class
-    burn-reconcile) printf 'strih-snv stream-snv' ;;
-    rig-restore)   printf 'strih-snv stream-snv' ;;
     ndi-sender)    printf 'strih-snv stream-snv songs-snv' ;;
     win-baseline)  _obs_fleet_windows_rows 'stream-snv resolume-pp' ;;   # issue 1357/1474: the Windows OBS-box baseline, Windows rows only
     build-parity)  printf 'strih-snv stream-snv strih-pp stream-pp' ;;   # issue 1426: one OBS genlock build across both venues; the cg OBS resolume boxes are out (owner 16.10.2026: minimal priority)
     *)
-      echo "obs-fleet: unknown facet '${facet}' (expected one of: audio-lag vb-matrix network-reach obs-liveness genlock-lock obs-session burn-reconcile rig-restore ndi-sender win-baseline build-parity)" >&2
+      echo "obs-fleet: unknown facet '${facet}' (expected one of: audio-lag network-reach obs-liveness genlock-lock ndi-sender win-baseline build-parity)" >&2
       return 1
       ;;
   esac
@@ -431,9 +413,8 @@ obs_fleet_refuse_linux_target() {
 }
 
 # obs_fleet_poll_now <name> -> returns 0 when a per-box consumer loop should poll NAME this pass, 1
-# when it must skip it (issue 1317 part 2 -- the traveling/retired gate the issue-1317 per-box
-# consumers share: the obs-session, burn-reconcile and rig-restore watchdogs; obs-liveness and
-# network-reach predate it). An `always` box is
+# when it must skip it (issue 1317 part 2 -- the traveling/retired gate the per-box consumers share;
+# obs-liveness and network-reach predate it). An `always` box is
 # polled WITHOUT consulting obs_fleet_is_home, so the OBS_FLEET_HOME force-list (a traveling-box
 # test seam) never drops a fixed box; a `traveling` box only while obs_fleet_is_home holds; a
 # `retired` box never. A name with NO row (an ops `<X>_BOXES` override naming a box the table does

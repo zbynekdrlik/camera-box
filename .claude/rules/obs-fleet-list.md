@@ -9,7 +9,6 @@ paths:
   - "scripts/obs-liveness-watchdog.sh"
   - "scripts/genlock-lock-alert-watchdog.sh"
   - "scripts/dantesync-clock-alert-watchdog.sh"
-  - "scripts/rig-restore-watchdog.sh"
 ---
 
 # OBS_FLEET — the ONE declared list of managed broadcast-OBS boxes (#1296)

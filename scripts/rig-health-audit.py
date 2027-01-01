@@ -180,9 +180,8 @@ def fmt_rates(rates: dict[str, float]) -> str:
 
 
 # #1299: the NEWEST `genlock-lock: state=X ...` line's state (the #1298 statusbar's decided verdict,
-# change-driven so the last one is current) — a report-only feeder facet rig-status renders as a
-# generic `genlock_lock=<state>` chip (rig-status-page.md: the facet lives in the FEEDER, not the
-# renderer). "" when no such line is in the fetched log window (a stock OBS, or startup state not in
+# change-driven so the last one is current) — a report-only `genlock_lock=<state>` word of this audit.
+# "" when no such line is in the fetched log window (a stock OBS, or startup state not in
 # the tail) -> the caller OMITS the token (UNKNOWN, never a fabricated state).
 # issue 1360: the log window is head 600 + tail N of a long session, and the change-driven line can
 # fall between the two windows (only the head's startup state survives). The widget's 30 s

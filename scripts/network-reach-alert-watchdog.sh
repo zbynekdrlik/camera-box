@@ -8,14 +8,13 @@
 #
 # WHY (#1001, live 2026-08-06 07:57-10:51 ~50 min + recurrence 2026-08-13): strih's optical NIC died
 # and the box fell fully off the network -- no DHCP, ARP INCOMPLETE, OBS-WS + ssh + win-strih MCP all
-# dead -- while stream's `NDI 2ME PGM` silently held the last frozen frame the whole time. NO Discord
+# dead -- while stream's `NDI 2ME PGM` silently held the last frozen frame the whole time. NO
 # alert fired. Every existing watchdog probes a box it assumes is UP: obs-liveness (#391) polls OBS-WS
 # GetStats (no WS on a dead box -> its own "no probe output = nothing to decide" short-circuit),
 # obs-session (#979) "by design does NOT alert on unreachability", imag-obs/imag-power/optical-chain
 # ssh INTO the box first. So a dead NIC / powered-off box / unplugged cable is nobody's job. The
 # reachability question can only be answered by a prober that is UP while the target is DOWN -- dev1,
-# which sits on the same rig LAN and already hosts every dev1-side alert timer + the airuleset
-# checkout + Discord credentials (the SAME topology as imag-obs-alert-watchdog.sh #882 /
+# which sits on the same rig LAN (the SAME topology as imag-obs-alert-watchdog.sh #882 /
 # imag-power-envelope-alert-watchdog.sh #1040 / optical-chain-alert-watchdog.sh #860).
 #
 # A DEV1 systemd --user timer probes strih + stream (their fleet rows) from dev1 with a
@@ -93,7 +92,6 @@ TCP_TIMEOUT="${NETWORK_REACH_TCP_TIMEOUT:-4}"          # per TCP connect (s)
 CONFIRM_THRESHOLD="${NETWORK_REACH_ALERT_CONFIRM_THRESHOLD:-2}"
 ALERT_THROTTLE_PASSES="${NETWORK_REACH_ALERT_THROTTLE_PASSES:-12}"   # ~1h at the 5-min cadence
 
-NOTIFY="${AIRULESET_NOTIFY:-$HOME/devel/airuleset/airuleset.py}"
 REPO_SLUG="${NETWORK_REACH_ALERT_REPO:-zbynekdrlik/mediabox}"
 
 STATE_DIR="${NETWORK_REACH_ALERT_STATE_DIR:-${XDG_RUNTIME_DIR:-/tmp}}"
@@ -160,7 +158,7 @@ handle_box() {
         if [ "$DRY_RUN" -eq 1 ]; then
           log "[dry-run] WOULD send recovery: $box reachable again"
         else
-          log "RECOVERY: $box reachable again -- machine-channel only (#1206: recovery is not a phone ping)"
+          log "RECOVERY: $box reachable again -- machine-channel only"
         fi
         write_state_field "alerted_${box}" 0
       fi
@@ -221,11 +219,7 @@ handle_box() {
     return 0
   fi
   if [ "${alert_now:-0}" = "1" ]; then
-    log "ALERT: firing Discord notification for $box unreachable"
-    python3 "$NOTIFY" notify --body \
-      "🚨 nedostupný box ($REPO_SLUG): **$box** ($ip) je NEDOSTUPNÝ z dev1. ${detail}. Potvrdené počas ${CONFIRM_THRESHOLD} po sebe idúcich kontrol. Pravdepodobne mŕtvy NIC / vypnutý box / odpojený kábel — OBS-WS aj ssh aj MCP sú tmavé. Potrebný fyzický zásah — skontroluj box fyzicky (napájanie, sieťový kábel)." \
-      --dedup-key "$(watchdog_notify_key "network-reach-$box" "$(date +%s)")" \
-      >/dev/null 2>&1 || log "ALERT: airuleset.py notify failed (non-fatal)"
+    log "ALERT: 🚨 nedostupný box ($REPO_SLUG): **$box** ($ip) je NEDOSTUPNÝ z dev1. ${detail}. Potvrdené počas ${CONFIRM_THRESHOLD} po sebe idúcich kontrol. Pravdepodobne mŕtvy NIC / vypnutý box / odpojený kábel — OBS-WS aj ssh aj MCP sú tmavé. Potrebný fyzický zásah — skontroluj box fyzicky (napájanie, sieťový kábel)."
   else
     log "ALERT: suppressed by throttle (pass ${prior_passes}/${ALERT_THROTTLE_PASSES})"
   fi
@@ -250,10 +244,7 @@ check_nic() {
     log "$box: $event drop not paged (report_only=$report_only dry_run=$DRY_RUN)"
     return 0
   fi
-  python3 "$NOTIFY" notify --body \
-    "🚨 výpadok siete ($REPO_SLUG): **$box** ($ip): $what, od poslednej kontroly pred ~5 min. Karta: ${cur#* }. Počas výpadku nešiel obraz ani zvuk. Skontroluj kábel, port a adaptér." \
-    --dedup-key "$(watchdog_notify_key "network-nic-$box" "$(date +%s)")" \
-    >/dev/null 2>&1 || log "ALERT: airuleset.py notify failed (non-fatal)"
+  log "ALERT: 🚨 výpadok siete ($REPO_SLUG): **$box** ($ip): $what, od poslednej kontroly pred ~5 min. Karta: ${cur#* }. Počas výpadku nešiel obraz ani zvuk. Skontroluj kábel, port a adaptér."
 }
 
 main() {

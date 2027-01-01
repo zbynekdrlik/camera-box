@@ -3,12 +3,11 @@
 #
 # WHY (#391): stream OBS was hung "(Not Responding)" for ~25 HOURS — obs64 pegged
 # ~168% CPU, Responding=False, 16.0% frames-missed-due-to-render-lag — and NOTHING detected it. The
-# user found it manually a day later. This watchdog is the Windows-OBS sibling of the #281/#350
-# rig-restore-watchdog: it runs on a **dev1 systemd --user timer**, polls the broadcast OBS boxes
+# user found it manually a day later. This watchdog runs on a **dev1 systemd --user timer**, polls the broadcast OBS boxes
 # (the obs-fleet `obs-liveness` facet: strih-snv -- the Linux production strih since the
 # issue-1317 M4 cut-over --, stream-snv) over OBS WebSocket `GetStats` (always network-reachable,
 # no ssh/MCP needed), runs the strict `obs_watchdog::classify` verdict (via `obs-watchdog-gate`),
-# and — once a wedge is CONFIRMED across 2 consecutive passes — fires a Discord alert IMMEDIATELY.
+# and — once a wedge is CONFIRMED across 2 consecutive passes — prints an alert at once (it sends nothing, issue 1778).
 #
 # AUTO-RECOVER DESIGN DECISION (documented on #391 — read before changing this): ssh to the Windows
 # boxes is DENIED and the win-* MCP is AGENT-ONLY, so a dev1 systemd timer has NO way to force-kill
@@ -75,7 +74,6 @@ CONFIRM_THRESHOLD="${OBS_WATCHDOG_CONFIRM_THRESHOLD:-2}"
 ALERT_THROTTLE_PASSES="${OBS_WATCHDOG_ALERT_THROTTLE_PASSES:-10}"
 
 PROBE_PY="${OBS_LIVENESS_PROBE:-$HERE/obs-liveness-probe.py}"
-NOTIFY="${AIRULESET_NOTIFY:-$HOME/devel/airuleset/airuleset.py}"
 REPO_SLUG="${OBS_WATCHDOG_REPO:-zbynekdrlik/mediabox}"
 
 STATE_DIR="${OBS_WATCHDOG_STATE_DIR:-${XDG_RUNTIME_DIR:-/tmp}}"
@@ -263,9 +261,7 @@ main() {
       local msg what="OBS zamrznuté" who="OBS"
       [[ "$label" != VSWITCHER-* ]] || { what="Vswitcher má poruchu"; who="Vswitcher"; }
       msg="🚨 $what ($REPO_SLUG): $who na **$box** je **$label**. Dôvod: ${reasons:-none}. Potvrdené počas ${CONFIRM_THRESHOLD} po sebe idúcich kontrol (nie je to jednorazový výkyv). Rieši Claude automaticky (plán obnovy: \`$(recovery_plan_for "$box" "$label")\`), ty nemusíš nič robiť."
-      log "ALERT: firing Discord notification for $box ($label)"
-      python3 "$NOTIFY" notify --body "$msg" --dedup-key "$(watchdog_notify_key "obs-liveness-$box-$label" "$(date +%s)")" >/dev/null 2>&1 \
-        || log "ALERT: airuleset.py notify failed (non-fatal)"
+      log "ALERT: $msg"
     else
       log "ALERT: suppressed by throttle for $box (passes=${prior_passes}/${ALERT_THROTTLE_PASSES} — same condition persists)"
     fi

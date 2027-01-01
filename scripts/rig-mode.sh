@@ -1436,8 +1436,8 @@ do_test() {
   resolve_imag_offline_leg
   strih_cutter_resolve "$STRIH_IP"
   stream_program_resolve "$STREAM_IP"
-  # #281 Fix#3: mark the rig as deliberately in a TEST state so the rig-restore watchdog does not
-  # fight an in-progress test (until the marker goes stale — see the lib-source note above).
+  # #281 Fix#3: mark the rig as deliberately in a TEST state (until the marker goes stale — see the
+  # lib-source note above).
   rig_heartbeat_write "rig-mode:test" 2>/dev/null \
     && echo "[#281] rig-active heartbeat SET ($(rig_heartbeat_path))" \
     || echo "WARNING: could not set rig-active heartbeat (#281)" >&2

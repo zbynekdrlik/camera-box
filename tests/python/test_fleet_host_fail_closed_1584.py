@@ -113,7 +113,7 @@ def test_the_linux_class_gate_still_passes_a_windows_address(tmp_path):
 def test_the_measurement_audio_watchdog_fails_loud_without_a_stream_host(tmp_path):
     fetch = _exe(tmp_path / "fetch.sh", '#!/usr/bin/env bash\nprintf "[%s]\\n" "$1" >> "$FETCH_LOG"\nexit 1\n')
     extra = {"OBS_FLEET": ONLY_STRIH, "MEASUREMENT_AUDIO_FETCH_CMD": str(fetch), "FETCH_LOG": str(tmp_path / "f.log"),
-             "MEASUREMENT_AUDIO_ALERT_STATE_DIR": str(tmp_path), "AIRULESET_NOTIFY": "/dev/null"}
+             "MEASUREMENT_AUDIO_ALERT_STATE_DIR": str(tmp_path)}
     r = _run(tmp_path, ["bash", SCRIPTS / "measurement-audio-alert-watchdog.sh", "--dry-run"], extra)
     assert r.returncode != 0, r.stderr
     assert "FATAL" in r.stderr and "stream-snv" in r.stderr and "MEASUREMENT_AUDIO_WS_HOST" in r.stderr, r.stderr

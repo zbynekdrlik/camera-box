@@ -36,11 +36,7 @@ set -uo pipefail
 # TEST mode, so in EVENT/production a silent mbc is EXPECTED -> SKIP the whole check (no page). TEST or
 # UNKNOWN -> proceed (fail-safe: an unreadable mode never silences a real TEST-mode fault).
 #
-# PRODUCTION-CRITICAL RE-PING (#1308, owner ruling): a persisting SILENT fault re-pings „dokolecka"
-# via a TIME-BUCKETED airuleset --dedup-key (measurement-audio-stream-<floor(now/REPING_INTERVAL_S)>,
-# 600 s default, floor 60), built by the ONE shared watchdog_notify_key helper. Within a bucket an
-# identical state EDITS the card (no flood); every new bucket is a fresh ping. Recovery is ONE
-# machine-channel log line, never a phone ping (#1206).
+# It writes its findings to stderr and sends nothing (issue 1778).
 #
 # DETECTION ONLY -- no auto-action (the cure is a rig-ops decision: unmute the mic/Ableton channel,
 # fix the Dante route). SAME dev1 topology as audio-lag (#1226) / dantesync-clock (#1307).
@@ -86,13 +82,9 @@ MARKER_GUARD_URL="${MEASUREMENT_MARKER_GUARD_URL:-http://$(obs_fleet_host stream
 # 2-pass confirm before the FIRST page (matches the siblings): a single blipped reading (a meter
 # hiccup, a one-window renegotiation) must never fire. A genuine silence persists across the cadence.
 CONFIRM_THRESHOLD="${MEASUREMENT_AUDIO_CONFIRM_THRESHOLD:-2}"
-# Production-critical re-ping bucket (owner ruling): while the fault persists, re-ping every
-# REPING_INTERVAL_S. The shared helper floors this at 60 s.
-REPING_INTERVAL_S="${MEASUREMENT_AUDIO_REPING_INTERVAL_S:-600}"
 
 DECIDE="${MEASUREMENT_AUDIO_DECIDE:-$HERE/measurement_audio_decision.py}"
 PROBE="${MEASUREMENT_AUDIO_PROBE:-$HERE/measurement_audio_meter_probe.py}"
-NOTIFY="${AIRULESET_NOTIFY:-$HOME/devel/airuleset/airuleset.py}"
 REPO_SLUG="${MEASUREMENT_AUDIO_ALERT_REPO:-zbynekdrlik/mediabox}"
 
 # cam2 rig-mode (EVENT/TEST) probe -- the SAME ssh shape + credential the splitter-port sibling uses.
@@ -153,41 +145,20 @@ rig_mode_probe() {
 # -- persisted per-key state (key=value lines) -- verbatim shape from the sibling watchdogs ---------
 # read_state_field / write_state_field live in scripts/lib/watchdog-common.sh.
 
-# now_epoch -> seconds since the epoch (injectable for tests via MEASUREMENT_AUDIO_NOW).
-now_epoch() { printf '%s' "${MEASUREMENT_AUDIO_NOW:-$(date +%s)}"; }
-
-# fire_alert <dedup-base> <body...> -- the ONE ALERT emit seam. The --dedup-key is TIME-BUCKETED via
-# the shared watchdog_notify_key helper (owner ruling #1308: re-ping while it persists; airuleset
-# edits the card within a bucket). watchdog_notify_key MUST stay on this notify line (the #1206 sweep
-# `test_production_critical_watchdogs_actually_bucket_their_inline_key` requires it).
+# fire_alert <body...> -- the one place a confirmed fault is printed.
 fire_alert() {
-  local base="$1"; shift
-  if [ "$base" = "program-audio" ]; then
-    # issue 1495 (owner 8.11.2026): the airuleset page: class, the only one the owner policy lets
-    # through; airuleset keeps it to one message per check per 10 min.
-    if [ "$DRY_RUN" -eq 1 ]; then
-      log "[dry-run] WOULD page (page:stream-snv-program-audio): $*"
-      return 0
-    fi
-    python3 "$NOTIFY" notify --body "$*" --dedup-key "page:stream-snv-program-audio:$(watchdog_notify_key "$base" "$(now_epoch)" "$REPING_INTERVAL_S")" \
-      >/dev/null 2>&1 || log "PAGE: airuleset.py notify failed (non-fatal)"
-    return 0
-  fi
   if [ "$DRY_RUN" -eq 1 ]; then
-    log "[dry-run] WOULD alert (dedup base=$base, bucket=${REPING_INTERVAL_S}s): $*"
+    log "[dry-run] WOULD alert: $*"
     return 0
   fi
-  python3 "$NOTIFY" notify --body "$*" \
-    --dedup-key "$(watchdog_notify_key "$base" "$(now_epoch)" "$REPING_INTERVAL_S")" \
-    >/dev/null 2>&1 || log "ALERT: airuleset.py notify failed (non-fatal)"
+  log "ALERT: $*"
 }
 
-# confirm_then_alert <state-key-suffix> <fault 0|1> <dedup-base> <body...>
+# confirm_then_alert <state-key-suffix> <fault 0|1> [<body...>]
 #   2-pass confirm on the fault; latches `alerted_<suffix>` for recovery; once confirmed, calls
-#   fire_alert EVERY pass (the time-bucket, not a per-pass throttle, controls the re-ping cadence). A
-#   cleared fault logs a machine-channel recovery once (#1206), never a phone ping.
+#   fire_alert on every pass. A cleared fault logs the recovery once.
 confirm_then_alert() {
-  local suffix="$1" fault="$2" base="$3"; shift 3
+  local suffix="$1" fault="$2"; shift 2
   local prev decision confirm act
   prev="$(read_state_field "confirm_${suffix}" 0)"
   decision="$(obs_watchdog_confirm "$prev" "$fault" "$CONFIRM_THRESHOLD")"
@@ -202,7 +173,7 @@ confirm_then_alert() {
       if [ "$DRY_RUN" -eq 1 ]; then
         log "[dry-run] WOULD send recovery: ${suffix} audio present again"
       else
-        log "RECOVERY: ${suffix} audio PRESENT again -- machine-channel only (#1206: recovery is not a phone ping)"
+        log "RECOVERY: ${suffix} audio PRESENT again"
       fi
       write_state_field "alerted_${suffix}" 0
     fi
@@ -214,7 +185,7 @@ confirm_then_alert() {
     return 0
   fi
   write_state_field "alerted_${suffix}" 1
-  fire_alert "$base" "$@"
+  fire_alert "$@"
 }
 
 # require_tools -> loud exit if a REQUIRED tool / module is missing (a missing python3 -> the probe
@@ -245,7 +216,7 @@ require_tools() {
 }
 
 main() {
-  log "pass start (dry_run=$DRY_RUN, confirm=$CONFIRM_THRESHOLD, reping=${REPING_INTERVAL_S}s, ws=${WS_HOST}:${WS_PORT}, input='$INPUT_NAME')"
+  log "pass start (dry_run=$DRY_RUN, confirm=$CONFIRM_THRESHOLD, ws=${WS_HOST}:${WS_PORT}, input='$INPUT_NAME')"
   require_tools || { log "pass end (aborted: missing required tools/modules)"; return 3; }
 
   # -- EVENT gate (TEST-premise, #1290): the QPSK marker only sounds in TEST mode. -----------------
@@ -271,17 +242,17 @@ main() {
   log "program audio (issue 1495): page=${page:-<none>} stream_active=${active:-} peak_db=${ppeak:-}"
   case "$page" in
     PAGE)
-      confirm_then_alert "program" 1 "program-audio" \
+      confirm_then_alert "program" 1 \
         "🚨 STREAM BEZ ZVUKU: stream-snv vysiela, ale zvuk programu (vstup $INPUT_NAME z mbc) je digitálne ticho (${ppeak} dB). Skontroluj VBAN z mbc na stream-snv (USB sieťovka vban-dante70) a master v Ableton na mbc."
       ;;
-    OK) confirm_then_alert "program" 0 "program-audio" ;;
+    OK) confirm_then_alert "program" 0 ;;
     *) log "program audio: no verdict this pass (box unreachable or decision failed) -- holding" ;;
   esac
 
   if [ "$rig_mode" = "EVENT" ]; then
     log "rig in EVENT mode -- the QPSK marker is silent by design; TEST-premise check skipped, no page (#1290). Clearing any latch."
-    confirm_then_alert "stream" 0 "measurement-audio-stream"
-    confirm_then_alert "marker" 0 "measurement-marker"
+    confirm_then_alert "stream" 0
+    confirm_then_alert "marker" 0
     log "pass end (EVENT skip)"
     return 0
   fi
@@ -294,9 +265,9 @@ main() {
   greason="$(printf '%s\n' "$gout" | sed -n 's/^reason=//p')"
   log "marker (issue 1553): verdict=${gverdict:-<none>} ${greason}"
   case "$gverdict" in
-    MARKER_OK) confirm_then_alert "marker" 0 "measurement-marker" ;;
+    MARKER_OK) confirm_then_alert "marker" 0 ;;
     NO_MARKER)
-      confirm_then_alert "marker" 1 "measurement-marker" \
+      confirm_then_alert "marker" 1 \
         "🚨 Sync marker chýba ($REPO_SLUG): strážca programového zvuku na strihu nedekóduje marker z cam2 (${greason}). Skontroluj v poradí: (1) 3,5 mm jack meracieho kábla je zasunutý v cam2, (2) do mbc feedu na stream ide len Hand1sync (fohmixer: 'MBC TEST'), (3) cam2 painter beží. Potvrdené počas ${CONFIRM_THRESHOLD} kontrol."
       ;;
     *) log "marker: no guard reading this pass (unreachable, stale or UNKNOWN) -- holding, no page" ;;
@@ -323,10 +294,10 @@ main() {
       return 0
       ;;
     PRESENT)
-      confirm_then_alert "stream" 0 "measurement-audio-stream"
+      confirm_then_alert "stream" 0
       ;;
     SILENT)
-      confirm_then_alert "stream" 1 "measurement-audio-stream" \
+      confirm_then_alert "stream" 1 \
         "🚨 Meracia audio ($REPO_SLUG): stream OBS vstup **$INPUT_NAME** číta DIGITÁLNE TICHO (peak ${peak} dB < ${threshold_db} dB; ticho je ~-91 dB, živý QPSK marker ~-5 dB). Meracia mbc cesta je mŕtva -- A/V-sync gate na nej stojí, takže ďalšia produkcia sa neoverí. Skontroluj v poradí: (1) je meracie mikrofón zapnutý pri reproduktore cam2 monitora? (2) je mbc kanál v Ableton Live na mbc ODMUTOVANÝ? (3) je Dante routing z mbc do DVS -> stream OBS v poriadku? (targets.md mbc riadok má checklist). Potvrdené počas ${CONFIRM_THRESHOLD} kontrol; re-ping každých ~$((REPING_INTERVAL_S/60)) min kým to trvá."
       ;;
     *)

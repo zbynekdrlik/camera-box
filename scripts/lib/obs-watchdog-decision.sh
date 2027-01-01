@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # scripts/lib/obs-watchdog-decision.sh — the PURE heart of the #391 broadcast-OBS liveness
 # watchdog: confirm-counter + alert-throttle. No I/O, no ssh, no OBS, no MCP — pure so it can be
-# unit-tested exhaustively (mirrors the shape of scripts/lib/rig-restore-decision.sh).
+# unit-tested exhaustively.
 #
 # WHY (#391): stream OBS wedged (obs64 pegged ~168% CPU, Responding=False, 16.0% render-lag) for
 # ~25 HOURS and nothing detected it. This watchdog closes that gap by polling OBS WebSocket
 # GetStats (+ optionally agent/MCP-sampled process signals) on a dev1 systemd timer, running the
 # strict detector (obs_watchdog::classify, via the obs-watchdog-gate binary), and — once a wedge is
 # CONFIRMED across N consecutive passes (avoiding a false alarm from one transient WS hiccup) —
-# firing a Discord alert. Recovery is AGENT-driven (the alert carries the exact
+# printing the alert. Recovery is AGENT-driven (the alert carries the exact
 # `scripts/launch-obs-genlock.sh --box <box> --force` recovery plan): a dev1 timer has no ssh/MCP
 # access to the Windows boxes, so it cannot itself force-kill/relaunch obs64 (see the #391 PR
 # description for the auto-recover design decision and its rationale).
@@ -100,43 +100,3 @@ obs_watchdog_clear_hysteresis() {
   esac
 }
 
-# watchdog_notify_key <incident-key> <now_epoch> [interval_s]
-#   -> stdout: <incident-key>-<floor(now/interval)>
-#   The ONE shared re-ping key builder for the PRODUCTION-CRITICAL watchdog class (#1308, owner
-#   ruling ROZHODNUTÉ 2026-09-13: a fault production cannot run without must be re-pinged
-#   „dokolecka" while it PERSISTS, not paged once and card-edited forever). It is the byte-for-byte
-#   bash twin of scripts/watchdog_reping.py::notify_key (a parity pytest diffs the two). Every
-#   production-critical alert-watchdog wraps its EXISTING stable --dedup-key with this:
-#     --dedup-key "$(watchdog_notify_key "genlock-lock-$box" "$(date +%s)")"
-#   Within one interval an identical state yields the SAME key (airuleset edits the card, no ping);
-#   the next interval yields a FRESH key (a new ping while it persists). Recovery is NOT bucketed --
-#   a ✅ recovery stays ONE machine-channel log line per watchdog (watchdog-notify-dedup.md rule 2).
-#     - interval: the 3rd arg, else $REPING_INTERVAL_S (the ONE shared env name), else 600 s;
-#     - a NON-numeric interval falls back to 600 (never a crash);
-#     - floored at 60 s: a smaller value (incl. a negative, matching int()'s clamp) is CLAMPED to 60,
-#       so a mis-set interval can never become a per-pass phone flood (warned once per shell).
-#   Delivery-layer only: it builds a key, it never decides whether a fault exists.
-#   PARITY CONTRACT DOMAIN (#1308 review): byte-identical to watchdog_reping.notify_key over the
-#   PRODUCTION-reachable inputs -- `now` is always a positive `date +%s` epoch, `interval` a clean
-#   int. A negative/whitespace `now` (never emitted here) can diverge from python's floor-division
-#   (bash `$(( ))` truncates toward zero) and is out of contract, not a bug; the parity pytest covers
-#   the whole production domain.
-watchdog_notify_key() {
-  local base="${1:-}" now="${2:-0}" interval="${3:-${REPING_INTERVAL_S:-600}}"
-  local floor=60 default=600 iv_digits
-  case "$now" in *[!0-9]* | "") now=0 ;; esac
-  # strip one leading '-' before the digit test so a negative int is treated as a valid int and
-  # clamped to the floor (matches watchdog_reping.reping_interval / Python int() semantics), while a
-  # genuinely non-numeric interval ("xxx", "") falls back to the 600s default.
-  iv_digits="${interval#-}"
-  case "$iv_digits" in *[!0-9]* | "") interval=$default ;; esac
-  if [ "$interval" -lt "$floor" ]; then
-    if [ -z "${_WATCHDOG_NOTIFY_KEY_FLOOR_WARNED:-}" ]; then
-      printf '%s [watchdog_notify_key] interval %s below floor %ss -- clamped to %ss (set REPING_INTERVAL_S >= %s)\n' \
-        "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$interval" "$floor" "$floor" "$floor" >&2
-      _WATCHDOG_NOTIFY_KEY_FLOOR_WARNED=1
-    fi
-    interval=$floor
-  fi
-  printf '%s-%s\n' "$base" "$(( now / interval ))"
-}

@@ -161,8 +161,7 @@ def _args(tmp_path, *, outer_loop=True, state_path=None, offsets_frames=None):
     media = tmp_path / "clip.mp4"
     media.write_bytes(b"fake")
     return types.SimpleNamespace(
-        media=str(media), grab=None, secs=20, webhook="https://discord.example/webhook",
-        threshold_ms=999999,  # never fires the unrelated --threshold-ms alert in these tests
+        media=str(media), grab=None, secs=20,
         calibration_log=None,
         outer_loop=outer_loop,
         outer_loop_state=str(state_path) if state_path else None,
@@ -184,13 +183,11 @@ class TestRunOuterLoopWiring:
         assert fake.calls == []
         assert not state_path.exists()
 
-    def test_sustained_correction_applies_persists_and_reports(self, monkeypatch, tmp_path):
+    def test_sustained_correction_applies_persists_and_prints(self, monkeypatch, tmp_path, capsys):
         fake = FakeAsrcObs(bias_ppm=0.0)
         monkeypatch.setattr(av_sync_measure, "_rpc", fake.rpc)
         connected = []
         monkeypatch.setattr(av_sync_measure, "_conn", lambda host, password: connected.append((host, password)) or types.SimpleNamespace(close=lambda: None))
-        reported = []
-        monkeypatch.setattr(av_sync_measure, "notify_discord", lambda webhook, text: reported.append((webhook, text)))
 
         state_path = tmp_path / "state.json"
         args = _args(tmp_path, state_path=state_path)
@@ -201,8 +198,7 @@ class TestRunOuterLoopWiring:
         assert fake.bias_ppm == STEP_PPM
         assert json.loads(state_path.read_text())["bias_ppm"] == STEP_PPM
         assert connected == [(STREAM_SNV, "")]
-        assert len(reported) == 1
-        assert "outer-loop" in reported[0][1]
+        assert "outer-loop correction" in capsys.readouterr().out
 
     def test_one_measurement_only_runs_outer_loop_when_flag_set(self, monkeypatch, tmp_path):
         monkeypatch.setattr(av_sync_measure, "measure", lambda repo, media, workdir: [(2, 9.0, None)])

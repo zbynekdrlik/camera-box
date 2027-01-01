@@ -65,16 +65,6 @@ fn latency_verify_is_report_only_never_overwrites() {
     );
 }
 
-#[test]
-fn latency_drift_reports_through_the_same_notify_path() {
-    let body = read_script();
-    assert!(
-        body.contains("airuleset.py") && body.contains("notify --body"),
-        "#1070: a latency drift must be reported through the SAME airuleset.py notify path #882 \
-         already uses"
-    );
-}
-
 // ================================================================================================
 // Behavioral: run main() with a stubbed sshpass (reachability probe) + a stubbed python3 that
 // returns drift/on-baseline for the verify call and records the notify call.
@@ -83,7 +73,7 @@ fn latency_drift_reports_through_the_same_notify_path() {
 /// Build a fake-bin dir: `sshpass` echoes the fixed reachability reply, `python3` distinguishes
 /// the latency-verify call (returns `verify_rc`, printing a drift line when rc==1) from the notify
 /// call (records to the marker, exit 0).
-fn fake_bins(dir: &Path, ssh_reply: &str, verify_rc: i32, notify_marker: &Path) {
+fn fake_bins(dir: &Path, ssh_reply: &str, verify_rc: i32) {
     let sshpass = dir.join("sshpass");
     fs::write(&sshpass, format!("#!/bin/sh\necho '{ssh_reply}'\nexit 0\n")).expect("write sshpass");
     set_exec(&sshpass);
@@ -99,8 +89,7 @@ fn fake_bins(dir: &Path, ssh_reply: &str, verify_rc: i32, notify_marker: &Path) 
     fs::write(
         &python3,
         format!(
-            "#!/bin/sh\ncase \"$*\" in\n  *latency_pins_verify*) {drift_line}; exit {verify_rc} ;;\n  *notify*) echo \"CALLED: $*\" >> {marker}; exit 0 ;;\n  *) exit 0 ;;\nesac\n",
-            marker = notify_marker.display()
+            "#!/bin/sh\ncase \"$*\" in\n  *latency_pins_verify*) {drift_line}; exit {verify_rc} ;;\n  *) exit 0 ;;\nesac\n"
         ),
     )
     .expect("write python3 stub");
@@ -126,8 +115,8 @@ impl Harness {
         let bin_dir = tmp.path().join("bin");
         fs::create_dir_all(&bin_dir).unwrap();
         let state_file = tmp.path().join("state");
-        let marker_file = tmp.path().join("notify-calls.log");
-        fake_bins(&bin_dir, ssh_reply, verify_rc, &marker_file);
+        let marker_file = tmp.path().join("alerts.log");
+        fake_bins(&bin_dir, ssh_reply, verify_rc);
         Harness {
             _tmp: tmp,
             bin_dir,
@@ -147,22 +136,29 @@ impl Harness {
             .arg(". \"$SCRIPT\"\nmain")
             .env("SCRIPT", script())
             .env("IMAG_OBS_ALERT_STATE_FILE", &self.state_file)
-            .env("AIRULESET_NOTIFY", "/dev/null/does-not-matter")
             .env("PATH", path)
             .output()
             .expect("run bash harness");
+        // a confirmed finding is a printed `ALERT:` line; nothing is sent (issue 1778)
+        let alerts: String = String::from_utf8_lossy(&out.stderr)
+            .lines()
+            .filter(|l| l.contains("] ALERT: 🚨") || l.contains("] ALERT: ⚠️"))
+            .map(|l| format!("{l}\n"))
+            .collect();
+        let so_far = fs::read_to_string(&self.marker_file).unwrap_or_default();
+        fs::write(&self.marker_file, so_far + &alerts).expect("keep the alerts");
         (
             out.status.code().unwrap_or(-1),
             String::from_utf8_lossy(&out.stderr).into_owned(),
         )
     }
 
-    fn notify_calls(&self) -> String {
+    fn alerts(&self) -> String {
         fs::read_to_string(&self.marker_file).unwrap_or_default()
     }
 
-    fn notify_call_count(&self) -> usize {
-        self.notify_calls().lines().count()
+    fn alert_count(&self) -> usize {
+        self.alerts().lines().count()
     }
 }
 
@@ -172,13 +168,13 @@ fn healthy_pass_with_drift_fires_a_report_only_alert() {
     let (code, err) = h.run_main();
     assert_eq!(code, 0, "stderr={err}");
     assert_eq!(
-        h.notify_call_count(),
+        h.alert_count(),
         1,
         "#1070: a latency-pin drift on a HEALTHY imag pass must fire exactly ONE report. \
-         notify calls:\n{}",
-        h.notify_calls()
+         alerts:\n{}",
+        h.alerts()
     );
-    let calls = h.notify_calls();
+    let calls = h.alerts();
     assert!(
         calls.to_lowercase().contains("latency"),
         "#1070: the drift report must be a LATENCY report (distinct from the OBS-down alert). \
@@ -192,10 +188,10 @@ fn healthy_pass_on_baseline_does_not_alert() {
     let (code, err) = h.run_main();
     assert_eq!(code, 0, "stderr={err}");
     assert_eq!(
-        h.notify_call_count(),
+        h.alert_count(),
         0,
-        "#1070: imag on the agreed baseline must NEVER alert. notify calls:\n{}",
-        h.notify_calls()
+        "#1070: imag on the agreed baseline must NEVER alert. alerts:\n{}",
+        h.alerts()
     );
 }
 
@@ -207,12 +203,12 @@ fn obs_down_pass_reports_the_down_alert_not_a_latency_alert() {
     let (code, err) = h.run_main();
     assert_eq!(code, 0, "stderr={err}");
     assert_eq!(
-        h.notify_call_count(),
+        h.alert_count(),
         1,
-        "#882: an OBS-down pass must still fire the down alert. notify calls:\n{}",
-        h.notify_calls()
+        "#882: an OBS-down pass must still fire the down alert. alerts:\n{}",
+        h.alerts()
     );
-    let calls = h.notify_calls();
+    let calls = h.alerts();
     assert!(
         !calls.to_lowercase().contains("latency"),
         "#1070: an OBS-down pass must NOT emit a latency report (the verify needs a live WS). \
@@ -227,10 +223,10 @@ fn repeated_drift_passes_are_throttled() {
         h.run_main();
     }
     assert_eq!(
-        h.notify_call_count(),
+        h.alert_count(),
         1,
         "#1070: 4 consecutive drift passes with the same drift signature must alert only ONCE \
-         (throttled, reusing obs_watchdog_alert_throttle). notify calls:\n{}",
-        h.notify_calls()
+         (throttled, reusing obs_watchdog_alert_throttle). alerts:\n{}",
+        h.alerts()
     );
 }

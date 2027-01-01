@@ -11,8 +11,7 @@ clock. This module is the pure kernel of that missing watchdog: it reads each no
 and decides when to page. No I/O, no ssh, no curl -- exhaustively unit-testable (pytest, Tier-0,
 #557 kills local cargo), the strih-nic-selfheal #1199 / ndi-halving #1203 / genlock-lock #1299
 python-mirror precedent. The orchestrator scripts/dantesync-clock-alert-watchdog.sh curls the JSON,
-calls analyze() here, and drives obs-watchdog-decision.sh's 2-pass confirm + airuleset notify with a
-TIME-BUCKETED --dedup-key computed here.
+calls analyze() here, drives obs-watchdog-decision.sh's 2-pass confirm and prints what it found.
 
 GRADING MIRROR: the field semantics are a faithful mirror of scripts/clock-offset-guard.sh's
 ptp_locked_from_pipe_json (is_locked + mode in {NANO,LOCK}), gm_matches_expected (gm_source_ip ==
@@ -22,15 +21,6 @@ whether a node has the clock. This is NOT a diverging copy of the grading: the d
 Python to be Tier-0 testable (the bash extractors cannot be pytest-driven), the :8898/status schema
 is a stable dantesync contract, and the field names here are identical so a schema drift is caught in
 review.
-
-PRODUCTION-CRITICAL RE-PING (owner ruling ROZHODNUTÉ #1307, 2026-09-13, verbatim: „...nech kazdu
-minutu chodia notifikacie ze nemaju dante clock ... byt o tom dokolecka notifikovany"): while a
-NO_CLOCK / DNS_UNRESOLVABLE / GM_CHANGED / storm condition PERSISTS, Discord must be re-pinged
-REPEATEDLY, not once per incident. Mechanism (no new notify channel): keep airuleset's
-`notify --dedup-key`, but bucket the key by time -- dante-clock-<box>-<floor(now/interval)>. Within
-one bucket an identical state EDITS the card (no ping); every new bucket is a fresh ping. Recovery
-stays ONE machine-channel log line, never a phone ping. dedup_key() lives here (deterministic `now`
-injected) so the cadence is unit-tested.
 
 Per-node verdicts (analyze):
   SKIP     -- box_reachable != 1 (status fetch failed / box down). Defers to the #1001 network-reach
@@ -46,14 +36,6 @@ import argparse
 import json
 import os
 import sys
-
-# The re-ping cadence + key builder live in the ONE shared scripts/watchdog_reping.py twin (#1308) --
-# this module delegates to it so there is a SINGLE implementation across every production-critical
-# watchdog, never a second copy. The path insert makes `import watchdog_reping` resolve whether this
-# file is run as a script (sys.path[0] = scripts/) OR exec'd via importlib in pytest (scripts/ absent
-# from sys.path) -- __file__ is the real path in both cases.
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import watchdog_reping as _reping  # noqa: E402
 
 # --- verdicts ---------------------------------------------------------------------------------
 V_SKIP = "SKIP"
@@ -96,11 +78,6 @@ MODES_LOCKED = ("NANO", "LOCK")
 # "make the field name a single constant") so a rename is one edit here.
 CLOCK_ALARM_FIELD = "clock_alarm"
 
-# Time-bucketed re-ping cadence (owner ruling #1307). Default 600s (10 min); floored at 60s so a
-# mis-set interval can never become a per-pass phone flood. Re-exported from the shared twin (#1308)
-# so this module keeps the names while there is ONE source of truth.
-REPING_INTERVAL_DEFAULT_S = _reping.REPING_INTERVAL_DEFAULT_S
-REPING_INTERVAL_FLOOR_S = _reping.REPING_INTERVAL_FLOOR_S
 
 
 def _loads_obj(text):
@@ -288,13 +265,6 @@ def _analyze_clock(status_json_text, box_reachable, grandmaster_ip, now=None, fr
     return out
 
 
-# reping_interval / dedup_key delegate to the shared scripts/watchdog_reping.py twin (#1308) -- NOT
-# a second implementation. `reping_interval` IS the shared function object (so a `is` identity test
-# pins the delegation); `dedup_key` is the shared `notify_key` under its historical #1307 name.
-reping_interval = _reping.reping_interval
-dedup_key = _reping.notify_key
-
-
 def grandmaster_change(prev_ip, cur_ip):
     """True iff the resolved grandmaster IP MOVED between passes (both non-empty and different) --
     exactly today's „ip sa zmenila". A first-ever pass (no persisted prior) is never a change."""
@@ -326,11 +296,6 @@ def _main(argv):
                         ":8898 -> NO_DANTESYNC, never SKIP) + no ssh axis (never MGMT_DEAD), "
                         "ignoring --box-up / --mgmt-ssh-ok. Default 0 = a remote node, unchanged.")
 
-    d = sub.add_parser("dedup-key", help="time-bucketed --dedup-key for a base + now + interval")
-    d.add_argument("--base", required=True)
-    d.add_argument("--now", type=int, required=True)
-    d.add_argument("--interval", default=str(REPING_INTERVAL_DEFAULT_S))
-
     g = sub.add_parser("gm-change", help="did the resolved grandmaster IP move between passes?")
     g.add_argument("--prev", default="")
     g.add_argument("--cur", default="")
@@ -356,10 +321,6 @@ def _main(argv):
         print(f"version={_fmt(res.get('version'))}")
         print(f"version_note={_fmt(res.get('version_note'))}")
         print(f"clock_verdict={_fmt(res.get('clock_verdict'))}")  # #1309: the underlying clock verdict when MGMT_DEAD overrode it
-        return 0
-
-    if ns.cmd == "dedup-key":
-        print(dedup_key(ns.base, ns.now, ns.interval))
         return 0
 
     if ns.cmd == "gm-change":

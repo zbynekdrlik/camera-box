@@ -1,7 +1,6 @@
 [Unit]
 # imag-nb power/thermal-envelope alert (#1040), DEV1-SIDE. ONE measure -> decide -> alert pass.
-# The on-box guard journald-tags every STEP-DOWN/RE-ASSERT but imag-nb has no airuleset checkout /
-# Discord credentials -- same topology as imag-obs-alert-watchdog.service (#882).
+# It reads the box over ssh and prints what it finds; nothing is sent (issue 1778).
 Description=camera-box imag-nb power-envelope alert (#1040) — one measure/decide/alert pass
 Documentation=https://github.com/zbynekdrlik/camera-box
 

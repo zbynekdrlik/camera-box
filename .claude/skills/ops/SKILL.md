@@ -440,102 +440,11 @@ discriminated STUCK vs benign IDLE). It MUST key on the NDI received-fps + under
 tree yet; until #266 lands, a genuine stuck state is caught by hand (genlock-fifo audit fps +
 climbing underruns) and recovered by reboot.
 
-## #281 Fix#3 — rig stranded-in-TEST auto-restore watchdog (heartbeat-gated)
+## The rig heartbeat and `obs_phase2.py teardown`
 
-Dead workers leave the rig in a TEST state (prod `camera-box` down + a manual `/tmp` probe holding
-the device; OBS program on `PHASE2-PROBE`; burns on). Fix#3 added a conservative safety net.
-
-**Heartbeat = "a legit E2E is running, do NOT auto-restore."** `scripts/lib/rig-heartbeat.sh` owns a
-well-known file `${XDG_RUNTIME_DIR}/camera-box-rig-active` (fallback `/tmp/camera-box-rig-active`):
-- `recording-e2e.sh` `rig_heartbeat_start` (after the cleanup trap is armed) + `rig_heartbeat_stop`
-  (FIRST line of `cleanup()`) → fresh for the whole run, cleared on clean exit OR death.
-- `rig-mode.sh` TEST `rig_heartbeat_write`, EVENT `rig_heartbeat_clear`. **One-shot** (rig-mode
-  exits) → goes STALE after `RIG_HEARTBEAT_STALE_SEC` (default 600s); an idle TEST rig then becomes
-  watchdog-actionable (intended — run an active E2E to keep it fresh).
-
-**Pure decision** `scripts/lib/rig-restore-decision.sh::rig_restore_decide` (no I/O, unit-tested in
-`tests/harness_rig_restore_watchdog.rs`): fresh heartbeat → never act; else a CLEAR stranded signal
-(cam down / stale probe / the **#353 E2E marker** / — fallback — OBS on a known TEST scene
-`RIG_KNOWN_TEST_SCENES`) → act, but only after **2 consecutive confirmations**
-(`RIG_CONFIRM_THRESHOLD`, the #266 lesson); acting ALWAYS alerts.
-
-**#353 — the E2E MARKER is now the PRIMARY stranded signal (replaced scene-name scraping).**
-`scripts/lib/rig-heartbeat.sh` gained `rig_e2e_marker_{path,set,clear,present}`. The marker
-(`${XDG_RUNTIME_DIR:-/run}/rig-in-e2e`) is written ONCE on harness entry and removed ONLY on clean
-exit — so an UNCLEAN death (SIGKILL / interrupted trap) leaves it behind. This is **distinct from the
-heartbeat**, which the background refresher self-removes the instant the harness dies. So:
-- **marker present AND heartbeat absent/stale** = a harness entered a test state and never cleaned up
-  = rig stranded, REGARDLESS of which scene OBS is on. When set, the decision restores EVERY observed
-  OBS box (`RIG_E2E_MARKER=1` env). The watchdog reads it (`rig_e2e_marker_present`) → exports it →
-  **clears it after restoring** so a stale marker can't re-trigger/re-alert each pass.
-- Wired: `recording-e2e.sh` sets the marker next to `rig_heartbeat_start`, clears it in `cleanup()`.
-- Why: scene scraping was fragile (env-overridden / custom scene names slip through; two files to keep
-  in sync). The marker needs no scene-list and is robust to any scene name.
-
-**`RIG_KNOWN_TEST_SCENES` is now a FALLBACK only** (marker-less runs: older harness / manual testing).
-Default (both `rig-restore-decision.sh` ~line 60 and `rig-restore-watchdog.sh` ~line 80):
-
-```
-RIG_KNOWN_TEST_SCENES="PHASE2-PROBE"
-```
-
-- `PHASE2-PROBE` — the `obs_phase2.py` phase2 probe scene on strih (still a live test scene).
-- **`REC-STRIH-TMP` was DROPPED** (#343/#353): `recording-e2e.sh` records the stream box's
-  development scene `Development` (`STREAM_PROG_SCENE` default since issue 1380 — the production
-  scene `PRO` nested in it, TEST mode's standing program), so the stream box never lands on an
-  ephemeral scene — the marker, not a scene name, detects a stranded stream box now.
-
-**INVARIANT (post-#353)**: prefer the MARKER for new rig-touching harnesses — wrap them so they
-`rig_e2e_marker_set` on entry + `rig_e2e_marker_clear` on clean exit (and the heartbeat too). The
-scene-list fallback only matters for marker-less callers; if you DO add a scene to it, add it to BOTH
-default strings (decision + watchdog — the two-file sync the marker eliminates) and a test.
-
-**GOTCHA — fallback scene names must not contain spaces**: the match loop uses IFS word-split
-(`for ks in $known; do`) — a name like `"NDI 2ME PGM"` would split into three tokens and silently
-fail to match. All current names are hyphenated. Locked by #352 (code comment + lock test).
-
-**Watchdog** `scripts/rig-restore-watchdog.sh` (runs on dev1 from a `systemd --user` timer,
-session-independent): probes cam1/2/4 (`systemctl is-active vcapture` + stale-probe `pgrep`) + the
-E2E marker + OBS program scene (`obs_phase2.py program-scene` reader, reuses `_conn`/`_rpc`), persists
-the confirm counter across runs in a state file, restores prod (`systemctl restart vcapture` /
-`obs_phase2.py teardown`), clears the marker **only after a POSITIVE full OBS restore** (pure
-`rig_marker_should_clear`: marker present + acted + no OBS box unreadable + every teardown succeeded —
-else KEEP so a later pass retries; clearing while an OBS box was unreadable/failed would mask a
-still-stranded box), and ALWAYS `airuleset.py notify`. `--dry-run` = observe+decide+log only (never
-clears the marker).
-
-**#370 — distinct alert body + rate-limit for the partial/KEPT case.**
-Two new pure functions in `rig-restore-decision.sh` (unit-tested in `harness_rig_restore_watchdog.rs`):
-- `rig_classify_restore(act, obs_unreadable, obs_failed)` → `kind=positive|partial`. Positive = full
-  restore (0 unreadable, 0 failed → "AUTO-RECOVERED"). Partial = marker KEPT, lower-urgency body.
-- `rig_alert_throttle(kind, current_sig, prior_sig, prior_passes, [N])` → `alert_now=0|1 + new_sig +
-  new_passes`. Positive: always alert. Partial: alert on first occurrence or after `N` passes
-  (default `RIG_ALERT_THROTTLE_PASSES=5`). Sig = `kind:unreadable_names:failed_count`.
-  STATE_FILE extended to `confirm=N / alert_sig=... / alert_passes=N` (key=value; backward-compat:
-  bare-number legacy files are transparently upgraded on next write). Two-write pattern:
-  early write (crash-safe confirm), late write (alert state, only runs when act=1).
-
-**ENABLED + live-verified on dev1 (#350, 2026-07-01).** The timer is active (~2 min cadence). The
-conservative re-do of the #266 watchdog (removed for false positives) — heartbeat gate + 2-confirm +
-clear-signal-only. Full procedure: `systemd/rig-restore-watchdog.README.md`. Enable recipe used:
-
-```bash
-cp systemd/rig-restore-watchdog.{service,timer} ~/.config/systemd/user/
-# strih OBS-WS secret is NOT committed — supply it via a LOCAL drop-in (mode 0600, not git):
-mkdir -p ~/.config/systemd/user/rig-restore-watchdog.service.d
-printf '[Service]\nEnvironment=OBS_WS_PASSWORD=<strih WS pw — local memory, NOT committed>\nEnvironment=CAM_PW=<fleet deploy pw — memory cam-fleet-deploy-credential, NOT committed>\n' \
-  > ~/.config/systemd/user/rig-restore-watchdog.service.d/override.conf
-systemctl --user daemon-reload
-systemctl --user enable --now rig-restore-watchdog.timer
-systemctl --user list-timers | grep rig-restore-watchdog   # confirm NEXT is ~2 min out
-```
-
-Live-verify (all passed): dry-run on the healthy rig → `no-stranded-signal`; simulate a strand by
-`rig_e2e_marker_set` (source `scripts/lib/rig-heartbeat.sh`) with NO heartbeat → pass1 `confirm=1
-act=0`, pass2 `confirm=2 act=1` restore both OBS boxes + Discord alert + marker auto-cleared; then
-`rig_heartbeat_write` a fresh heartbeat WITH the marker still set → `heartbeat-fresh-legit-e2e act=0`.
-Confirm one UNATTENDED timer-driven pass fired (`journalctl --user -u rig-restore-watchdog`). Clear the
-test marker/heartbeat + `rm` the state file after.
+`scripts/lib/rig-heartbeat.sh` owns the file `${XDG_RUNTIME_DIR}/camera-box-rig-active`: fresh means somebody drives the
+rig now. `rig-mode.sh test` writes it once, `event` clears it, and it goes stale after `RIG_HEARTBEAT_STALE_SEC` (600 s).
+The watchdog that restored a rig left in TEST is gone (issue 1778).
 
 **GOTCHA — `obs_phase2.py teardown` consults `/tmp/obs_phase2_state.json`; a STALE leftover switches a
 healthy box's scene.** teardown restores the `prev_scene`/`prev_preview` that a prior `setup`/`prod-scene`
@@ -545,13 +454,6 @@ healthy box's program to that stale scene. In a REAL strand this is correct (the
 true pre-test scene); when SIMULATING against a healthy rig, `rm -f /tmp/obs_phase2_state.json` first (or
 expect the switch and restore after). Prod scenes: strih `Cam 5`; stream `PRO` = live program,
 `PRE` = standby (both real scenes — `PRO` is what `recording-e2e.sh` records).
-
-**GOTCHA (observability, #394) — under the systemd unit the per-box observation LOG lines are
-intermittently dropped from the journal** (journald racing `log()` in the fast-exiting `$()` subshells
-of `obs+="$(probe_obs …)"`). The detect→restore path is UNAFFECTED — the `obs … scene=…` RECORD is
-captured in-process, not via journald (proven: dry-run+marker → `restore_obs:strih restore_obs:stream`
-even on a pass whose log line is missing). To SEE the reads reliably, run the script directly or with
-`bash -x`. Fix tracked in #394 (collect observations without a per-call `$()` subshell).
 
 ## #297 — NDI sender re-announce (OBS discovery reliability across reboots)
 
@@ -698,8 +600,7 @@ Do NOT embed the same script verbatim via heredoc in both builders (the reviewer
 important and it was refactored out in commit `6ea08a216`). For **service unit files**, always use
 `install -m 0644 … "$MOUNT_ROOT/etc/systemd/system/<name>.service"` — NOT bare `cp`; `cp` is
 mode-preserving from the source and silently propagates any unusual source mode. Current `scripts/lib/` contents:
-`install-grub-efi.sh`, `rig-heartbeat.sh`, `rig-restore-decision.sh`, `camera-box-grow-root.sh`,
-`disk-guard-thresholds.sh`.
+`install-grub-efi.sh`, `rig-heartbeat.sh`, `camera-box-grow-root.sh`.
 
 ## #458 — `set -euo pipefail` footguns in one-shot provisioning scripts (setup-*.sh)
 
@@ -793,13 +694,6 @@ pure helper functions BEFORE it, and source it from a Rust test (`tests/genlock_
 is the reference pattern; `tests/setup_imag_pure_functions.rs` is the new sibling for
 `setup-imag.sh`). A textual pin proves the code EXISTS; a sourced execution test proves it WORKS —
 neither substitutes for the other.
-
-**Fleet disk-space guard (SHIPS DISABLED):** `scripts/cam-disk-guard.sh` + `scripts/lib/disk-guard-thresholds.sh`
-+ `systemd/cam-disk-guard.{service,timer}` are committed to the repo but NOT installed/enabled — same
-pattern as `systemd/rig-restore-watchdog.{service,timer}` (#281 Fix#3). Enable manually on dev1 when
-ready: `systemctl --user enable --now cam-disk-guard.timer`. Checks CAM1/CAM2/CAM4 only (cam3 excluded,
-#301). Alert threshold: `CAM_DISK_ALERT_THRESHOLD=80` (env-overridable; pure function in
-`scripts/lib/disk-guard-thresholds.sh` makes it unit-testable without SSH).
 
 ## #449 — one canonical live-install builder (`scripts/create-usb-linux.sh`)
 
@@ -983,7 +877,7 @@ authorized_path_from_interface_syspath` / `interface_busid_from_syspath` are the
 deliberately restarts the whole process, in-memory bookkeeping can't carry "when did we last heal" —
 it's persisted to `/run/camera-box/capture-rate-selfheal.state` (tmpfs, already `ReadWritePaths`-
 granted; cleared on reboot, which is correct — a fresh boot deserves a fresh attempt count). Simple
-`key=value` text, mirrors the bash state-file convention (`rig-restore-decision.sh`) ported to Rust.
+`key=value` text, the bash state-file convention ported to Rust.
 - **Max one reset attempt per 10 min** (`DEFAULT_MIN_HEAL_INTERVAL_S=600`) — a genuinely dying
   grabber can't reset-loop forever (the WARN keeps firing every window while the defect persists).
 - **3 heals within a 1h recurrence window** (`DEFAULT_CRITICAL_ESCALATION_HEALS=3` /

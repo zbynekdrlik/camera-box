@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # airuleset:script-ok source-only pure-function file (no side effects at source time), mirrors
-# scripts/lib/disk-guard-thresholds.sh / rig-test-dropin.sh convention.
+# rig-test-dropin.sh convention.
 #
 # scripts/lib/cambox-offline-ack.sh — #758: an EXPLICIT, LOUD, TEMPORARY exclusion mechanism for a
 # box that is known-offline for a REASON outside this harness's control (e.g. cam7's V-mount

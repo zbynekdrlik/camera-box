@@ -17,9 +17,8 @@
 # A DEV1 systemd --user timer SSH-probes the cam2 painter (pidfile + permanent service) + reads a
 # LIVE optical proof off strih (the #901 `obs_phase2.py assert-program-nonblack`, reused as-is),
 # runs the SHARED pure decision (scripts/lib/optical-chain-health.sh), and -- once a genuine
-# dead-painter / black-monitor is seen while a painter is EXPECTED (TEST mode) -- fires
-# `airuleset.py notify` from HERE (cam2 has no airuleset checkout / Discord credentials, the SAME
-# topology as imag-obs-alert-watchdog.sh #882). The alert throttle is the SAME pure
+# dead-painter / black-monitor is seen while a painter is EXPECTED (TEST mode) -- prints
+# an alert (it sends nothing, issue 1778). The alert throttle is the SAME pure
 # obs_watchdog_alert_throttle (scripts/lib/obs-watchdog-decision.sh) #391/#882/#1040 already use --
 # no second alert mechanism, no second black-check.
 #
@@ -82,7 +81,6 @@ ALERT_THROTTLE_PASSES="${OPTICAL_CHAIN_ALERT_THROTTLE_PASSES:-12}"  # ~1h at the
 # genuinely dead painter (crashed frame-probe / disabled service) stays down across the 5-min cadence.
 CONFIRM_THRESHOLD="${OPTICAL_CHAIN_ALERT_CONFIRM_THRESHOLD:-2}"
 
-NOTIFY="${AIRULESET_NOTIFY:-$HOME/devel/airuleset/airuleset.py}"
 REPO_SLUG="${OPTICAL_CHAIN_ALERT_REPO:-zbynekdrlik/mediabox}"
 
 STATE_DIR="${OPTICAL_CHAIN_ALERT_STATE_DIR:-${XDG_RUNTIME_DIR:-/tmp}}"
@@ -208,11 +206,7 @@ main() {
   fi
 
   if [ "${alert_now:-0}" = "1" ]; then
-    log "ALERT: firing Discord notification for optical-chain incident"
-    python3 "$NOTIFY" notify --body \
-      "🚨 optická vetva cam2 (${REPO_SLUG}): ${detail}." \
-      --dedup-key "optical-chain-$verdict" \
-      >/dev/null 2>&1 || log "ALERT: airuleset.py notify failed (non-fatal)"
+    log "ALERT: 🚨 optická vetva cam2 (${REPO_SLUG}): ${detail}."
   else
     log "ALERT: suppressed by throttle (pass ${prior_passes}/${ALERT_THROTTLE_PASSES})"
   fi

@@ -135,7 +135,7 @@ cadence_recovery_decision() {
 }
 
 # cadence_alert_detail <source> <measured_fps> <expected_fps> -> stdout: one human line for the
-#   Discord alert body, naming the source and its measured-vs-expected cadence.
+#   printed alert, naming the source and its measured-vs-expected cadence.
 cadence_alert_detail() {
   local source="${1:-?}" measured="${2:-?}" expected="${3:-60}"
   printf "%s: source cadence measured %s fps, expected %s fps (camera likely set to a non-60 rate)\n" \

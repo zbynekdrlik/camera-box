@@ -1,9 +1,5 @@
-"""#1299 — the genlock_lock feeder facet in scripts/rig-health-audit.py + its generic render.
-
-rig-status-page.md: a facet lives in the FEEDER (rig-health-audit.py), and rig-status's GENERIC
-key=value parser renders it as a chip with zero renderer code. These pin (a) the pure
-genlock_lock_state_from_log helper (newest `genlock-lock: state=X` line wins; absent -> ""), and
-(b) that a feeder detail carrying a `genlock_lock=<state>` token surfaces as a rig-status chip.
+"""#1299 — the genlock_lock feeder facet in scripts/rig-health-audit.py: the pure genlock_lock_state_from_log
+helper (newest `genlock-lock: state=X` line wins; absent -> "").
 """
 import importlib.util
 from pathlib import Path
@@ -20,7 +16,6 @@ def _load(name, fname):
 
 
 _audit = _load("rig_health_audit", "rig-health-audit.py")
-_status = _load("rig_status", "rig-status.py")
 
 
 def test_state_helper_absent_is_empty():
@@ -40,15 +35,6 @@ def test_state_helper_reads_newest_line():
 def test_state_helper_single_line():
     log = "x: genlock-lock: state=DEGRADED inputs=6/7 latency_ms=3 clock=locked output=stamping reason=input_unlocked (#1298)\n"
     assert _audit.genlock_lock_state_from_log(log) == "DEGRADED"
-
-
-def test_rig_status_renders_genlock_lock_chip_generically():
-    # a feeder detail carrying the token must surface as a plain key=value chip (no renderer code).
-    line = "[PASS] strih   obs64=1 render=60.0fps/5.0ms skip=0.00% audio_buf=0ms arrivals[CAM1=60] steprate=n/a genlock_lock=LOCKED"
-    recs = _status.parse_audit(line)
-    assert len(recs) == 1
-    chips = {f["key"]: f["value"] for f in recs[0]["facets"] if "key" in f}
-    assert chips.get("genlock_lock") == "LOCKED", chips
 
 
 def test_state_helper_prefers_the_newer_heartbeat_json_over_a_stale_change_line():
