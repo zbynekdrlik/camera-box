@@ -20,6 +20,7 @@ pub mod status;
 pub mod systemd;
 pub mod userunit;
 pub mod version;
+pub mod wanted;
 
 use std::path::PathBuf;
 
