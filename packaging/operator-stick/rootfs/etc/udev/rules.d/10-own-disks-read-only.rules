@@ -1,0 +1,2 @@
+# Every disk that does not hang on USB belongs to the computer: nobody writes to it from here (issue 1780).
+ACTION=="add|change", SUBSYSTEM=="block", KERNEL=="sd*|nvme*|mmcblk*|vd*|hd*", DEVPATH!="*/usb[0-9]*", ATTR{ro}!="1", RUN+="/usr/sbin/blockdev --setro $devnode"

@@ -1,0 +1,8 @@
+#!/bin/sh
+# Puts the rule that closes the computer's own disks into the initramfs, so it holds before anything reads them.
+set -e
+case "${1:-}" in prereqs) exit 0 ;; esac
+. /usr/share/initramfs-tools/hook-functions
+copy_exec /usr/sbin/blockdev /usr/sbin
+mkdir -p "$DESTDIR/etc/udev/rules.d"
+cp /etc/udev/rules.d/10-own-disks-read-only.rules "$DESTDIR/etc/udev/rules.d/"
