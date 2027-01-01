@@ -252,6 +252,7 @@ def unpacked(tmp_path_factory):
     assert wrong.returncode != 0 and "is not v" + version in wrong.stderr, wrong.stderr
     done = run_release_step(work, f"v{version}")
     assert done.returncode == 0, done.stdout + done.stderr
+    assert json.loads((work / "dist-helpers" / "wanted.json").read_text())["release"] == version   # issue 1791
     empty = tmp_path_factory.mktemp("unpacked")
     with tarfile.open(work / "dist-helpers" / ASSETS[0]) as tar:
         tar.extractall(empty, filter="data")

@@ -13,6 +13,7 @@ use crate::manifest::{self, ServiceDef, VersionSource};
 use crate::network;
 use crate::probe::{self, Health};
 use crate::systemd::{self, UnitProps};
+use crate::wanted;
 use crate::Config;
 use serde::Serialize;
 use serde_json::Value;
@@ -112,6 +113,9 @@ pub struct StatusDoc {
     /// The wired network cards by name (issue 1649).
     pub network: BTreeMap<String, network::Card>,
     pub services: Vec<ServiceStatus>,
+    /// The versions of the release this box follows against what runs (issue 1791); `null` while the box
+    /// has no list.
+    pub update: Option<wanted::Update>,
 }
 
 fn running(active: &str) -> bool {
@@ -439,6 +443,11 @@ pub async fn machine_status(cfg: &Config, run_id: &str, links: &Arc<network::Lin
             BTreeMap::new()
         }
     };
+    let update = wanted::read(
+        &cfg.fs_root,
+        identity.as_ref().map(|id| id.name.as_str()),
+        &services,
+    );
     let health = box_health(&problems);
     tracing::debug!(health = health.as_str(), problems = ?problems, "status");
     StatusDoc {
@@ -456,6 +465,7 @@ pub async fn machine_status(cfg: &Config, run_id: &str, links: &Arc<network::Lin
         switchable: false,
         network,
         services,
+        update,
     }
 }
 
