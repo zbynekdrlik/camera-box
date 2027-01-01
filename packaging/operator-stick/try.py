@@ -173,13 +173,16 @@ def main():
         mounts = [m.split() for m in ssh("grep ^/dev/ /proc/mounts").splitlines()]
         check("only the stick is mounted, and read-only", {m[1] for m in mounts} == {"/run/stick", "/run/stick-ro"}
               and all(m[3].split(",")[0] == "ro" for m in mounts), mounts)
-        keep = ssh("sudo systemctl start operator-keep.service && journalctl -u operator-keep.service -o cat --no-pager")
         stick = ssh("lsblk -dnro NAME,TRAN | awk '$2==\"usb\"{print $1}'")
         written = lambda: int(ssh(f"awk '{{print $7}}' /sys/block/{stick}/stat"))  # noqa: E731
+        time.sleep(60)  # Chrome puts the page's data onto its disk a moment after it got them
+        ssh("sudo systemctl start operator-keep.service")
         w0 = written()
         time.sleep(240)
         ssh("sudo systemctl start operator-keep.service")
-        check("four quiet minutes write next to nothing to the stick", written() - w0 < 20480, f"{(written() - w0) // 2} KiB; {keep}")
+        check("four quiet minutes write next to nothing to the stick", written() - w0 < 20480, f"{(written() - w0) // 2} KiB")
+        kept = ssh("journalctl -u operator-keep.service -o cat --no-pager | grep ^kept")
+        check("what is kept is small", kept and all(int(k.split()[1]) < 5 << 20 for k in kept.splitlines()), kept)
         ssh("sudo systemctl start operator-keep.service")
         print(ssh("free -m; df -h / | tail -1; systemd-analyze; google-chrome-stable --version; uname -r"), flush=True)
         key = ssh("sudo cat /etc/ssh/ssh_host_ed25519_key.pub")

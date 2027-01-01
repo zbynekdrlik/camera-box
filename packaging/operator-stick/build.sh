@@ -31,7 +31,7 @@ sgdisk -a 2048 -n "1:1M:+${esp_mb}M" -t 1:EF00 -c 1:operator -u "1:$ESP_GUID" -n
 truncate -s "${esp_mb}M" "$W/esp.img"; mkfs.vfat -F 32 -n OPERATOR "$W/esp.img" >/dev/null
 mcopy -s -i "$W/esp.img" "$E"/* ::/
 start2="$(sgdisk -i 2 "$img" | sed -n 's/^First sector: \([0-9]*\).*/\1/p')"; size2="$(sgdisk -i 2 "$img" | sed -n 's/^Partition size: \([0-9]*\).*/\1/p')"
-truncate -s "$((size2 * 512))" "$W/data.img"; mkfs.ext4 -q -m 0 -L operator-data "$W/data.img"
+truncate -s "$((size2 * 512))" "$W/data.img"; mkfs.ext4 -q -m 0 -E lazy_itable_init=0,lazy_journal_init=0 -L operator-data "$W/data.img"
 dd if="$W/esp.img" of="$img" bs=1M seek=1 conv=notrunc,sparse status=none
 dd if="$W/data.img" of="$img" bs=512 seek="$start2" conv=notrunc,sparse status=none
 chroot "$R" google-chrome-stable --version; ls -lh "$img"
