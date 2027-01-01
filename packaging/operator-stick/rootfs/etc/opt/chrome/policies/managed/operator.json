@@ -1,0 +1,8 @@
+{
+  "DnsOverHttpsMode": "off",
+  "MetricsReportingEnabled": false,
+  "BackgroundModeEnabled": false,
+  "DefaultBrowserSettingEnabled": false,
+  "BrowserSignin": 0,
+  "TranslateEnabled": false
+}

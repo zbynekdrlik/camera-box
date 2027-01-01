@@ -1,0 +1,44 @@
+#!/bin/bash
+# operator-keep load|save: the stick's second partition is mounted only for the moment it is read or written. It holds
+# one packed file, written anew only when the data that matters changed, so a stick pulled out keeps the last one.
+set -euo pipefail
+DATA=/dev/disk/by-partuuid/0b1e1780-0002-4f6d-8a3c-6f70657261aa
+M=/run/operator-data; HOME_DIR=/home/newlevel; SUM=/run/operator-keep.sum; PACK="$M/kept.tar.zst"
+mkdir -p "$M"
+exec 9>/run/operator-keep.lock; flock 9
+sum() {
+  ([ -d "$HOME_DIR/chrome/Default" ] || exit 0; cd "$HOME_DIR/chrome"; find Default -type f \
+    \( -path 'Default/Local Storage/*' -o -path 'Default/IndexedDB/*' -o -path 'Default/Cookies' -o -path 'Default/Network/Cookies' \
+       -o -name 'Login Data' \) -print0 | sort -z | xargs -0r sha256sum) 2>/dev/null | sha256sum
+  cat /etc/ssh/ssh_host_*_key.pub 2>/dev/null | sha256sum || true
+}
+case "${1:-}" in
+  load)
+    if [ -b "$DATA" ] && mount -t ext4 -o ro "$DATA" "$M"; then
+      if [ -s "$PACK" ]; then tar -C / --zstd -xpf "$PACK" || echo "the kept data cannot be unpacked, starting empty" >&2; fi
+      [ ! -d "$HOME_DIR/chrome" ] || chown newlevel: "$HOME_DIR/chrome" "$HOME_DIR/chrome/Default"
+      umount "$M"
+    fi
+    # The lock names the computer and the process of the last start.
+    rm -f "$HOME_DIR"/chrome/Singleton*
+    sum > "$SUM"
+    [ -s /etc/ssh/ssh_host_ed25519_key ] || { ssh-keygen -A; echo "new keys, to be kept" > "$SUM"; }
+    ;;
+  save)
+    new="$(sum)"
+    [ "$new" != "$(cat "$SUM" 2>/dev/null)" ] || exit 0
+    mount -t ext4 -o rw,noatime "$DATA" "$M"
+    trap 'umount "$M"' EXIT
+    # Only what a page or a person leaves behind; Chrome's own downloads and caches come anew.
+    paths=()
+    for p in 'Local State' Default/{'Local Storage',IndexedDB,Network,Cookies,Cookies-journal,Preferences,'Secure Preferences','Login Data','Web Data'}; do
+      [ ! -e "$HOME_DIR/chrome/$p" ] || paths+=("${HOME_DIR#/}/chrome/$p")
+    done
+    rc=0
+    (cd / && tar --zstd --warning=no-file-changed --ignore-failed-read -cpf "$PACK.new" "${paths[@]}" etc/ssh/ssh_host_*) || rc=$?
+    [ "$rc" -le 1 ] || { rm -f "$PACK.new"; echo "packing failed ($rc)" >&2; exit 1; }   # 1 = a file changed meanwhile
+    sync -f "$PACK.new"; mv "$PACK.new" "$PACK"; sync -f "$PACK"
+    echo "$new" > "$SUM"; echo "kept $(stat -c %s "$PACK") bytes"
+    ;;
+  *) echo "usage: operator-keep load|save" >&2; exit 2 ;;
+esac
