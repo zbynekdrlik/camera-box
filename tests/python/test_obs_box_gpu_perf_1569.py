@@ -108,6 +108,10 @@ esac
 
 FAKE_NVIDIA_SETTINGS = r'''#!/bin/bash
 echo "nvidia-settings DISPLAY=${DISPLAY:-} $*" >> "$FAKE_LOG"
+case "$*" in
+  "-a AllowVRR=0") [ -n "${FAKE_VRR_STUCK:-}" ] || echo 0 > "$FAKE_VRR"; exit 0 ;;
+  "-t -q AllowVRR") cat "$FAKE_VRR"; exit 0 ;;
+esac
 case "$1" in
   -a) [ "${2%=*}" = "[gpu:0]/GPUPowerMizerMode" ] || { echo "fake nvidia-settings: unexpected $*" >&2; exit 3; }
       [ -z "${FAKE_NVS_HANG:-}" ] || exec sleep.real 600
@@ -171,6 +175,7 @@ def _world(tmp_path, lspci=LSPCI_DGPU, csv=CSV_P0, powermizer="2", powerd="enabl
     (tmp_path / "held.txt").write_text(held)
     (tmp_path / "smi.csv").write_text(csv)
     (tmp_path / "nvs.txt").write_text(powermizer + "\n")
+    (tmp_path / "vrr.txt").write_text("1\n")   # the driver's default
     env = {
         "OBS_BOX_GPU_PERF_ROOT": str(root),
         "OBS_BOX_GPU_PERF_SYS": str(sysd),
@@ -182,6 +187,7 @@ def _world(tmp_path, lspci=LSPCI_DGPU, csv=CSV_P0, powermizer="2", powerd="enabl
         "FAKE_DPKG": str(tmp_path / "dpkg.txt"),
         "FAKE_SMI_CSV": str(tmp_path / "smi.csv"),
         "FAKE_NVS": str(tmp_path / "nvs.txt"),
+        "FAKE_VRR": str(tmp_path / "vrr.txt"),
         "FAKE_LSPCI_OUT": str(tmp_path / "lspci.txt"),
     }
     return {"root": root, "sys": sysd, "bin": bind, "env": env, "tmp": tmp_path, "sctl": sctl}
@@ -487,6 +493,25 @@ def _healthy(tmp_path, **kw):
     assert _install(w).returncode == 0
     (tmp_path / "nvs.txt").write_text("1\n")   # the launcher ran the user script
     return w
+
+
+def test_the_panel_keeps_a_fixed_refresh_rate_1783(tmp_path):
+    """1.1.2027: with the panel on the NVIDIA card its refresh followed the program (37 and 17 ms for 33 ms)."""
+    w = _world(tmp_path)
+    assert _user(w).returncode == 0
+    assert (tmp_path / "vrr.txt").read_text().strip() == "0"
+    (tmp_path / "vrr.txt").write_text("1\n")
+    r = _user(w, extra={"FAKE_VRR_STUCK": "1"})
+    assert r.returncode == 1 and "AllowVRR reads '1'" in r.stderr
+    (tmp_path / "vrr.txt").write_text("")      # a card without the attribute
+    assert _user(w).returncode == 0
+
+
+@pytest.mark.parametrize("value, state", [("0", "PASS"), ("1", "FAIL"), ("", "NOTE")])
+def test_verify_grades_the_variable_refresh_rate_1783(tmp_path, value, state):
+    w = _healthy(tmp_path)
+    (tmp_path / "vrr.txt").write_text(value + "\n")
+    assert _grade(w)["gpu-vrr"][0] == state
 
 
 def test_a_healthy_box_passes_every_row(tmp_path):
