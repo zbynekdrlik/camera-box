@@ -20,35 +20,14 @@ from pathlib import Path
 
 import camera_active_default
 import mediabox_manifest
+from mediabox_wanted import PINS, pins  # noqa: F401  the one table of what pins what
 
 RIG = "zbynekdrlik/dcontroller"
 VENUE = "snv"
 WAIT_MIN = 120          # how long the test waits for a free rig; with YouTube it takes about 50 min more
 SCRIPTS = Path(__file__).resolve().parent
-# the name in the report's step `versions` -> the file and the key that pin it
-PINS = {
-    "vcapture": ("capture-release.pin", "CAPTURE_RELEASE_TAG"),
-    "bkshading-relay": ("shading-release-rest.pin", "SHADING_RELEASE_TAG"),
-    "bkshading-service": ("shading-release-rest.pin", "SHADING_RELEASE_TAG"),
-    "cambox-tally": ("tally-release.pin", "TALLY_RELEASE_TAG"),
-    "strih-tally": ("tally-release.pin", "TALLY_RELEASE_TAG"),
-    "intercom-cambox": ("cambox-intercom-release.pin", "INTERCOM_CAMBOX_RELEASE_TAG"),
-    "intercom-hub": ("intercom-vswitcher-release.pin", "INTERCOM_RELEASE_TAG"),
-    "obs": ("obs-release.pin", "OBS_RELEASE_TAG"),
-    "vswitcher": ("vswitcher-release.pin", "VSWITCHER_RELEASE_TAG"),
-}
 # what the test must have read, or the pass says nothing about this release
 MEASURED = ("vcapture", "bkshading-relay", "cambox-tally", "intercom-cambox", "intercom-hub", "obs", "vswitcher")
-
-
-def pins(scripts=SCRIPTS):
-    out = {}
-    for name, (file, key) in PINS.items():
-        m = re.search(rf"^{key}=v?([0-9.]+)$", (scripts / file).read_text(), re.M)
-        if not m:
-            raise ValueError(f"{file} has no {key}")
-        out[name] = m.group(1)
-    return out
 
 
 def judge(report, conclusion, want):
