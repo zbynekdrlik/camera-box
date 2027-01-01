@@ -36,6 +36,9 @@ The lib is `scripts/lib/obs-box-gpu-perf.sh`, sourced by strih-provision.sh. It 
     holds the launch.
   - The install, at once, on a running `:0`, through `strih_kiosk_x_run`. So a setup run needs no OBS
     or X restart.
+- **AllowVRR = 0** (issue 1783, 1.1.2027), by the same script. strih-snv's panel is on the NVIDIA card since the
+  BIOS step, and with the driver's default its refresh followed the program. Not in the X config: a MetaModes line
+  the driver refuses stops X at its start.
 - **The boot unit `obs-box-gpu-boot.service`** (root) does four things:
   - `nvidia-smi -pm 1`;
   - `nvidia-smi -cc 1`, the CUDA clocks override. A refusal is only a WARN: not every GPU or driver

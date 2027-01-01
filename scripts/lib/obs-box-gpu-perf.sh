@@ -74,6 +74,15 @@ if [ "\$got" != "\$want" ]; then
   exit 1
 fi
 echo "${OBS_BOX_GPU_PERF_USER_BIN}: PowerMizer = Prefer Maximum Performance (GPUPowerMizerMode=\${want}) on \${DISPLAY}"
+# issue 1783: with a variable refresh rate a panel on this card follows the program's pictures (37 and 17 ms in
+# place of 33 ms). The driver allows it by default. Empty = this card has no such attribute.
+vrr() { timeout ${OBS_BOX_GPU_NVS_TIMEOUT_S} nvidia-settings -t -q AllowVRR 2>/dev/null || true; }
+if [ -n "\$(vrr)" ]; then
+  timeout ${OBS_BOX_GPU_NVS_TIMEOUT_S} nvidia-settings -a AllowVRR=0 >/dev/null 2>&1 || true
+  got="\$(vrr)"
+  [ "\$got" = 0 ] || { echo "${OBS_BOX_GPU_PERF_USER_BIN}: AllowVRR reads '\${got}' after the set, not 0" >&2; exit 1; }
+  echo "${OBS_BOX_GPU_PERF_USER_BIN}: variable refresh rate off (AllowVRR=0)"
+fi
 EOF
 }
 
@@ -332,6 +341,12 @@ obs_box_gpu_perf_grade_report() {
     else
       bad "(gpu-powermizer) GPUPowerMizerMode reads '${mode:-unread}' on :0, not ${OBS_BOX_GPU_POWERMIZER_MODE} -- fix live, no OBS restart: sudo -u ${user} env DISPLAY=:0 XAUTHORITY=/home/${user}/.Xauthority ${OBS_BOX_GPU_PERF_USER_BIN}"
     fi
+    mode="$(strih_kiosk_x_run "${OBS_BOX_GPU_PERF_EUID:-$(id -u)}" "$user" "/home/${user}" 10 nvidia-settings -t -q AllowVRR 2>/dev/null || true)"
+    case "${mode%%$'\n'*}" in
+      0) ok "(gpu-vrr) AllowVRR=0: a panel on this card keeps a fixed refresh rate (issue 1783)" ;;
+      "") note "(gpu-vrr) this card offers no variable refresh rate" ;;
+      *) bad "(gpu-vrr) AllowVRR reads '${mode%%$'\n'*}' on :0, not 0: the panel's refresh follows the program (issue 1783) -- fix live: sudo -u ${user} env DISPLAY=:0 XAUTHORITY=/home/${user}/.Xauthority ${OBS_BOX_GPU_PERF_USER_BIN}" ;;
+    esac
   fi
   for name in $OBS_BOX_GPU_FW_ATTRS; do
     for d in "${OBS_BOX_GPU_PERF_SYS:-/sys}"/class/firmware-attributes/*/attributes/"$name"; do
