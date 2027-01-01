@@ -1,12 +1,12 @@
 ---
 paths:
-  - "scripts/lib/mv-fps-health.sh"
-  - "scripts/mv-fps-alert-watchdog.sh"
+  - "scripts/lib/strih-log-read.sh"
+  - "scripts/lib/ps-encoded.sh"
 ---
 
 # Byte-safe extraction from a PS-fetched OBS-log tail (issue 1258 / issue 1262)
 
-Every dev1-side watchdog that reads strih/stream's OBS log over ssh via a Windows PowerShell 5.1
+The examples below are of the MV-fps watchdog, which is gone (issue 1778). Everything that reads an OBS log of a Windows box over ssh via a Windows PowerShell 5.1
 `gc` (no `-Encoding`) inherits the SAME hazard: `gc` reads the UTF-8 log as ANSI and re-encodes on
 output, so any non-ASCII glyph anywhere in the fetched tail (a `genlock-fifo audit` line's `≈`) can
 come back as one or more invalid-UTF-8 bytes. In a UTF-8 locale, GNU grep can then flag stdin as

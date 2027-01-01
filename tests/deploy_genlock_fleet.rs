@@ -79,7 +79,7 @@ fn run_sourced_status(path: &PathBuf, body: &str) -> (i32, String, String) {
 
 /// Run the fleet script as a subprocess; return (exit_code, stdout, stderr).
 fn run_script(args: &[&str]) -> (i32, String, String) {
-    // issue 1647: resolume-snv's own OBS is retired; the tests drive the Windows path of a box with one
+    // issue 1647: a box may have no OBS of its own; the tests drive the Windows path of a box with one
     let out = Command::new(script())
         .args(args)
         .env("OBS_FLEET_NO_OBS", "")
@@ -363,7 +363,7 @@ fn retention_with_fewer_than_keep_lists_nothing() {
 
 #[test]
 fn windows_program_is_a_fail_loud_powershell_deploy() {
-    let p = win_program("resolume-snv", "full", "1");
+    let p = win_program("resolume-pp", "full", "guard");
     assert!(
         p.contains("$ErrorActionPreference = 'Stop'"),
         "must set Stop:\n{p}"
@@ -416,7 +416,7 @@ fn windows_program_is_a_fail_loud_powershell_deploy() {
 
 #[test]
 fn windows_full_program_does_the_three_surgical_robocopies() {
-    let p = win_program("resolume-snv", "full", "1");
+    let p = win_program("resolume-pp", "full", "guard");
     assert!(p.contains("robocopy"), "full deploy uses robocopy:\n{p}");
     assert!(p.contains("bin\\64bit"), "copies bin\\64bit:\n{p}");
     assert!(p.contains("/XF *.pdb"), "PDBs are never deployed:\n{p}");
@@ -470,7 +470,7 @@ fn windows_program_refuses_fast_mode_and_carries_no_fast_gate_1522() {
 /// canonical build and the byte-parity gather/compare against the manifest becomes real.
 #[test]
 fn windows_full_deploys_distroav_to_programdata_load_path_1115() {
-    let p = win_program("resolume-snv", "full", "1");
+    let p = win_program("resolume-pp", "full", "guard");
     // OBS loads DistroAV ONLY from the ProgramData bin\64bit path — the deploy must write THERE.
     assert!(
         p.contains(r"C:\ProgramData\obs-studio\plugins\distroav\bin\64bit\distroav.dll"),
@@ -510,7 +510,7 @@ fn windows_full_deploys_distroav_to_programdata_load_path_1115() {
 /// against the manifest. A bundle built before issue 1372 carries none: warn, never fail.
 #[test]
 fn windows_full_byte_verifies_the_paced_obs_vban_1372() {
-    let p = win_program("resolume-snv", "full", "1");
+    let p = win_program("resolume-pp", "full", "guard");
     assert!(
         p.contains(r"Join-Path $obsDir 'obs-plugins\64bit\obs-vban.dll'"),
         "FULL deploy must verify obs-vban.dll where OBS loads it (Program Files):\n{p}"
@@ -545,46 +545,19 @@ fn windows_full_byte_verifies_the_paced_obs_vban_1372() {
     );
 }
 
-// issue 1295: the AHK stop/restart bracket is emitted for any has_ahk=1 box (resolume — the
-// retired Windows strih was the other one, issue 1317), never for stream (has_ahk=0). This test
-// pins the AHK-box-vs-stream split.
-#[test]
-fn windows_ahk_bracket_on_ahk_box_not_stream() {
-    let ahk_box = win_program("resolume-snv", "full", "1");
-    let stream = win_program("stream-snv", "full", "0");
-    assert!(
-        ahk_box.contains("Stop-Process -Name AutoHotkey64"),
-        "an AHK box runs the AHK watchdog — must be stopped before the copy:\n{ahk_box}"
-    );
-    // #789 review #1: an AHK box MUST restart AHK verified before exiting (leaving it running so the
-    // STEP-2 launch-obs-genlock.sh session gate passes) — launch only restarts AHK it stopped itself.
-    assert!(
-        ahk_box.contains("ahkRelaunchVerified") && ahk_box.contains("exit 9"),
-        "an AHK box must restart AHK VERIFIED and fail loud if it doesn't come back (#789 review #1):\n{ahk_box}"
-    );
-    assert!(
-        !stream.contains("Stop-Process -Name AutoHotkey64"),
-        "stream-snv has NO AHK watcher — its program must carry no real AutoHotkey64 stop:\n{stream}"
-    );
-    assert!(
-        !stream.contains("ahkRelaunchVerified"),
-        "stream-snv must carry no AHK restart (no watcher on this box):\n{stream}"
-    );
-}
-
 /// --yes wires the retention deletion confirm through the emitted Windows program.
 #[test]
 fn windows_confirm_wires_retention_deletion() {
     // 10th arg = confirm=1
     let confirmed = run_sourced(
         &script(),
-        "build_windows_deploy_program resolume-snv full 'C:\\st' 'C:\\Program Files\\obs-studio' 1 'C:\\obs-backup' 3 SHA DSHA 1",
+        "build_windows_deploy_program resolume-pp full 'C:\\st' 'C:\\Program Files\\obs-studio' guard 'C:\\obs-backup' 3 SHA DSHA 1",
     );
     assert!(
         confirmed.contains("$fleetConfirmRetention = $true"),
         "confirm=1 must set $fleetConfirmRetention = $true:\n{confirmed}"
     );
-    let default = win_program("resolume-snv", "full", "1"); // confirm defaults to 0
+    let default = win_program("resolume-pp", "full", "guard"); // confirm defaults to 0
     assert!(
         default.contains("$fleetConfirmRetention = $false"),
         "default (no --yes) must keep retention print-only ($false):\n{default}"
@@ -593,7 +566,7 @@ fn windows_confirm_wires_retention_deletion() {
 
 #[test]
 fn windows_program_prints_retention_plan_never_silent_delete() {
-    let p = win_program("resolume-snv", "full", "1");
+    let p = win_program("resolume-pp", "full", "guard");
     assert!(
         p.to_uppercase().contains("RETENTION PLAN"),
         "prints a retention plan:\n{p}"
@@ -615,8 +588,8 @@ fn windows_program_prints_retention_plan_never_silent_delete() {
 
 /// #1140 — the per-box source of the OBS keep-alive SCHEDULED-TASK names a deploy must disable so
 /// none respawns obs64 mid-copy. stream runs the #812 avsync-keepalive (~10 min) AND the #411
-/// obs-self-heal (~2 min, the actual obs64 respawner), so BOTH are listed; resolume's keep-alive is
-/// the AHK watcher (the has_ahk path), so it lists none. Curated per box — never all of a box's
+/// obs-self-heal (~2 min, the actual obs64 respawner), so BOTH are listed; resolume-pp
+/// has none. Curated per box — never all of a box's
 /// scheduled tasks.
 #[test]
 fn fleet_box_keepalive_tasks_lists_stream_obs_keepalives_1140() {
@@ -629,10 +602,10 @@ fn fleet_box_keepalive_tasks_lists_stream_obs_keepalives_1140() {
         stream.contains("camera-box-obs-self-heal-stream"),
         "stream-snv must list the #411 obs-self-heal task (the 2-min obs64 respawner):\n{stream}"
     );
-    let ahk_box = run_sourced(&script(), "fleet_box_keepalive_tasks resolume-snv");
+    let ahk_box = run_sourced(&script(), "fleet_box_keepalive_tasks resolume-pp");
     assert!(
         ahk_box.trim().is_empty(),
-        "resolume-snv lists NO keep-alive scheduled task (its keep-alive is the AHK watcher):\n{ahk_box:?}"
+        "resolume-pp lists NO keep-alive scheduled task:\n{ahk_box:?}"
     );
     let unknown = run_sourced(&script(), "fleet_box_keepalive_tasks nope");
     assert!(
@@ -702,7 +675,7 @@ fn windows_stream_disables_and_restores_obs_keepalive_tasks_1140() {
         "keep-alive restore (8b) comes at the tail, after the AHK restart step (8):\n{stream}"
     );
     // an AHK box carries NO scheduled-task keep-alive block (its keep-alive is the AHK watcher).
-    let ahk_box = win_program("resolume-snv", "full", "1");
+    let ahk_box = win_program("resolume-pp", "full", "guard");
     assert!(
         !ahk_box.contains("avsync-keepalive") && !ahk_box.contains("$disabledKeepAlive"),
         "an AHK box must carry no scheduled-task keep-alive handling (AHK watcher path only):\n{ahk_box}"
@@ -971,18 +944,18 @@ fn plan_mode_emits_all_box_programs_without_network() {
         "--stage",
         stage.to_str().unwrap(),
         "--boxes",
-        "resolume-snv,imag",
+        "resolume-pp,imag",
         "--full",
     ]);
     assert_eq!(code, 0, "--plan must succeed.\nstdout={out}\nstderr={err}");
-    // Windows program present (resolume-snv; stream-snv runs the Linux stream role since issue 1462)
+    // Windows program present (resolume-pp; stream-snv runs the Linux stream role since issue 1462)
     assert!(
         out.contains("$ErrorActionPreference = 'Stop'"),
-        "emits the resolume-snv PS program:\n{out}"
+        "emits the resolume-pp PS program:\n{out}"
     );
     assert!(
-        out.contains("win-resolume"),
-        "names the resolume-snv MCP for the paste step:\n{out}"
+        out.contains("win-resolume-pp"),
+        "names the resolume-pp MCP for the paste step:\n{out}"
     );
     // imag program present
     assert!(
@@ -1007,7 +980,7 @@ fn plan_mode_emits_all_box_programs_without_network() {
 fn plan_emits_forced_table_audit_preflight_before_step0_1303() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let stage = tmp.path();
-    for boxes in ["resolume-snv", "resolume-snv,imag"] {
+    for boxes in ["resolume-pp", "resolume-pp,imag"] {
         let (code, out, err) = run_script(&[
             "--plan",
             "--run-id",
@@ -1059,7 +1032,7 @@ fn plan_emits_forced_table_audit_preflight_before_step0_1303() {
         "--stage",
         stage.to_str().unwrap(),
         "--boxes",
-        "resolume-snv,imag",
+        "resolume-pp,imag",
         "--full",
     ]);
     assert_eq!(
@@ -1078,7 +1051,7 @@ fn plan_last_nonempty_line_is_exit_0_and_no_bare_log_record_1295() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let stage = tmp.path();
     // issue 1317 part 3: the strih-snv plan (all #-comment guidance) rides along the Windows boxes.
-    for boxes in ["resolume-snv", "strih-snv,stream-snv,imag"] {
+    for boxes in ["resolume-pp", "strih-snv,stream-snv,imag"] {
         let (code, out, err) = run_script(&[
             "--plan",
             "--run-id",
@@ -1143,7 +1116,7 @@ fn usage_errors_exit_two() {
     // the Windows zip -- only imag still takes an anchor build)
     let (c4, _o, _e) = run_script(&["--plan", "--stage", "/tmp", "--sha", "S", "--boxes", "imag"]);
     assert_eq!(c4, 2, "missing --run-id");
-    let (c5, _o, e5) = run_script(&["--plan", "--stage", "/tmp", "--boxes", "resolume-snv"]);
+    let (c5, _o, e5) = run_script(&["--plan", "--stage", "/tmp", "--boxes", "resolume-pp"]);
     assert_eq!(
         c5, 0,
         "a pinned Windows box needs no --run-id / --sha: {e5}"
@@ -1151,8 +1124,8 @@ fn usage_errors_exit_two() {
 }
 
 // ============================================================================================
-// #1295 -- RESOLUME-SNV (the traveling CG box) joins the genlock deploy fleet as a
-// windows-genlock box: win-resolume MCP, has_ahk=0, hostname not a pinned IP, explicit-only
+// #1295 -- resolume-pp (the traveling CG box) is in the genlock deploy fleet as a
+// windows-genlock box: win-resolume-pp MCP, hostname not a pinned IP, explicit-only
 // (never the empty-default fleet), with a live box-identity confirm preamble.
 // ============================================================================================
 #[test]
@@ -1161,23 +1134,23 @@ fn normalize_accepts_resolume_explicit_only_not_default_1295() {
     assert_eq!(
         run_sourced(
             &script(),
-            "fleet_normalize_boxes strih-snv,stream-snv,imag,resolume-snv"
+            "fleet_normalize_boxes strih-snv,stream-snv,imag,resolume-pp"
         )
         .trim(),
-        "strih-snv,stream-snv,imag,resolume-snv"
+        "strih-snv,stream-snv,imag,resolume-pp"
     );
     assert_eq!(
-        run_sourced(&script(), "fleet_normalize_boxes resolume-snv").trim(),
-        "resolume-snv"
+        run_sourced(&script(), "fleet_normalize_boxes resolume-pp").trim(),
+        "resolume-pp"
     );
     // dedup
     assert_eq!(
         run_sourced(
             &script(),
-            "fleet_normalize_boxes resolume-snv,strih-snv,resolume-snv"
+            "fleet_normalize_boxes resolume-pp,strih-snv,resolume-pp"
         )
         .trim(),
-        "strih-snv,resolume-snv"
+        "strih-snv,resolume-pp"
     );
     // the empty default is strih-snv,stream ONLY -- resolume (traveling maintenance box) is never
     // pulled into the whole-fleet default, and imag left it when imag-nb was RETIRED (issue 1316,
@@ -1189,68 +1162,31 @@ fn normalize_accepts_resolume_explicit_only_not_default_1295() {
 }
 
 #[test]
-fn resolume_box_constants_mcp_hostname_with_ahk_1295() {
+fn resolume_pp_box_constants_mcp_and_hostname_1295() {
     assert_eq!(
-        run_sourced(&script(), "fleet_box_mcp resolume-snv").trim(),
-        "win-resolume"
+        run_sourced(&script(), "fleet_box_mcp resolume-pp").trim(),
+        "win-resolume-pp"
     );
-    // the "ip" is the HOSTNAME resolume.lan, NEVER a pinned literal IP (targets.md; .201 collides
-    // with `bridge`).
+    // the "ip" is the HOSTNAME, never a pinned literal IP (the box gets its address by DHCP).
     assert_eq!(
-        run_sourced(&script(), "fleet_box_ip resolume-snv").trim(),
-        "resolume.lan"
+        run_sourced(&script(), "fleet_box_ip resolume-pp").trim(),
+        "resolume-pp.remote.lan"
     );
-    // issue 1295 correction (supervisor pre-deploy inventory): RESOLUME-SNV RUNS an AutoHotkey v2
-    // safe-loop (NL_STARTUP.ahk, SafeLoop:=1) that respawns OBS -- the SAME pattern the retired
-    // Windows strih had -- so
-    // has_ahk MUST be 1, or a deploy/relaunch that does not stop it first races a SECOND obs64.
+    // no OBS keep-alive SCHEDULED-TASK respawner on the CG box, so it lists no keepalive task.
     assert_eq!(
-        run_sourced(&script(), "fleet_box_has_ahk resolume-snv").trim(),
-        "1"
-    );
-    // the per-box AHK identity: resolume's own v2 .ahk path (the traveling CG box), and it PREFERS
-    // the Startup .lnk as the relaunch target (a future path move must not break the relaunch).
-    assert_eq!(
-        run_sourced(&script(), "fleet_box_ahk_script resolume-snv").trim(),
-        "C:\\Users\\Resolume\\Documents\\_NLMEDIA resolume\\_APPS\\NL_STARTUP.ahk"
-    );
-    assert_eq!(
-        run_sourced(&script(), "fleet_box_ahk_prefer resolume-snv").trim(),
-        "lnk"
-    );
-    // issue 1317 part 3: the retired Windows strih has NO AHK identity any more, and a no-AHK box
-    // (stream) never had one -- asking fails loud (rc 2, no output), never another box's script.
-    for no_ahk in ["strih", "stream-snv", "strih-snv"] {
-        let (rc, out, _e) =
-            run_sourced_status(&script(), &format!("fleet_box_ahk_script {no_ahk}"));
-        assert_eq!(
-            rc, 2,
-            "fleet_box_ahk_script {no_ahk} must fail closed: {out:?}"
-        );
-        assert!(out.trim().is_empty(), "no AHK path for {no_ahk}: {out:?}");
-        let (rc, out, _e) =
-            run_sourced_status(&script(), &format!("fleet_box_ahk_prefer {no_ahk}"));
-        assert_eq!(
-            rc, 2,
-            "fleet_box_ahk_prefer {no_ahk} must fail closed: {out:?}"
-        );
-    }
-    // no OBS keep-alive SCHEDULED-TASK respawner on the CG box -- its respawner IS the AHK watcher
-    // (handled by the has_ahk stop/restart path), so it lists no keepalive task.
-    assert_eq!(
-        run_sourced(&script(), "fleet_box_keepalive_tasks resolume-snv").trim(),
+        run_sourced(&script(), "fleet_box_keepalive_tasks resolume-pp").trim(),
         ""
     );
 }
 
 #[test]
 fn resolume_windows_program_guards_ahk_never_restarts_1372() {
-    let p = win_program("resolume-snv", "full", "guard");
+    let p = win_program("resolume-pp", "full", "guard");
     // issue 1372 (owner ruling "ale ahk nespustaj"): a RUNNING AutoHotkey64 watcher is still stopped
     // before the byte copy (it respawns obs64, re-locking the files mid-robocopy) ...
     let stop = p
         .find("Stop-Process -Name AutoHotkey64")
-        .expect("resolume-snv must stop a running AutoHotkey64 before the copy");
+        .expect("resolume-pp must stop a running AutoHotkey64 before the copy");
     let copy = p.find("robocopy").expect("the byte copy");
     assert!(
         stop < copy,
@@ -1270,33 +1206,31 @@ fn resolume_windows_program_guards_ahk_never_restarts_1372() {
     ] {
         assert!(
             !p.contains(banned),
-            "issue 1372: the resolume-snv deploy must NEVER start AutoHotkey64 (found {banned:?}):\n{p}"
+            "issue 1372: the resolume-pp deploy must NEVER start AutoHotkey64 (found {banned:?}):\n{p}"
         );
     }
     // step (8) only REPORTS the AutoHotkey64 count, never gates on it.
     assert!(
         p.contains("#1372 AHK REPORT (report-only"),
-        "issue 1372: the resolume-snv deploy logs the AutoHotkey64 count instead of restarting it:\n{p}"
+        "issue 1372: the resolume-pp deploy logs the AutoHotkey64 count instead of restarting it:\n{p}"
     );
     assert!(
         !p.contains("schtasks /Change"),
-        "resolume-snv has no OBS keep-alive scheduled task -- no disable/enable:\n{p}"
+        "resolume-pp has no OBS keep-alive scheduled task -- no disable/enable:\n{p}"
     );
     // it is still a real fail-loud PowerShell deploy (the shared byte-verify / marker machinery)
     assert!(
         p.contains("$ErrorActionPreference = 'Stop'") && p.contains("VERIFY obs.dll"),
-        "resolume-snv rides the same fail-loud windows deploy program:\n{p}"
+        "resolume-pp rides the same fail-loud windows deploy program:\n{p}"
     );
 }
 
-/// issue 1372: the planners' AHK MODE is `guard` for a box whose owner runs an AHK watcher
-/// (resolume) and `0` for a box with none. The shared obs-fleet `has_ahk` fact is unchanged (it
-/// still says the watcher is INSTALLED); only the planners' policy toward it changed. The resolume
-/// launch title check expects the `cg` profile.
+/// issue 1372: the planners' AHK MODE is `guard` for a box whose owner may run an AHK watcher
+/// (resolume-pp) and `0` for a box with none. The resolume-pp launch title check expects the `cg` profile.
 #[test]
 fn ahk_mode_is_guard_for_an_ahk_box_and_profile_is_cg_1372() {
     assert_eq!(
-        run_sourced(&script(), "fleet_box_ahk_mode resolume-snv").trim(),
+        run_sourced(&script(), "fleet_box_ahk_mode resolume-pp").trim(),
         "guard"
     );
     for no_ahk in ["stream-snv", "strih-snv", "imag"] {
@@ -1307,7 +1241,7 @@ fn ahk_mode_is_guard_for_an_ahk_box_and_profile_is_cg_1372() {
         );
     }
     assert_eq!(
-        run_sourced(&script(), "fleet_box_obs_profile resolume-snv").trim(),
+        run_sourced(&script(), "fleet_box_obs_profile resolume-pp").trim(),
         "cg"
     );
     let (rc, out, _e) = run_sourced_status(&script(), "fleet_box_obs_profile stream-snv");
@@ -1332,25 +1266,25 @@ fn resolume_plan_never_restarts_ahk_1372() {
         "--stage",
         tmp.path().to_str().unwrap(),
         "--boxes",
-        "resolume-snv",
+        "resolume-pp",
         "--full",
     ]);
     assert_eq!(
         code, 0,
-        "--plan resolume-snv must succeed.\nstdout={out}\nstderr={err}"
+        "--plan resolume-pp must succeed.\nstdout={out}\nstderr={err}"
     );
     assert!(
         out.contains("Stop-Process -Name AutoHotkey64") && out.contains("#1372 AHK REPORT"),
-        "the resolume-snv plan stops a running AHK and only reports it afterward:\n{out}"
+        "the resolume-pp plan stops a running AHK and only reports it afterward:\n{out}"
     );
     assert!(
         !out.contains("$ahkRelaunchVerified") && !out.contains("AHK watchdog restarted"),
-        "issue 1372: the resolume-snv plan must never restart AutoHotkey64:\n{out}"
+        "issue 1372: the resolume-pp plan must never restart AutoHotkey64:\n{out}"
     );
 }
 
 #[test]
-fn resolume_plan_emits_identity_confirm_and_win_resolume_mcp_1295() {
+fn resolume_pp_plan_emits_identity_confirm_and_its_mcp_1295() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (code, out, err) = run_script(&[
         "--plan",
@@ -1361,32 +1295,32 @@ fn resolume_plan_emits_identity_confirm_and_win_resolume_mcp_1295() {
         "--stage",
         tmp.path().to_str().unwrap(),
         "--boxes",
-        "resolume-snv",
+        "resolume-pp",
         "--full",
     ]);
     assert_eq!(
         code, 0,
-        "--plan resolume-snv must succeed.\nstdout={out}\nstderr={err}"
+        "--plan resolume-pp must succeed.\nstdout={out}\nstderr={err}"
     );
     assert!(
-        out.contains("win-resolume"),
-        "names the win-resolume MCP:\n{out}"
+        out.contains("win-resolume-pp"),
+        "names the win-resolume-pp MCP:\n{out}"
     );
-    // the live box-IDENTITY confirm preamble (a traveling DHCP box colliding with `bridge` at .201)
+    // the live box-IDENTITY confirm preamble (a traveling DHCP box)
     assert!(
-        out.contains("box IDENTITY confirm") && out.contains("getent hosts resolume.lan"),
-        "resolume-snv plan emits the identity-confirm step:\n{out}"
+        out.contains("box IDENTITY confirm") && out.contains("$env:COMPUTERNAME is resolume-pp"),
+        "resolume-pp plan emits the identity-confirm step:\n{out}"
     );
     // never a pinned IP in the resolume plan header
     assert!(
-        out.contains("(win-resolume, resolume.lan)") && !out.contains("win-resolume, 10.77.9.201"),
-        "resolume-snv plan uses the hostname, never a pinned IP:\n{out}"
+        out.contains("(win-resolume-pp, resolume-pp.remote.lan)"),
+        "resolume-pp plan uses the hostname, never a pinned IP:\n{out}"
     );
 }
 
 #[test]
-fn non_resolume_plan_has_no_identity_confirm_preamble_1295() {
-    // the identity-confirm STEP -1 is resolume-only -- the stream / strih-snv plans must not carry it.
+fn a_fixed_boxs_plan_has_no_identity_confirm_preamble_1295() {
+    // the identity-confirm STEP -1 is for a traveling box only -- the stream / strih-snv plans must not carry it.
     let tmp = tempfile::tempdir().expect("tempdir");
     let (_c, out, _e) = run_script(&[
         "--plan",
@@ -1406,34 +1340,8 @@ fn non_resolume_plan_has_no_identity_confirm_preamble_1295() {
     );
     assert!(
         !out.contains("box IDENTITY confirm"),
-        "stream-snv / strih-snv plans must NOT carry the resolume-only identity-confirm preamble:\n{out}"
+        "stream-snv / strih-snv plans must NOT carry a traveling box's identity-confirm preamble:\n{out}"
     );
-}
-
-/// #1295 follow-up C -- the #789 AHK-restart-failure Write-Error is emitted ONLY for has_ahk=1
-/// boxes (resolume; the retired Windows strih was the other), which DO run an AHK respawn watcher;
-/// the failure means the watcher did not come BACK after the deploy, not that the box lacks one.
-/// The inherited text "<box> has NO respawn watcher" was wrong for every such box. It must say the
-/// watcher failed to restart.
-#[test]
-fn ahk_restart_failure_message_does_not_falsely_claim_no_watcher_1295() {
-    {
-        let box_name = "resolume-snv";
-        let p = win_program(box_name, "full", "1");
-        assert!(
-            !p.contains("has NO respawn watcher"),
-            "{box_name}: the #789 failure must not claim a has_ahk box 'has NO respawn watcher':\n{p}"
-        );
-        assert!(
-            p.contains("failed to restart"),
-            "{box_name}: the #789 failure must say the AHK respawn watcher failed to restart:\n{p}"
-        );
-        // the fail-loud exit is unchanged.
-        assert!(
-            p.contains("exit 9"),
-            "{box_name}: the #789 AHK-restart failure must stay fail-loud (exit 9):\n{p}"
-        );
-    }
 }
 
 // issue 1317 (M4): a fixed box dials its address, so the strih-snv dial default is the ONE
@@ -1448,7 +1356,7 @@ fn fleet_box_ip_strih_lx_defaults_to_the_fleet_list_host_1317() {
 }
 
 // issue 1317 review round 1: an unresolvable strih-snv fleet host fails CLOSED (rc 2, no output),
-// never an empty dial address; the AHK fact is the shared obs-fleet one.
+// never an empty dial address.
 #[test]
 fn fleet_box_ip_strih_lx_fails_closed_without_a_fleet_row_1317() {
     let (rc, out, _err) = run_sourced_status(
@@ -1457,11 +1365,6 @@ fn fleet_box_ip_strih_lx_fails_closed_without_a_fleet_row_1317() {
     );
     assert_eq!(rc, 2, "no strih-snv row must fail closed: out={out:?}");
     assert!(out.trim().is_empty(), "no empty dial address: {out:?}");
-    let src = std::fs::read_to_string(boxes_lib()).unwrap();
-    assert!(
-        src.contains("obs_fleet_has_ahk"),
-        "fleet_box_has_ahk must delegate to the shared obs_fleet_has_ahk fact"
-    );
 }
 
 // ============================================================================================
@@ -1491,22 +1394,6 @@ fn retired_windows_strih_is_refused_everywhere_1317() {
         );
         assert!(out.trim().is_empty(), "{f} strih prints nothing: {out:?}");
     }
-    assert_eq!(
-        run_sourced(&script(), "fleet_box_has_ahk strih").trim(),
-        "0",
-        "the retired strih carries no AHK fact any more"
-    );
-    // HAS_AHK=1 for a box with no AHK identity is a loud error, never a relaunch of another box's
-    // script (the old builder silently fell back to the retired strih's D:\_APPS path).
-    let (rc, out, err) = run_sourced_status(
-        &script(),
-        "build_windows_deploy_program stream-snv full 'C:\\st' 'C:\\obs' 1 'C:\\obs-backup' 3 S D",
-    );
-    assert_eq!(rc, 2, "HAS_AHK=1 on a no-AHK box must fail: out={out:?}");
-    assert!(
-        err.contains("no AHK relaunch identity"),
-        "the refusal names the missing identity: {err:?}"
-    );
     let tmp = tempfile::tempdir().expect("tempdir");
     let (code, out, err) = run_script(&[
         "--plan",
@@ -1685,7 +1572,7 @@ fn strih_lx_plan_is_the_setup_strih_recipe_not_the_imag_program_1317() {
     );
 }
 
-/// The per-box constant table lives in ONE sourced lib shared by the three Windows planners, so a
+/// The per-box constant table lives in ONE sourced lib shared by the two Windows planners, so a
 /// box is registered once (the deploy script was at 999 lines with the table inline).
 #[test]
 fn per_box_table_lives_in_the_shared_lib_1317() {
@@ -1695,10 +1582,7 @@ fn per_box_table_lives_in_the_shared_lib_1317() {
         "fleet_box_mcp()",
         "fleet_box_ip()",
         "fleet_strih_lx_ip()",
-        "fleet_box_has_ahk()",
-        "fleet_box_ahk_script()",
-        "fleet_box_ahk_prefer()",
-        "fleet_resolume_identity_confirm_note()",
+        "fleet_box_identity_confirm_note()",
         "fleet_box_keepalive_tasks()",
     ] {
         assert!(lib.contains(f), "the shared lib defines {f}");
@@ -1711,16 +1595,12 @@ fn per_box_table_lives_in_the_shared_lib_1317() {
         deploy.contains(". \"$HERE/lib/genlock-fleet-boxes.sh\""),
         "deploy-genlock-fleet.sh sources the shared per-box lib"
     );
-    for other in [
-        "scripts/launch-obs-genlock.sh",
-        "scripts/obs-self-heal-install.sh",
-    ] {
-        let src = std::fs::read_to_string(manifest_dir().join(other)).unwrap();
-        assert!(
-            src.contains(". \"$HERE/lib/genlock-fleet-boxes.sh\""),
-            "{other} reads the same per-box table"
-        );
-    }
+    let launch =
+        std::fs::read_to_string(manifest_dir().join("scripts/launch-obs-genlock.sh")).unwrap();
+    assert!(
+        launch.contains(". \"$HERE/lib/genlock-fleet-boxes.sh\""),
+        "launch-obs-genlock.sh reads the same per-box table"
+    );
     assert!(
         !lib.contains("win-strih") && !lib.contains("10.77.9.202"),
         "the shared table has no Windows strih entry and no literal .202"

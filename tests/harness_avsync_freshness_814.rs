@@ -27,9 +27,7 @@ fn read(rel: &str) -> String {
 }
 
 const FRESHNESS_PY: &str = "scripts/avsync_freshness.py";
-const WATCHDOG_PS1: &str = "scripts/avsync-watchdog.ps1";
 const MEASURE_PY: &str = "scripts/av_sync_measure.py";
-const INSTALL_SH: &str = "scripts/avsync-watchdog-install.sh";
 
 // Run the pure decider CLI. Returns (exit_code, stdout_trimmed).
 fn verdict(grab_rc: &str, size_bytes: &str, mtime_age_s: &str, duration_s: &str) -> (i32, String) {
@@ -201,35 +199,8 @@ fn malformed_input_fails_closed_never_ok() {
 }
 
 // ================================================================================================
-// The three consumers wire to the pure decider (single source of truth) -- static anchors.
+// The measuring program wires to the pure decider (single source of truth) -- a static anchor.
 // ================================================================================================
-
-#[test]
-fn watchdog_ps1_delegates_the_decision_to_the_pure_gate_no_inline_thresholds() {
-    let body = read(WATCHDOG_PS1);
-    assert!(
-        body.contains("avsync_freshness.py"),
-        "the ps1 must DELEGATE the fresh/stale decision to the pure decider, not duplicate it"
-    );
-    assert!(
-        body.contains("--grab-rc")
-            && body.contains("--size-bytes")
-            && body.contains("--mtime-age-s")
-            && body.contains("--duration-s"),
-        "the ps1 must pass the four grab facts (rc, size, mtime-age, duration) to the decider"
-    );
-    // The magic numbers must be GONE from the ps1 -- they now live only in the decider.
-    assert!(
-        !body.contains("200000") && !body.contains("< 20"),
-        "the freshness thresholds must no longer be duplicated inline in the ps1 (single source of \
-         truth is scripts/avsync_freshness.py)"
-    );
-    // The grab URL is confirmed correct and must be unchanged.
-    assert!(
-        body.contains("rtmp://127.0.0.1:1234/live/obs-e2e-test"),
-        "the grab URL is the real production broadcast -- must be unchanged"
-    );
-}
 
 #[test]
 fn av_sync_measure_can_require_freshness_before_the_heavy_measurement() {
@@ -246,42 +217,5 @@ fn av_sync_measure_can_require_freshness_before_the_heavy_measurement() {
     assert!(
         body.contains("NO-SIGNAL"),
         "the stale path must print a NO-SIGNAL marker, never a measured offset"
-    );
-}
-
-#[test]
-fn installer_deploys_the_decider_and_self_tests_a_dead_relay() {
-    let body = read(INSTALL_SH);
-    assert!(
-        body.contains("avsync_freshness.py"),
-        "the installer must deploy the pure decider to the box (the ps1 + av_sync_measure both need it)"
-    );
-    assert!(
-        body.contains("avsync_freshness_go_no_go"),
-        "the installer must carry a #813 GO/NO-GO self-test function for the freshness gate"
-    );
-}
-
-#[test]
-fn installer_go_no_go_proves_dead_relay_yields_no_signal() {
-    // #813 GO/NO-GO: sourcing the installer and running its self-test must prove that a dead-relay
-    // grab (rc=-5) yields NO-SIGNAL rather than a stale verdict.
-    let script = manifest_dir().join(INSTALL_SH);
-    let out = Command::new("bash")
-        .arg("-c")
-        .arg(". \"$SCRIPT\"\nset +e\navsync_freshness_go_no_go")
-        .env("SCRIPT", &script)
-        .output()
-        .expect("source installer + run self-test");
-    assert!(
-        out.status.success(),
-        "the freshness GO/NO-GO self-test must pass (dead relay -> NO-SIGNAL): stdout={} stderr={}",
-        String::from_utf8_lossy(&out.stdout),
-        String::from_utf8_lossy(&out.stderr)
-    );
-    assert!(
-        String::from_utf8_lossy(&out.stdout).contains("NO-SIGNAL"),
-        "the self-test must actually exercise the gate and observe NO-SIGNAL: {}",
-        String::from_utf8_lossy(&out.stdout)
     );
 }

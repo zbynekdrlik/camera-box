@@ -23,10 +23,10 @@
 
   The default -Ips and -RemoveIps lists are GENERATED from the repo's fleet lists
   (scripts/lib/obs-fleet.sh + scripts/camera-set.sh) by `bash scripts/lib/ndi-discovery.sh --ips
-  pinned` and `--cambox-ips`; a test pins both defaults to that output. The traveling RESOLUME-SNV box
-  has no fixed IP, so it is not in the default. To include it, pass the list dev1 generates with the
+  pinned` and `--cambox-ips`; a test pins both defaults to that output. songs-snv
+  (SongPlayer, Arena) is a name there and has no fixed IP here, so it is not in the default. To include it, pass the list dev1 generates with the
   box home:
-      bash scripts/lib/ndi-discovery.sh --ips      (on dev1; resolves resolume.lan)
+      bash scripts/lib/ndi-discovery.sh --ips      (on dev1; resolves songs-snv.lan)
 
   Behaviour:
   - MERGES into an existing config: every other key is kept, and existing networks.ips entries are

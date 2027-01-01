@@ -6,7 +6,7 @@
 #
 # scripts/lib/ahk-watchdog.sh — SINGLE SOURCE OF TRUTH for robustly relaunching + VERIFYING the
 # strih-only NL_STARTUP.ahk AutoHotkey64 auto-respawn watcher (#411/#786's stop-first/restart-last
-# AHK-race fix). Sourced by scripts/obs-self-heal-install.sh and scripts/launch-obs-genlock.sh.
+# AHK-race fix). Sourced by scripts/launch-obs-genlock.sh.
 # Ownership of the stop/restart bracket (issue 1273): launch-obs-genlock.sh's build_launch_program
 # is the SINGLE OWNER — it stops AutoHotkey64 before touching obs64 and restarts it afterward.
 # obs-self-heal-install.sh REUSES that program verbatim (so the embedded child owns the bracket)

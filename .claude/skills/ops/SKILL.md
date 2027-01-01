@@ -101,220 +101,6 @@ swap = stop `dsync-tray` process, copy `dsync-tray-windows-amd64.exe` over
 MCP Shell (session 1 — an ssh-launched tray is invisible to the operator). Linux nodes have no
 tray.
 
-### resolume-snv (CG box) — DanteSync maintenance target (#811)
-
-`resolume-snv` (RESOLUME-SNV, the CG / graphics PC: Resolume Arena → strih via Spout/NDI, plus a
-`cg-obs`) is a **DanteSync maintenance target** — a **Windows** box (shares the OBS-WS password
-with strih/stream; `.claude/rules/rig-state-inspection.md` §2), so the SAME two-binary
-service+tray Windows path as strih/stream. #800 found its NDI feeds drifting **~+65 ms/h all day**
-because it carried no dantesync — this brings it under the fleet clock-discipline umbrella.
-
-- **Dial the name, not an address.** `resolume.lan` is a DHCP reservation at SNV since 22.12.2026
-  (issue 1584) and a venue lease elsewhere. Always `getent hosts resolume.lan` and
-  confirm the box identity (DHCP lease / OBS profile name, never "the shared OBS-WS password
-  worked") before deploying. It is a **traveling box**, often powered off/away between events.
-- **Deploy dantesync — canary-first, pin-not-latest** (`.claude/rules/dantesync-fleet-upgrade.md`).
-  Roll it with the standard mechanism, adding it to the Windows node list:
-  `scripts/dantesync-fleet-upgrade.sh --win "strih=newlevel@<strih> resolume=newlevel@<resolume>"`
-  (or solo). strih is the NTP master and its OWN canary, so a fleet roll converges it first; a
-  solo resolume roll verifies with `--ntp-master ""` (it is a slave). Bump `DANTESYNC_VERSION_PIN`
-  only as part of a fleet-wide version bump, never for a single-box add.
-- **Version-parity — STANDALONE, NOT the E2E `[0/8]` gate.** resolume is not a measured source in
-  the cam→strih→stream recording path, so its dantesync version cannot corrupt an E2E verdict, and
-  wiring it into `recording-e2e.sh`'s `[0/8]` roster would fail-CLOSE every E2E run whenever the
-  traveling box is away (the imag-nb #1013 pain). Check it on its own during maintenance:
-  `scripts/dantesync-version-gate.sh --win "resolume=newlevel@<resolume>"`. When away, exclude it
-  from any fleet-wide roll/check via the `rig-fleet.txt` ack mechanism under the box name
-  `resolume` (`cambox_offline_ack` is generic over any node name).
-- **Frame-loss-free playback verify (acceptance #4).** After the roll, confirm its feed plays
-  frame-loss-free by reading its genlock-FIFO audit on strih (and stream). Pull the box's OBS log,
-  then run the verdict mode (INPUT names are whatever the OBS config uses for the resolume feed —
-  e.g. `cg`, `RESOLUME-SNV (cg-obs)`):
-  `genlock-jitter-report --file <strih-obs.log> --verdict-source 'cg'`
-  → one `RESOLUME-VERDICT <name>: PASS/FAIL/ABSENT` line each (exits 3 on any FAIL/ABSENT, or 0
-  with `--verdict-report-only`). PASS = skew flat within `--skew-bound-ms` (default 20) **and**
-  zero drop/underrun/relock/late-hold/backward-regime deltas over the window. It is
-  cadence-agnostic (resolume is a **non-60** CG source, #787 — holds/overruns from cadence
-  adaptation are NOT gated; the frame-jump signal `backward_regime_ticks` IS). For the 24h
-  acceptance (skew flat ±20 ms), sample a long OBS-log window and raise `--min-samples`. The
-  supervisor owns the live deploy + the 24h run; this is a verify tool, not a hard E2E gate.
-  **Not for a shallow-latched input (issue 1302):** the strih-snv CG input (`CG-obs`, 3 ms pin) is
-  held at a latched depth D (audit `shallow_depth=`), so its head age reads D × interval (100 ms at
-  D=3). `--verdict-source` grades that ABSOLUTE head age and FAILs it by design. Verify the CG feed
-  with `scripts/cg-chain-verify.sh` (`CG_CHAIN_STRIH_SRC=CG-obs`), which grades the excursion from D
-  and counts re-latches (`.claude/rules/cg-chain-verify.md`).
-- **What watches it (issue 1647).** Its OBS is retired, so no OBS watchdog asks it. `scripts/lib/obs-fleet.sh`
-  keeps the row for the clock watchdog, network-reach, ndi-sender and win-baseline, and reads the box home
-  when dsync answers on `:8898`. While away it is report-only and never pages.
-- **Remote wake (#811).** resolume's WoL MACs are in `scripts/wol-targets.txt` as TWO rows —
-  `resolume` (primary NIC) + `resolume-alt` (2nd NIC, same `.201`, different MAC). `scripts/wake-box.sh
-  resolume` fires ONLY the primary row's MAC, so when the active NIC is unknown wake BOTH before a
-  maintenance roll: `scripts/wake-box.sh resolume; scripts/wake-box.sh resolume-alt`.
-
-**HARD RULE:** DanteSync OWNS the clock on cam boxes AND dev1. NEVER install/enable
-chrony / ptp4l / systemd-timesyncd / any other NTP/PTP tool, and NEVER run
-`timedatectl set-ntp true` (DanteSync's `install.sh` disables them).
-
-**#591 — timesyncd is a HARD-FAIL, and the appliance must not even HAVE it installed.**
-cam5/cam6 (N150) shipped with `systemd-timesyncd` **active+enabled ALONGSIDE dantesync** → a real
-**5.28-second** clock desync (`[NTP] offset:-5280959us`), invisible to weeks of "passing" verify
-runs. Masking is a band-aid — a minimalist cambox/imag appliance runs ONLY dantesync, so the
-package must be **PURGED**. Enforcement (all landed #591):
-- **Provisioning purges it:** `setup-device.sh` STEP 17 + `create-usb-linux.sh` chroot both
-  `apt-get purge -y systemd-timesyncd chrony ntp ntpsec openntpd` (loop, then `systemctl mask` as
-  backstop). `apt-get -s purge systemd-timesyncd` confirms NO cascade (standalone removal).
-- **`verify-device.sh` (r) hard-fails** any competing timesync daemon that is INSTALLED (even
-  masked) / ACTIVE / enabled (`timesync_authority_verdict`). A clean box = every competing daemon
-  not-installed, dantesync only.
-- **`verify-device.sh` (d) rewritten (#550):** grades the FRESHEST `[NTP] offset:` line (reads
-  `journalctl -o short-iso`, rejects a stale boot-step line via `DANTESYNC_OFFSET_FRESHNESS_S`
-  default 300s), FAILs on a fresh offset outside ±2000µs (`CLOCK_GUARD_BOUND_US`). The pre-#591
-  `tail -1` grabbed the stale `-5280959us` boot-step line (the #550 bug).
-- **#595 — the SAME #550-class staleness bug also lived in the OTHER two DanteSync-offset gates**
-  (found via #591's own review, ~3 weeks after #591 shipped): `scripts/dantesync-gate.sh` (#7
-  recording-E2E precondition) and `scripts/clock-offset-painter-gate.sh` (#326 all-cambox sweep
-  comparator) both still called the age-blind `offset_us_from_journal`/`offset_check` — #591 had
-  only touched `verify-device.sh`. Fixed by MOVING `dantesync_offset_verdict` +
-  `_short_iso_epoch` down into the SHARED `scripts/clock-offset-guard.sh` (so all THREE gates, plus
-  any future one, share one implementation instead of copies drifting apart) and adding a
-  value-returning sibling `freshest_offset_us(JOURNAL, FRESHNESS_S)` for the painter gate's
-  RELATIVE dev1<->painter comparator (which needs the raw fresh value from each box, not a
-  bound-graded verdict — check freshness on EACH box independently BEFORE ever comparing them).
-  **Lesson for the next DanteSync-offset caller:** grep `offset_us_from_journal\b` (the raw,
-  age-blind parser) across `scripts/*.sh` before adding a new gate — if a new caller still reaches
-  for it directly instead of `dantesync_offset_verdict`/`freshest_offset_us`, it's exposed to the
-  #550 bug. **Known remaining gap (filed #607, deliberately NOT fixed by #595):**
-  `scripts/clock-offset-guard.sh`'s OWN standalone CLI (`main()`, the original #8 regression guard
-  documented in SETUP.md) still uses the old age-blind primitives internally — it was not named in
-  #595's scope. **Bash gotcha (the one non-obvious thing #595's review caught):** a freshness-window
-  parameter fed unvalidated into `[ N -gt "$fresh" ]` — if `$fresh` is non-numeric, bash prints
-  "integer expression expected" and the test returns non-zero, which an `if A || B || C` OR-chain
-  reads as "condition false" (never surfacing the error) — silently disabling the staleness check
-  and making every reading look fresh. Any bash gate with an `||`-chained numeric guard needs its
-  own numeric inputs validated (`grep -qE '^[0-9]+$'`) the same way `--bound-us`/`--guard-us` CLI
-  flags already are in these scripts — an env-var-only knob is easy to forget.
-- **#596 — `drift-guard.sh --check-imag` (imag-nb) inherited the SAME `(r)` sole-timesync-authority
-  gate**, closing #591's own "verify-fleet/drift-guard should inherit it too" item for imag-nb (a
-  plain Linux box that isn't part of `verify-device.sh`/`verify-fleet.sh`'s cam1-6 fleet loop, so it
-  never got check (r) automatically). `dpkg_status_installed`/`timesync_enabled_state_neutral`/
-  `timesync_daemon_verdict`/`timesync_authority_verdict` moved into a new shared
-  `scripts/lib/timesync-authority.sh` so `drift-guard.sh` can reuse the IDENTICAL verdict instead of
-  a second copy. **Lesson for the next shared-check extraction:** sharing the VERDICT function is
-  NOT enough — a code-review pass on #596 caught that the per-daemon SSH-*gathering* for-loop
-  (the actual `dpkg -s`/`systemctl is-active`/`is-enabled` remote command) was STILL duplicated
-  verbatim between the two callers even after the verdict was shared; a future daemon added to the
-  competing set could silently diverge between them. Extracted THAT into
-  `timesync_gather_remote_snippet()` too. **Testing lesson:** a shared "remote command string"
-  function is easy to leave untested (the callers' tests only exercise hand-written fixtures
-  through the parser, never the snippet's OWN output shape) — the fix was a test that runs the
-  snippet locally via `bash -c "$snippet"` (safe read-only `dpkg`/`systemctl` calls, works on any
-  Ubuntu CI runner) and feeds its real output through the verdict parser end-to-end.
-- **#597 — linuxptp (`ptp4l`/`phc2sys`) closed the gap for a DIFFERENT class of competing daemon:
-  one dpkg PACKAGE backing TWO systemd UNITS with different names** (unlike the 5 NTP daemons,
-  where package name == unit name, so `dpkg -s "$_ts"` and `systemctl is-active "$_ts"` share one
-  loop variable). `dpkg -s ptp4l`/`dpkg -s phc2sys` always read empty even when linuxptp IS
-  installed — the fix gathers `dpkg -s linuxptp` ONCE and pairs that ONE status onto BOTH units'
-  rows (each unit still gets its own `is-active`/`is-enabled`). **Lesson for the next daemon added
-  to this competing set:** check whether its dpkg package name equals its systemd unit name before
-  reusing the `for _ts in ...` loop verbatim — if they differ (as with any daemon shipping multiple
-  units, e.g. `linuxptp`), it needs the hand-built two-step gather `timesync_gather_remote_snippet()`
-  now demonstrates, not a blind loop-variable reuse. The purge side has the same split: purge the
-  PACKAGE once, disable+mask each UNIT — see `scripts/setup-device.sh` STEP 17 and
-  `scripts/create-usb-linux.sh` for the pattern (order matches the #591 loop: disable → purge →
-  mask). **Verification technique for any future gather-snippet extension:** run it over REAL SSH
-  against a live cam box, not just the local `bash -c "$snippet"` test harness — #597's post-merge
-  check piped the sourced snippet through `sshpass -p "$DEVICE_ROOT_PW" ssh root@10.77.9.61` (see
-  Device Deployment below for `DEVICE_ROOT_PW`) to prove it transports correctly as an SSH
-  remote-command string (a different code path than a local `bash -c`) and that the verdict on the
-  REAL fleet is `ok` (linuxptp genuinely absent).
-- **#608 — a gate whose SSH-gather is inlined can be given the SAME offline test-injection seam as
-  `clock-offset-painter-gate.sh`'s `DEV1_DANTE_JOURNAL`/`PAINTER_DANTE_JOURNAL`, generalized to
-  N named nodes:** extract the inline `sshpass ssh ... journalctl ...` into its own function, and
-  at its top check an env var built from the node's own name
-  (`DANTESYNC_GATE_LINUX_JOURNAL_<NAME>`, NAME uppercased + `-`→`_` via
-  `tr '[:lower:]-' '[:upper:]_'` so a hyphenated name like `imag-nb` still yields a valid shell
-  variable name) via bash indirect expansion `${!var:-}` (safe under `set -u` — the `:-` default
-  protects the *target* variable being unset, not just `var` itself). This is the pattern for any
-  future gate that measures MULTIPLE named Linux nodes and needs offline fixture coverage
-  (`scripts/dantesync-gate.sh`'s `read_linux_node_journal()`).
-
-**Windows (strih + stream) — W32Time invariant, GATED (#598).** DanteSync is the clock authority
-on the Windows OBS boxes too; the built-in Windows Time service (`W32Time`) must be **Stopped +
-Disabled** (already fixed live fleet-wide 2026-07-07). `scripts/w32time-gate.sh` +
-`scripts/lib/w32time-authority.sh` now assert this automatically: FAIL if W32Time is RUNNING as an
-active NTP/NT5DS/AllSync client syncing to a real external Source, OR (mirroring #591's "masking
-is not enough" philosophy) if it is merely stopped right now but START_TYPE is AUTO_START with an
-NTP/NT5DS/AllSync Type (a latent 2nd authority that would resurrect on the next reboot). OK if
-disabled/stopped (regardless of any leftover Type value) or Type=NoSync. UNKNOWN — never a silent
-"ok" — on anything unreadable/unrecognized: an unknown STATE/START_TYPE, or a Type value that is
-neither one of the four real registry values (NTP/NT5DS/NoSync/AllSync) nor readable at all.
-`w32time_gather_remote_snippet()` is the exact READ-ONLY command block to run per box via the
-`win-*` MCP `Shell`: `cmd /c "sc query w32time" | Out-String -Width 300` +
-`cmd /c "sc qc w32time" | Out-String -Width 300` (both routed through `cmd /c` because the bare
-PowerShell-native `sc.exe` invocation returned EMPTY output over the win-* MCP Shell in a live
-2026-07-08 probe of both boxes) + a PLAIN (no `cmd /c` wrapper needed)
-`reg query HKLM\SYSTEM\CurrentControlSet\Services\W32Time\Parameters /v Type | Out-String -Width 300`
-+ `w32tm /query /status`. Write each box's combined output to a file and pass `--win-status
-NAME=FILE` (the shared `scripts/lib/win-status-args.sh` NAME=FILE parser — `scripts/
-dantesync-gate.sh` used the identical convention for its own Windows nodes until #835 removed it
-there in favor of a live `--win-http` fetch; this gate's inputs are `sc`/`reg`/`w32tm`
-service-control TEXT the win-* MCP is the natural fit for anyway, with no HTTP equivalent to
-migrate to, so it stays offline-fixture-file-only with no live-SSH branch). A box with no
-status file is UNKNOWN, never a silent pass. Live 2026-07-08 readings (both already fixed, both
-PASS): strih `STATE=STOPPED START_TYPE=DISABLED Type=NoSync`, stream `STATE=STOPPED
-START_TYPE=DISABLED Type=NTP` (a harmless leftover config value — DISABLED means it can never run
-it).
-
-**win-* MCP console-tool output can carry a trailing `\r` (#598).** Any Windows console tool
-(`sc.exe`, `reg.exe`, `w32tm.exe`, …) captured over the win-* MCP `Shell` may embed a CRLF line
-ending that survives into the captured text even after `| Out-String`. If that value is later
-`printf`'d into a diagnostic/log line, the bare `\r` snaps the terminal cursor back to column 0 and
-silently overwrites the rest of that line for a human reading it. Any parser that extracts a VALUE
-(not just a whole-line match) from win-* MCP console output should `tr -d '\r'` it before using the
-value anywhere it might get printed — see `w32time_source_from_text()` in
-`scripts/lib/w32time-authority.sh` for the pattern.
-
-**Multi-line Rust string fixtures built with `\`-newline continuation silently strip the next
-line's leading whitespace (#598).** `"foo\<newline>    bar"` in Rust yields `"foobar"`, NOT
-`"foo    bar"` — the compiler drops the newline AND every leading whitespace character on the
-continuation line, regardless of the SOURCE file's own indentation. This bit `.replace()` calls in
-`tests/w32time_gate.rs` written against what the *source* looked like indented (`"    Type
-REG_SZ    NTP\n"`), when the *actual* string value has no leading spaces at all. When editing a
-`\`-continued multi-line fixture in this repo's test files (the same pattern `dantesync_gate.rs`
-and `clock_offset_painter_gate.rs` also use), verify the ACTUAL bytes with a quick Python/grep on
-the raw source rather than trusting the visual indentation.
-
-**`timedatectl` LIES here** — reports "System clock synchronized: no / NTP inactive"
-because DanteSync disciplines the clock DIRECTLY (not via the kernel NTP path timedatectl
-watches). This trap has recurred TWICE (2026-06-15, 2026-06-17). Trust DanteSync's own
-log/IPC, never `timedatectl` or ad-hoc NTP probes. SSH-RTT offset probes to cam boxes
-are also worthless (cam2 SSH RTT 0.4-0.8s while painting → ±0.4s error swamps the real offset).
-
-**Status query:**
-- Windows: named pipe `\\.\pipe\dantesync` (length-prefixed JSON; PowerShell NamedPipeClientStream)
-- Linux: `journalctl -u dsync` + `/var/log/dantesync/dantesync.log`
-  - Lines: `[PTP] LOCK Drift … µs/s`, `[NTP] offset:…us`
-
-**Gotchas (will bite again):**
-- **BOM kills the config:** PowerShell 5 `Set-Content -Encoding UTF8` writes a BOM;
-  serde_json then fails → DanteSync silently falls back to defaults (`10.77.8.2` +
-  ntp_server_mode DISABLED — kills the cluster's time source). Always write with:
-  `[System.IO.File]::WriteAllText($p, $s, (New-Object System.Text.UTF8Encoding $false))`
-- **Hostname → IPv6:** `time.cloudflare.com` resolves AAAA-first; DanteSync's resolver
-  picks IPv6 (no route) → timeout while `w32tm` (IPv4) worked. Use IPv4 literals in
-  `ntp_server` (e.g. `162.159.200.1` for Cloudflare).
-
-Fixed 2026-06-12: strih's upstream was dead `10.77.8.2` (old network); set to `162.159.200.1`.
-
-**A single NTP/PTP gate failure on ONE node during preflight is often a genuinely TRANSIENT blip —
-recheck before assuming the rig is broken (2026-07-10).** `dantesync-gate.sh` failed once with
-`cam2 NTP DRIFT (fresh offset exceeds 2000us bound)` mid-preflight; the box's own journal showed an
-active `[NTP] Stepped ...us` correction in progress at that exact moment (a normal sawtooth
-re-lock, not a real problem) — PTP was already back to LOCK. A ~20s wait + re-check showed a clean
-GATE PASS. Don't loosen the bound or bypass the gate on a single failure; do re-run it once after a
-short wait and read the box's OWN freshest journal line (`journalctl -u dsync -n 10`) to confirm
-it's mid-correction rather than genuinely stuck DEGRADED.
-
 ## The strih/stream `:8899` `BundleStateServer` scheduled task has NO restart-on-failure by default (found 2026-07-10)
 
 `version-integrity-gate` (drift-guard's live stack-state check) reads each Windows box's
@@ -654,102 +440,11 @@ discriminated STUCK vs benign IDLE). It MUST key on the NDI received-fps + under
 tree yet; until #266 lands, a genuine stuck state is caught by hand (genlock-fifo audit fps +
 climbing underruns) and recovered by reboot.
 
-## #281 Fix#3 — rig stranded-in-TEST auto-restore watchdog (heartbeat-gated)
+## The rig heartbeat and `obs_phase2.py teardown`
 
-Dead workers leave the rig in a TEST state (prod `camera-box` down + a manual `/tmp` probe holding
-the device; OBS program on `PHASE2-PROBE`; burns on). Fix#3 added a conservative safety net.
-
-**Heartbeat = "a legit E2E is running, do NOT auto-restore."** `scripts/lib/rig-heartbeat.sh` owns a
-well-known file `${XDG_RUNTIME_DIR}/camera-box-rig-active` (fallback `/tmp/camera-box-rig-active`):
-- `recording-e2e.sh` `rig_heartbeat_start` (after the cleanup trap is armed) + `rig_heartbeat_stop`
-  (FIRST line of `cleanup()`) → fresh for the whole run, cleared on clean exit OR death.
-- `rig-mode.sh` TEST `rig_heartbeat_write`, EVENT `rig_heartbeat_clear`. **One-shot** (rig-mode
-  exits) → goes STALE after `RIG_HEARTBEAT_STALE_SEC` (default 600s); an idle TEST rig then becomes
-  watchdog-actionable (intended — run an active E2E to keep it fresh).
-
-**Pure decision** `scripts/lib/rig-restore-decision.sh::rig_restore_decide` (no I/O, unit-tested in
-`tests/harness_rig_restore_watchdog.rs`): fresh heartbeat → never act; else a CLEAR stranded signal
-(cam down / stale probe / the **#353 E2E marker** / — fallback — OBS on a known TEST scene
-`RIG_KNOWN_TEST_SCENES`) → act, but only after **2 consecutive confirmations**
-(`RIG_CONFIRM_THRESHOLD`, the #266 lesson); acting ALWAYS alerts.
-
-**#353 — the E2E MARKER is now the PRIMARY stranded signal (replaced scene-name scraping).**
-`scripts/lib/rig-heartbeat.sh` gained `rig_e2e_marker_{path,set,clear,present}`. The marker
-(`${XDG_RUNTIME_DIR:-/run}/rig-in-e2e`) is written ONCE on harness entry and removed ONLY on clean
-exit — so an UNCLEAN death (SIGKILL / interrupted trap) leaves it behind. This is **distinct from the
-heartbeat**, which the background refresher self-removes the instant the harness dies. So:
-- **marker present AND heartbeat absent/stale** = a harness entered a test state and never cleaned up
-  = rig stranded, REGARDLESS of which scene OBS is on. When set, the decision restores EVERY observed
-  OBS box (`RIG_E2E_MARKER=1` env). The watchdog reads it (`rig_e2e_marker_present`) → exports it →
-  **clears it after restoring** so a stale marker can't re-trigger/re-alert each pass.
-- Wired: `recording-e2e.sh` sets the marker next to `rig_heartbeat_start`, clears it in `cleanup()`.
-- Why: scene scraping was fragile (env-overridden / custom scene names slip through; two files to keep
-  in sync). The marker needs no scene-list and is robust to any scene name.
-
-**`RIG_KNOWN_TEST_SCENES` is now a FALLBACK only** (marker-less runs: older harness / manual testing).
-Default (both `rig-restore-decision.sh` ~line 60 and `rig-restore-watchdog.sh` ~line 80):
-
-```
-RIG_KNOWN_TEST_SCENES="PHASE2-PROBE"
-```
-
-- `PHASE2-PROBE` — the `obs_phase2.py` phase2 probe scene on strih (still a live test scene).
-- **`REC-STRIH-TMP` was DROPPED** (#343/#353): `recording-e2e.sh` records the stream box's
-  development scene `Development` (`STREAM_PROG_SCENE` default since issue 1380 — the production
-  scene `PRO` nested in it, TEST mode's standing program), so the stream box never lands on an
-  ephemeral scene — the marker, not a scene name, detects a stranded stream box now.
-
-**INVARIANT (post-#353)**: prefer the MARKER for new rig-touching harnesses — wrap them so they
-`rig_e2e_marker_set` on entry + `rig_e2e_marker_clear` on clean exit (and the heartbeat too). The
-scene-list fallback only matters for marker-less callers; if you DO add a scene to it, add it to BOTH
-default strings (decision + watchdog — the two-file sync the marker eliminates) and a test.
-
-**GOTCHA — fallback scene names must not contain spaces**: the match loop uses IFS word-split
-(`for ks in $known; do`) — a name like `"NDI 2ME PGM"` would split into three tokens and silently
-fail to match. All current names are hyphenated. Locked by #352 (code comment + lock test).
-
-**Watchdog** `scripts/rig-restore-watchdog.sh` (runs on dev1 from a `systemd --user` timer,
-session-independent): probes cam1/2/4 (`systemctl is-active vcapture` + stale-probe `pgrep`) + the
-E2E marker + OBS program scene (`obs_phase2.py program-scene` reader, reuses `_conn`/`_rpc`), persists
-the confirm counter across runs in a state file, restores prod (`systemctl restart vcapture` /
-`obs_phase2.py teardown`), clears the marker **only after a POSITIVE full OBS restore** (pure
-`rig_marker_should_clear`: marker present + acted + no OBS box unreadable + every teardown succeeded —
-else KEEP so a later pass retries; clearing while an OBS box was unreadable/failed would mask a
-still-stranded box), and ALWAYS `airuleset.py notify`. `--dry-run` = observe+decide+log only (never
-clears the marker).
-
-**#370 — distinct alert body + rate-limit for the partial/KEPT case.**
-Two new pure functions in `rig-restore-decision.sh` (unit-tested in `harness_rig_restore_watchdog.rs`):
-- `rig_classify_restore(act, obs_unreadable, obs_failed)` → `kind=positive|partial`. Positive = full
-  restore (0 unreadable, 0 failed → "AUTO-RECOVERED"). Partial = marker KEPT, lower-urgency body.
-- `rig_alert_throttle(kind, current_sig, prior_sig, prior_passes, [N])` → `alert_now=0|1 + new_sig +
-  new_passes`. Positive: always alert. Partial: alert on first occurrence or after `N` passes
-  (default `RIG_ALERT_THROTTLE_PASSES=5`). Sig = `kind:unreadable_names:failed_count`.
-  STATE_FILE extended to `confirm=N / alert_sig=... / alert_passes=N` (key=value; backward-compat:
-  bare-number legacy files are transparently upgraded on next write). Two-write pattern:
-  early write (crash-safe confirm), late write (alert state, only runs when act=1).
-
-**ENABLED + live-verified on dev1 (#350, 2026-07-01).** The timer is active (~2 min cadence). The
-conservative re-do of the #266 watchdog (removed for false positives) — heartbeat gate + 2-confirm +
-clear-signal-only. Full procedure: `systemd/rig-restore-watchdog.README.md`. Enable recipe used:
-
-```bash
-cp systemd/rig-restore-watchdog.{service,timer} ~/.config/systemd/user/
-# strih OBS-WS secret is NOT committed — supply it via a LOCAL drop-in (mode 0600, not git):
-mkdir -p ~/.config/systemd/user/rig-restore-watchdog.service.d
-printf '[Service]\nEnvironment=OBS_WS_PASSWORD=<strih WS pw — local memory, NOT committed>\nEnvironment=CAM_PW=<fleet deploy pw — memory cam-fleet-deploy-credential, NOT committed>\n' \
-  > ~/.config/systemd/user/rig-restore-watchdog.service.d/override.conf
-systemctl --user daemon-reload
-systemctl --user enable --now rig-restore-watchdog.timer
-systemctl --user list-timers | grep rig-restore-watchdog   # confirm NEXT is ~2 min out
-```
-
-Live-verify (all passed): dry-run on the healthy rig → `no-stranded-signal`; simulate a strand by
-`rig_e2e_marker_set` (source `scripts/lib/rig-heartbeat.sh`) with NO heartbeat → pass1 `confirm=1
-act=0`, pass2 `confirm=2 act=1` restore both OBS boxes + Discord alert + marker auto-cleared; then
-`rig_heartbeat_write` a fresh heartbeat WITH the marker still set → `heartbeat-fresh-legit-e2e act=0`.
-Confirm one UNATTENDED timer-driven pass fired (`journalctl --user -u rig-restore-watchdog`). Clear the
-test marker/heartbeat + `rm` the state file after.
+`scripts/lib/rig-heartbeat.sh` owns the file `${XDG_RUNTIME_DIR}/camera-box-rig-active`: fresh means somebody drives the
+rig now. `rig-mode.sh test` writes it once, `event` clears it, and it goes stale after `RIG_HEARTBEAT_STALE_SEC` (600 s).
+The watchdog that restored a rig left in TEST is gone (issue 1778).
 
 **GOTCHA — `obs_phase2.py teardown` consults `/tmp/obs_phase2_state.json`; a STALE leftover switches a
 healthy box's scene.** teardown restores the `prev_scene`/`prev_preview` that a prior `setup`/`prod-scene`
@@ -759,13 +454,6 @@ healthy box's program to that stale scene. In a REAL strand this is correct (the
 true pre-test scene); when SIMULATING against a healthy rig, `rm -f /tmp/obs_phase2_state.json` first (or
 expect the switch and restore after). Prod scenes: strih `Cam 5`; stream `PRO` = live program,
 `PRE` = standby (both real scenes — `PRO` is what `recording-e2e.sh` records).
-
-**GOTCHA (observability, #394) — under the systemd unit the per-box observation LOG lines are
-intermittently dropped from the journal** (journald racing `log()` in the fast-exiting `$()` subshells
-of `obs+="$(probe_obs …)"`). The detect→restore path is UNAFFECTED — the `obs … scene=…` RECORD is
-captured in-process, not via journald (proven: dry-run+marker → `restore_obs:strih restore_obs:stream`
-even on a pass whose log line is missing). To SEE the reads reliably, run the script directly or with
-`bash -x`. Fix tracked in #394 (collect observations without a per-call `$()` subshell).
 
 ## #297 — NDI sender re-announce (OBS discovery reliability across reboots)
 
@@ -912,8 +600,7 @@ Do NOT embed the same script verbatim via heredoc in both builders (the reviewer
 important and it was refactored out in commit `6ea08a216`). For **service unit files**, always use
 `install -m 0644 … "$MOUNT_ROOT/etc/systemd/system/<name>.service"` — NOT bare `cp`; `cp` is
 mode-preserving from the source and silently propagates any unusual source mode. Current `scripts/lib/` contents:
-`install-grub-efi.sh`, `rig-heartbeat.sh`, `rig-restore-decision.sh`, `camera-box-grow-root.sh`,
-`disk-guard-thresholds.sh`.
+`install-grub-efi.sh`, `rig-heartbeat.sh`, `camera-box-grow-root.sh`.
 
 ## #458 — `set -euo pipefail` footguns in one-shot provisioning scripts (setup-*.sh)
 
@@ -1007,13 +694,6 @@ pure helper functions BEFORE it, and source it from a Rust test (`tests/genlock_
 is the reference pattern; `tests/setup_imag_pure_functions.rs` is the new sibling for
 `setup-imag.sh`). A textual pin proves the code EXISTS; a sourced execution test proves it WORKS —
 neither substitutes for the other.
-
-**Fleet disk-space guard (SHIPS DISABLED):** `scripts/cam-disk-guard.sh` + `scripts/lib/disk-guard-thresholds.sh`
-+ `systemd/cam-disk-guard.{service,timer}` are committed to the repo but NOT installed/enabled — same
-pattern as `systemd/rig-restore-watchdog.{service,timer}` (#281 Fix#3). Enable manually on dev1 when
-ready: `systemctl --user enable --now cam-disk-guard.timer`. Checks CAM1/CAM2/CAM4 only (cam3 excluded,
-#301). Alert threshold: `CAM_DISK_ALERT_THRESHOLD=80` (env-overridable; pure function in
-`scripts/lib/disk-guard-thresholds.sh` makes it unit-testable without SSH).
 
 ## #449 — one canonical live-install builder (`scripts/create-usb-linux.sh`)
 
@@ -1197,7 +877,7 @@ authorized_path_from_interface_syspath` / `interface_busid_from_syspath` are the
 deliberately restarts the whole process, in-memory bookkeeping can't carry "when did we last heal" —
 it's persisted to `/run/camera-box/capture-rate-selfheal.state` (tmpfs, already `ReadWritePaths`-
 granted; cleared on reboot, which is correct — a fresh boot deserves a fresh attempt count). Simple
-`key=value` text, mirrors the bash state-file convention (`rig-restore-decision.sh`) ported to Rust.
+`key=value` text, the bash state-file convention ported to Rust.
 - **Max one reset attempt per 10 min** (`DEFAULT_MIN_HEAL_INTERVAL_S=600`) — a genuinely dying
   grabber can't reset-loop forever (the WARN keeps firing every window while the defect persists).
 - **3 heals within a 1h recurrence window** (`DEFAULT_CRITICAL_ESCALATION_HEALS=3` /
@@ -1434,34 +1114,3 @@ over the group bits entirely. Any headless service (not tied to a login session)
 open such a device needs its own `TAG-="uaccess"` rule numbered after `70-`, not just a
 `GROUP=`/`MODE=` rule alone.
 
-## RESOLUME-SNV dantesync maintenance tier (issue 1297)
-
-RESOLUME-SNV is a **traveling** dantesync box (powered off/away between events). It drifted: its
-`config.json` `ntp_server` pointed at `strih.lan` (unresolvable while strih is off), so NTP phase
-discipline died (`ntp_failed=true`, 0 samples, a −14 ms accumulated phase walk), and
-`system.phase_slew` was ABSENT so it STEPS the clock — the issue-1130 storm the rig boxes + mbc
-already cured by enabling phase_slew. Full mechanism + the supervisor RUNBOOK live in
-`.claude/rules/resolume-dantesync.md`; the maintenance tier in brief:
-
-- **Maintenance-tier health check (REPORT-ONLY, never `[0/8]`):** `scripts/dantesync-maintenance-gate.sh
-  --box resolume` asserts, from `:8898/status` + `dsync --version`, that resolume is on the pin,
-  `is_locked`, `ntp_failed=false`, `ntp_age_s<120`, `|ntp_offset_us|<2000`, `phase_slew_enabled=true`.
-  Prints ONE honest row — **SKIP when away** (`obs_fleet_is_home resolume` false — never a false
-  red), OK / ALARM / UNKNOWN when home. Exit 0 OK|SKIP, 30 ALARM, 11 UNKNOWN. Run it on the same
-  maintenance cadence as the version-parity check (`scripts/dantesync-version-gate.sh --win
-  "resolume=newlevel@<ip>"`) — it is the lock/NTP/phase complement the version gate does not cover.
-- **The on-box phase_slew flip (SUPERVISOR rig step, via `win-resolume` MCP — never from a code
-  lane):** read the config, generate the apply program on dev1 — `Get-Content the config | ... |
-  python3 scripts/dantesync_config_patch.py --emit-apply` — and paste the emitted PowerShell into the
-  win-resolume MCP Shell (it backs up `config.json.bak-<date>`, writes the patched config,
-  `Restart-Service dantesync`, reads back `:8898/status`). The helper sets `system.phase_slew.enabled=
-  true`, NEVER touches `ntp_server_mode` ("never two masters"), and leaves `ntp_server` UNCHANGED by
-  default — the repoint target (dev1 secondary vs public pool) is deferred to zbynekdrlik/dantesync#111.
-- **Fleet roll:** add resolume to the Windows node list with `dantesync_resolume_win_spec "$(getent
-  hosts resolume.lan | awk 'NR==1{print $1}')"`; an away traveling box is SKIPPED from the roll
-  (`dantesync_skip_away_traveling`), never a failed node. Always confirm identity first (the .201 /
-  `bridge` DHCP collision, `.claude/rules/rig-state-inspection.md` §2).
-- **Acceptance (with strih OFF vs ON):** see `.claude/rules/resolume-dantesync.md` — with strih OFF
-  the phase_slew flip alone converts the re-lock from a STEP storm to a smooth slew (the shippable-now
-  half; `ntp_failed` stays true until dantesync#111 repoints `ntp_server`); with strih ON all fields
-  green and no `[NTP] Stepped` storm on either box during the hand-back.

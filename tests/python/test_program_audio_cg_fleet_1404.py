@@ -21,7 +21,7 @@ if str(_SCRIPTS) not in sys.path:
 import obs_fleet_table as oft  # noqa: E402
 
 LIB = _SCRIPTS / "lib" / "obs-fleet.sh"
-NAMES = ["strih-snv", "stream-snv", "imag", "resolume-snv", "resolume", "RESOLUME-SNV", "strih-pp",
+NAMES = ["strih-snv", "stream-snv", "imag", "songs-snv", "SONGS-SNV", "strih-pp",
          "resolume-pp", "nope"]
 _CLEAN = ("OBS_FLEET", "OBS_FLEET_HOME", "OBS_FLEET_IDENTITY", "OBS_FLEET_RESOLVE_CMD",
           "OBS_FLEET_STATUS_PROBE_CMD", "OBS_FLEET_HOME_PORT")
@@ -66,17 +66,17 @@ def test_canonical_name_home_check_and_identity_match_the_bash_lib(clean_env, na
     assert oft.fleet_expected_identity(name) == (out if rc == 0 else None)
 
 
-def test_the_resolume_identity_is_the_ndi_machine_name(clean_env):
-    assert oft.fleet_expected_identity("resolume-snv") == "RESOLUME-SNV"
+def test_the_cg_box_identity_is_the_ndi_machine_name(clean_env):
+    assert oft.fleet_expected_identity("songs-snv") == "SONGS-SNV"
 
 
 def test_an_identity_override_set_but_empty_wins_like_bash(clean_env):
     clean_env.setenv("OBS_FLEET_IDENTITY", "")
-    assert oft.fleet_expected_identity("resolume-snv") is None
-    assert _bash("obs_fleet_expected_identity", "resolume-snv", _env(OBS_FLEET_IDENTITY=""))[1] == 1
+    assert oft.fleet_expected_identity("songs-snv") is None
+    assert _bash("obs_fleet_expected_identity", "songs-snv", _env(OBS_FLEET_IDENTITY=""))[1] == 1
 
 
-@pytest.mark.parametrize("forced", ["resolume-snv", "resolume", "strih-snv stream-snv", "nope"])
+@pytest.mark.parametrize("forced", ["songs-snv", "strih-snv stream-snv", "nope"])
 @pytest.mark.parametrize("name", NAMES)
 def test_the_forced_home_list_matches_the_bash_lib(clean_env, forced, name):
     clean_env.setenv("OBS_FLEET_HOME", forced)
@@ -125,12 +125,12 @@ def test_the_python_twin_honours_the_bash_seams_too(clean_env, tmp_path, name, r
 
 def test_the_traveling_cg_box_is_probed_on_its_clock_service_port(clean_env):   # issue 1647: no OBS there
     seen = []
-    assert oft.fleet_is_home("resolume-snv", resolve=lambda h: "10.77.9.201",
+    assert oft.fleet_is_home("songs-snv", resolve=lambda h: "10.77.9.26",
                              probe=lambda h, p: seen.append((h, p)) or True)
-    assert seen == [("resolume.lan", 8898)]
+    assert seen == [("songs-snv.lan", 8898)]
     clean_env.setenv("OBS_FLEET_HOME_PORT", "4460")
     seen.clear()
-    oft.fleet_is_home("resolume-snv", resolve=lambda h: "x", probe=lambda h, p: seen.append(p) or False)
+    oft.fleet_is_home("songs-snv", resolve=lambda h: "x", probe=lambda h, p: seen.append(p) or False)
     assert seen == [4460]
 
 
@@ -156,7 +156,7 @@ def test_the_status_probe_is_a_bounded_tcp_connect(monkeypatch):
         raise ConnectionRefusedError(111, "refused")
 
     monkeypatch.setattr(socket, "create_connection", ok)
-    assert oft._status_probe("resolume.lan", 4455, 4.0) is True
-    assert calls == [(("resolume.lan", 4455), 4.0)]
+    assert oft._status_probe("songs-snv.lan", 4455, 4.0) is True
+    assert calls == [(("songs-snv.lan", 4455), 4.0)]
     monkeypatch.setattr(socket, "create_connection", refused)
-    assert oft._status_probe("resolume.lan", 4455, 4.0) is False
+    assert oft._status_probe("songs-snv.lan", 4455, 4.0) is False

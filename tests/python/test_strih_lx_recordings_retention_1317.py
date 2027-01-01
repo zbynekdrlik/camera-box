@@ -318,13 +318,13 @@ def test_box_strih_lx_passes_policy_record_dir_and_execute_through():
 
 
 def test_box_resolume_uses_the_windows_ps1_driver():
-    # stream-snv runs the Linux stream role since issue 1462; resolume-snv is a Windows fleet box.
+    # stream-snv runs the Linux stream role since issue 1462; resolume-pp is a Windows fleet box.
     with tempfile.TemporaryDirectory() as tmp:
         env, log = _fake_sshpass(tmp)
-        r = _run(["--box", "resolume-snv", "--record-dir", "C:\\Users\\newlevel\\Videos"], env=env)
+        r = _run(["--box", "resolume-pp", "--record-dir", "C:\\Users\\newlevel\\Videos"], env=env)
         assert r.returncode == 0, r.stdout + r.stderr
         calls = _calls(log)
-        assert "scp -O" in calls and "newlevel@resolume.lan:" in calls, calls
+        assert "scp -O" in calls and "newlevel@resolume-pp.remote.lan:" in calls, calls
         assert "powershell -NoProfile -ExecutionPolicy Bypass -File" in calls, calls
         assert "bash -s" not in calls, calls
 

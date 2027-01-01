@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # airuleset:script-ok source-only lib (defines a pure function only, no top-level statements) --
-# matches the sibling scripts/lib/*.sh convention (mv-reverify-escalate.sh, mv-fps-preflight.sh) of
+# matches the sibling scripts/lib/*.sh convention (strih-log-read.sh) of
 # deliberately NOT setting `set -euo pipefail` here: sourcing this file executes it in the CALLER's
 # shell, so strict mode here would leak into whichever caller sources it (the dev1 alert-watchdogs
 # run `set -uo pipefail` WITHOUT `-e`, and the Tier-0 harness sources them). This is exactly why the

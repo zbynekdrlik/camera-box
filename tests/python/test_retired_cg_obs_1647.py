@@ -1,6 +1,5 @@
-"""issue 1647 (owner, 22.12.2026: "obs uz sa nepouziva cize moze byt vypnute"): the graphics OBS on
-resolume-snv is retired. Nothing of ours starts it, records it or waits for it; the PC itself stays a
-fleet box (SongPlayer sends NDI from it), so its clock and network stay watched.
+"""issue 1647 (owner, 22.12.2026: "obs uz sa nepouziva cize moze byt vypnute"): the graphics PC of
+Spisska has no OBS. Since 31.12.2026 it is songs-snv (songs-snv is sold): SongPlayer sends NDI from it.
 
 The rig-mode burn checks below came from test_cg_chain_measure_1302.py: they hold for every rig box.
 """
@@ -48,7 +47,7 @@ def _toggle(tmp_path, extra=None):
         ["/bin/bash", "-c", f'set -uo pipefail\n. "{_RIG}"\nset +e\ntoggle_burn event; echo "TOGGLE_RC=$?"'],
         capture_output=True, text=True, check=False,
         env={"PATH": _bin(tmp_path, python3=_FAKE_PY), "HOME": str(tmp_path), "PYLOG": str(log),
-             "RIG_FLEET_ACK_FILE": str(ack), "OBS_FLEET_HOME": "resolume-snv",
+             "RIG_FLEET_ACK_FILE": str(ack), "OBS_FLEET_HOME": "songs-snv",
              "IMAG_OFFLINE_ACKED": "1", "IMAG_OFFLINE_ACK_REASON": "test", **(extra or {})})
     return p.stdout, log.read_text()
 
@@ -123,16 +122,15 @@ def _home(tmp_path, box, port, **env):
 
 
 def test_resolume_snv_is_home_while_its_clock_service_answers(tmp_path):
-    """22.12.2026 19:07:57: the OBS was off, the PC and its clock ran, and the clock watchdog skipped it."""
-    assert _home(tmp_path, "resolume-snv", 8898)
-    assert _home(tmp_path, "resolume", 8898), "the old name reads the same fact"
-    assert not _home(tmp_path, "resolume-snv", 4455)
+    """22.12.2026 19:07:57 (on the graphics PC of that time): the OBS was off, the PC and its clock ran, and the clock watchdog skipped it."""
+    assert _home(tmp_path, "songs-snv", 8898)
+    assert not _home(tmp_path, "songs-snv", 4455)
 
 
 def test_a_traveling_box_with_an_obs_is_still_home_by_its_obs(tmp_path):
     assert _home(tmp_path, "resolume-pp", 4455)
     assert not _home(tmp_path, "resolume-pp", 8898)
-    assert _home(tmp_path, "resolume-snv", 4460, OBS_FLEET_HOME_PORT="4460"), "the override still wins"
+    assert _home(tmp_path, "songs-snv", 4460, OBS_FLEET_HOME_PORT="4460"), "the override still wins"
 
 
 def test_the_python_twin_asks_the_same_port(monkeypatch):
@@ -143,32 +141,31 @@ def test_the_python_twin_asks_the_same_port(monkeypatch):
         if k.startswith("OBS_FLEET"):
             monkeypatch.delenv(k)
     seen = []
-    for box in ("resolume-snv", "resolume", "resolume-pp"):
+    for box in ("songs-snv", "resolume-pp"):
         oft.fleet_is_home(box, resolve=lambda h: "192.0.2.7", probe=lambda h, p: seen.append(p) or True)
-    assert seen == [8898, 8898, 4455]
+    assert seen == [8898, 4455]
 
 
-@pytest.mark.parametrize("facet", ["obs-liveness", "genlock-lock", "obs-session"])
+@pytest.mark.parametrize("facet", ["obs-liveness", "genlock-lock"])
 def test_no_watchdog_asks_the_retired_obs(facet):
     r = _fleet(f"obs_fleet_boxes {facet}")
-    assert r.returncode == 0 and "strih-snv|" in r.stdout and "resolume-snv" not in r.stdout, r.stdout
+    assert r.returncode == 0 and "strih-snv|" in r.stdout and "songs-snv" not in r.stdout, r.stdout
 
 
-@pytest.mark.parametrize("facet", ["network-reach", "ndi-sender", "win-baseline"])
-def test_the_pc_itself_stays_watched(facet):
-    assert "resolume-snv|" in _fleet(f"obs_fleet_boxes {facet}").stdout
+def test_the_pc_itself_stays_an_ndi_sender():
+    assert "songs-snv|" in _fleet("obs_fleet_boxes ndi-sender").stdout
 
 
 @pytest.mark.parametrize("tool, args", [
-    ("launch-obs-genlock.sh", ["--box", "resolume-snv"]),
-    ("deploy-genlock-fleet.sh", ["--boxes", "resolume-snv"]),
+    ("launch-obs-genlock.sh", ["--box", "songs-snv"]),
+    ("deploy-genlock-fleet.sh", ["--boxes", "songs-snv"]),
 ])
 def test_our_tools_refuse_to_start_or_deploy_the_retired_obs(tmp_path, tool, args):
     env = {k: v for k, v in os.environ.items() if not k.startswith("OBS_FLEET")}
     p = subprocess.run(["/bin/bash", str(_ROOT / "scripts" / tool), *args], capture_output=True, text=True,
                        check=False, stdin=subprocess.DEVNULL, timeout=60, env={**env, "HOME": str(tmp_path)})
     assert p.returncode == 2, (p.returncode, p.stdout[-400:], p.stderr[-400:])
-    assert "resolume-snv has no OBS" in p.stderr, p.stderr[-400:]
+    assert "songs-snv has no OBS" in p.stderr or "unknown box 'songs-snv'" in p.stderr, p.stderr[-400:]
 
 
 def test_the_sound_guard_listens_to_songplayer_only(monkeypatch):
@@ -176,4 +173,4 @@ def test_the_sound_guard_listens_to_songplayer_only(monkeypatch):
     for k in ("PROGRAM_AUDIO_CG_BOX", "PROGRAM_AUDIO_CG_SOURCES", "OBS_FLEET", "OBS_FLEET_IDENTITY"):
         monkeypatch.delenv(k, raising=False)
     import program_audio_cg as cg
-    assert cg.cg_sources() == ["RESOLUME-SNV (SP-program)"]
+    assert cg.cg_sources() == ["SONGS-SNV (SP-program)"]

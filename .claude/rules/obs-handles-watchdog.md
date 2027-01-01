@@ -104,22 +104,6 @@ the leak 168,750/h.
 - Both inputs follow the quality-gated-input rule of `watchdog-notify-dedup.md`: the growth is a rate
   over one pass interval, never a since-start quantity; the ceiling is the current level.
 
-## The watchdog (`scripts/obs-handles-alert-watchdog.sh`)
-
-- The audio-mixer sibling shape: `fetch_bundle_json "$ip" OBS_HANDLES_FETCH_CMD`,
-  `obs_watchdog_confirm` with a VERDICT-dependent threshold (GROWING 3, CEILING 2; the counter runs
-  across GROWING -> CEILING), `obs_watchdog_alert_throttle` signed by the BOX (not the verdict),
-  recovery via `recovery_latch_fires` on BASELINE/HEALTHY. HOLD / REBASE / SKIP / UNKNOWN leave the
-  confirm alone (a REBASE is the same process, never a restart, so it never logs a recovery).
-- PRODUCTION-CRITICAL class: `--dedup-key "$(watchdog_notify_key "obs-handles-<box>" "$now_epoch")"`,
-  allowlisted in `tests/python/test_notify_dedup_key_sweep_1206.py`.
-- Roster: obs-fleet facet `obs-handles` = strih-snv stream resolume; resolume via `obs_fleet_poll_now`.
-  Timer on the `watchdog-roster.sh` handover roster (`:core`).
-- Test seams: `OBS_HANDLES_FETCH_CMD` (the body), `OBS_HANDLES_NOW_EPOCH` (the pass time),
-  `OBS_HANDLES_ALERT_STATE_FILE`, `AIRULESET_NOTIFY` (a fake notify for a real-pass test).
-- `tests/python/test_obs_handles_watchdog_1406.py` replays the 4./5.10 readings
-  (`tests/fixtures/obs_handles_1406/stream-5-10-readings.json`) pass by pass through the real script.
-
 ## Not done (optional in the design)
 
 The dominant handle TYPE is not reported: it needs the system-wide handle table

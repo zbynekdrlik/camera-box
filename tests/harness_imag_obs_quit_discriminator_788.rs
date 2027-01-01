@@ -247,11 +247,7 @@ fn probe_snippet_stale_pause_file_reports_zero() {
 
 /// The reachability probe's remote text contains OBS_PROCESS_ABSENT + pgrep; the deliberate-down
 /// probe's remote text contains OPERATOR_PAUSE. The stub keys on that to return each reply.
-fn fake_bin_dir(
-    reach_reply: &str,
-    probe2_reply: &str,
-    notify_marker: &std::path::Path,
-) -> tempfile::TempDir {
+fn fake_bin_dir(reach_reply: &str, probe2_reply: &str) -> tempfile::TempDir {
     let dir = tempfile::tempdir().expect("tempdir");
 
     let sshpass = dir.path().join("sshpass");
@@ -266,16 +262,9 @@ fn fake_bin_dir(
     std::os::unix::fs::PermissionsExt::set_mode(&mut perm, 0o755);
     fs::set_permissions(&sshpass, perm).unwrap();
 
-    // python3 stub: latency verify -> exit 0 silently; notify -> record one line to the marker.
+    // python3 stub: the latency check reads "on the baseline".
     let python3 = dir.path().join("python3");
-    fs::write(
-        &python3,
-        format!(
-            "#!/bin/sh\ncase \"$*\" in\n  *latency_pins_verify*) exit 0 ;;\n  *) echo \"CALLED: $*\" >> {} ;;\nesac\nexit 0\n",
-            notify_marker.display()
-        ),
-    )
-    .expect("write python3 stub");
+    fs::write(&python3, "#!/bin/sh\nexit 0\n").expect("write python3 stub");
     let mut perm2 = fs::metadata(&python3).unwrap().permissions();
     std::os::unix::fs::PermissionsExt::set_mode(&mut perm2, 0o755);
     fs::set_permissions(&python3, perm2).unwrap();
@@ -294,8 +283,8 @@ impl Harness {
     fn new(reach_reply: &str, probe2_reply: &str) -> Self {
         let tmp = tempfile::tempdir().expect("tempdir");
         let state_file = tmp.path().join("state");
-        let marker_file = tmp.path().join("notify-calls.log");
-        let fake_bin = fake_bin_dir(reach_reply, probe2_reply, &marker_file);
+        let marker_file = tmp.path().join("alerts.log");
+        let fake_bin = fake_bin_dir(reach_reply, probe2_reply);
         Harness {
             _tmp: tmp,
             state_file,
@@ -315,17 +304,24 @@ impl Harness {
             .arg(". \"$SCRIPT\"\nmain")
             .env("SCRIPT", script())
             .env("IMAG_OBS_ALERT_STATE_FILE", &self.state_file)
-            .env("AIRULESET_NOTIFY", "/dev/null/does-not-matter")
             .env("PATH", path)
             .output()
             .expect("run bash harness");
+        // a confirmed finding is a printed `ALERT:` line; nothing is sent (issue 1778)
+        let alerts: String = String::from_utf8_lossy(&out.stderr)
+            .lines()
+            .filter(|l| l.contains("] ALERT: 🚨") || l.contains("] ALERT: ⚠️"))
+            .map(|l| format!("{l}\n"))
+            .collect();
+        let so_far = fs::read_to_string(&self.marker_file).unwrap_or_default();
+        fs::write(&self.marker_file, so_far + &alerts).expect("keep the alerts");
         (
             out.status.code().unwrap_or(-1),
             String::from_utf8_lossy(&out.stderr).into_owned(),
         )
     }
 
-    fn notify_call_count(&self) -> usize {
+    fn alert_count(&self) -> usize {
         fs::read_to_string(&self.marker_file)
             .unwrap_or_default()
             .lines()
@@ -343,7 +339,7 @@ fn deliberate_operator_quit_does_not_alert() {
     let (code, err) = h.run_main();
     assert_eq!(code, 0, "stderr={err}");
     assert_eq!(
-        h.notify_call_count(),
+        h.alert_count(),
         0,
         "a deliberate operator quit (clean imag-obs.service exit) must NOT page the crew (issue 788)"
     );
@@ -358,7 +354,7 @@ fn operator_pause_file_suppresses_the_alert() {
     let (code, err) = h.run_main();
     assert_eq!(code, 0, "stderr={err}");
     assert_eq!(
-        h.notify_call_count(),
+        h.alert_count(),
         0,
         "a fresh operator pause file must suppress the alert regardless of unit state (issue 788)"
     );
@@ -374,7 +370,7 @@ fn a_real_crash_still_alerts() {
     let (code, err) = h.run_main();
     assert_eq!(code, 0, "stderr={err}");
     assert_eq!(
-        h.notify_call_count(),
+        h.alert_count(),
         1,
         "a genuine crash (unit failed) must still alert exactly once"
     );
@@ -388,7 +384,7 @@ fn port_not_listening_still_alerts_process_is_up_not_a_quit() {
     let (code, err) = h.run_main();
     assert_eq!(code, 0, "stderr={err}");
     assert_eq!(
-        h.notify_call_count(),
+        h.alert_count(),
         1,
         "OBS_PORT_NOT_LISTENING (process up) must still alert -- it is not an operator quit"
     );

@@ -18,23 +18,6 @@ paths:
 Runtime architecture for keeping imag-nb's OBS process alive and audible when it isn't — distinct
 from `.claude/rules/imag-nb-provisioning.md` (install/provisioning steps for a fresh box).
 
-## imag-nb has no airuleset checkout and no Discord credentials — alerting MUST run from dev1
-
-**Live-confirmed (2026-07-30, #882):** a first design tried to fire `airuleset.py notify` directly
-from `scripts/imag-wallpaper-refresh.sh` (which runs ON imag-nb via a systemd --user timer). It
-failed every time — `airuleset.py notify failed (non-fatal)` — because imag-nb is a remote
-appliance box with no `~/devel/airuleset` checkout and no Discord webhook/token anywhere on it.
-
-**The fix, and the pattern for any future imag-nb alert:** detection stays ON-BOX (cheap, no
-credentials needed — `pgrep -x obs`, a log line), but the actual alert fires from a **DEV1-side**
-systemd --user timer that polls the box over SSH and calls `airuleset.py notify` locally on dev1
-(where the checkout + credentials live). This mirrors `scripts/obs-liveness-watchdog.sh`'s own
-#391 topology exactly (a dev1 timer polling strih/stream over OBS WebSocket) — `scripts/
-imag-obs-alert-watchdog.sh` is the same shape, just polling imag-nb over SSH + the reachability
-probe below instead of OBS WebSocket `GetStats`. **Never design an alert path that assumes a
-remote appliance box can fire its own Discord notification** — check whether the box has the
-airuleset checkout before assuming `python3 $NOTIFY notify` will work there at all.
-
 ## A standalone script deployed to imag-nb is a single flat file — sourcing a sibling `scripts/lib/*.sh` breaks unless you ALSO deploy that lib file
 
 `setup-imag.sh` fetches scripts like `imag-obs-start.sh`/`imag_scenes.py` onto the box at a FIXED

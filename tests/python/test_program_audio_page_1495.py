@@ -3,8 +3,7 @@
 On 8.11.2026 stream-snv lost all program audio for 58 min (the USB VBAN NIC vanished). The
 measurement-audio watchdog read `peak_db=-100.0` but its pings were suppressed by the owner policy,
 and in EVENT mode it does not look at all. The production arm: while stream OBS STREAMS and the `mbc`
-input reads digital silence (< -90 dB), confirmed over 2 passes, notify with the airuleset `page:`
-class (the only class the owner policy lets through, max one per 10 min).
+input reads digital silence (< -90 dB), confirmed over 2 passes, the check says so (it sends nothing, issue 1778).
 
 Tier-0: the pure decision, plus the watchdog run in --dry-run through its MEASUREMENT_AUDIO_FETCH_CMD
 replay seam and a stub `sshpass` that prints a cam2 painter snapshot (EVENT = no painter).
@@ -95,26 +94,19 @@ def _passes(tmp_path, body, snapshot=EVENT_SNAPSHOT, n=2):
     return out
 
 
-def test_event_mode_streaming_silence_pages_with_the_page_key(tmp_path):
+def test_event_mode_streaming_silence_is_a_confirmed_alert(tmp_path):
     first, second = _passes(tmp_path, "meter_present=1\npeak_db=-100.0\nstream_active=1\n")
     assert "rig mode" in first and "EVENT" in first, first
-    assert "WOULD page" not in first, first
-    assert "WOULD page" in second, second
-    assert "page:stream-snv-program-audio" in second, second
+    assert "WOULD alert" not in first, first
+    assert "WOULD alert" in second, second
+    assert "STREAM BEZ ZVUKU" in second, second
 
 
 def test_event_mode_not_streaming_does_not_page(tmp_path):
     first, second = _passes(tmp_path, "meter_present=1\npeak_db=-100.0\nstream_active=0\n")
-    assert "WOULD page" not in second, second
+    assert "WOULD alert" not in second, second
 
 
 def test_event_mode_live_program_does_not_page(tmp_path):
     first, second = _passes(tmp_path, "meter_present=1\npeak_db=-30.0\nstream_active=1\n")
-    assert "WOULD page" not in second, second
-
-
-def test_the_page_notify_line_carries_the_page_class_and_the_bucket_helper():
-    text = _WATCHDOG.read_text()
-    line = [ln for ln in text.splitlines() if "page:stream-snv-program-audio" in ln and "dedup-key" in ln]
-    assert len(line) == 1, line
-    assert "watchdog_notify_key" in line[0], line[0]
+    assert "WOULD alert" not in second, second

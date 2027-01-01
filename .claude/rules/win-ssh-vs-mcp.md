@@ -71,8 +71,7 @@ obs64 COUNT/presence check must filter to LIVE instances first**:
   reap the dead pid at leisure. Zombies never gate / page / abort.
 - Already LIVE-filtered (the A fix, `6ad6a742d..e8004ad70`): `launch-obs-genlock.sh` (#978 gate +
   both wait-picks), `bundle_state_gather.py`, `bundle-state-server.py`. Filtered by #1295:
-  `obs-self-heal-install.sh` (wedge sample + VerifyRecovered post-count — a zombie count=2 else hits
-  `obs_watchdog::classify`'s decisive `ObsCountWrong`), `obs-guarded-launch.ps1` (presence + wait-pick).
+  `obs-guarded-launch.ps1` (presence + wait-pick).
 - **Safe as-is (NOT counters):** `deploy-genlock-fleet.sh:420`, `launch-obs-genlock.sh:179`,
   `scripts/lib/mv-reverify-escalate.sh:195` are `Stop-Process -Force` kill-ALL sites — stopping a
   dead handle is a harmless no-op, so no filter is needed.

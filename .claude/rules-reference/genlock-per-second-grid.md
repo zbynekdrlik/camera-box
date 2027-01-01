@@ -61,7 +61,7 @@ dup + gap per beat cycle). Step 3 removes the date-walking offset only; deciding
 instant is the open Design-question on #1355 (review round 1 🔴). **Issue 1367 slice D2 closes it
 for a 1:1 camera:** while the capture phase tracker is locked (`phase_lock=stamp`), the stamp is the
 tracked slot and the gate decides on that slot, never on the poll instant
-(`.claude/rules/capture-phase-tracker.md`); seeding and over-rate streams keep the poll-time gate
+(`.claude/rules-reference/capture-phase-tracker.md`); seeding and over-rate streams keep the poll-time gate
 described here. Now:
 
 - **Latch / #131 re-latch / #707 resync** = `grid_next_boundary_ns`; the re-latch test is

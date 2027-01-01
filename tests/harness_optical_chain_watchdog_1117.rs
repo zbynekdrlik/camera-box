@@ -95,7 +95,6 @@ fn optical_chain_page_text_is_slovak_with_ownership() {
 // `BundleStateServer` / `HDMI splitter` that already appears in comments/code) would pass even
 // against the untranslated file and guard nothing.
 const SWEEP: &[(&str, &str)] = &[
-    ("scripts/mv-fps-alert-watchdog.sh", "Multiview fps"),
     ("scripts/network-reach-alert-watchdog.sh", "nedostupný box"),
     ("scripts/obs-liveness-watchdog.sh", "OBS zamrznuté"),
     ("scripts/imag-obs-alert-watchdog.sh", "imag OBS"),
@@ -122,7 +121,6 @@ fn swept_watchdogs_dropped_the_english_confirmed_over_phrase() {
     // each of these (verified: one occurrence per file, all in `notify --body`) — so its absence is
     // a clean regression guard against reverting a page body to English.
     for path in [
-        "scripts/mv-fps-alert-watchdog.sh",
         "scripts/network-reach-alert-watchdog.sh",
         "scripts/obs-liveness-watchdog.sh",
     ] {
@@ -140,7 +138,6 @@ fn agent_recoverable_watchdogs_state_claude_ownership() {
     // "co mam akoze ja s tym robit". A physical-intervention page (network-reach) is
     // deliberately EXCLUDED here — it carries an honest human step instead (asserted below).
     for path in [
-        "scripts/mv-fps-alert-watchdog.sh",
         "scripts/obs-liveness-watchdog.sh",
         "scripts/imag-obs-alert-watchdog.sh",
         "scripts/imag-power-envelope-alert-watchdog.sh",

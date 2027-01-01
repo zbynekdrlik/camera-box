@@ -247,6 +247,18 @@ if [ "$_camera_set_default" = 1 ] && [ -n "${CAMERA_MEASURE_EXCLUDE:-}" ]; then
   CAMERA_ACTIVE_SET="$_camera_set_keep"
 fi
 
+# Cameras without a test picture (owner 1.1.2027, dcontroller issue 464): cam3 stands under the stage and no HDMI
+# from cam2 reaches it. It is a camera at an event and the computer of the wall, but TEST never counts on its picture.
+CAMERA_NO_TEST_PICTURE="${CAMERA_NO_TEST_PICTURE-cam3}"
+# camera_test_set -> the active cameras that get the test picture, space-separated on stdout. Pure.
+camera_test_set() {
+  local c out=""
+  for c in ${CAMERA_ACTIVE_SET:-}; do
+    case " $CAMERA_NO_TEST_PICTURE " in *" $c "*) ;; *) out="${out:+$out }$c" ;; esac
+  done
+  printf '%s' "$out"
+}
+
 # CAMERA_ALIGN_SET (the on-air strih cameras the #1003 floor-3 per-run aligner keeps phase-aligned)
 # is resolved further down, right after camera_strih_route: since issue 1413 it is DERIVED from
 # CAMERA_ACTIVE_SET through that function (see camera_align_default), which must be defined first.

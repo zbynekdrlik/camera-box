@@ -25,6 +25,8 @@ def test_no_script_unit_or_workflow_talks_to_discords_api():
     assert set(found) <= NO_SENDER, found
 
 
-def test_the_fleet_parity_pass_pages_nobody():
-    text = (ROOT / "scripts/fleet-parity-alert-watchdog.sh").read_text()
-    assert "airuleset.py" not in text and "AIRULESET_NOTIFY" not in text and " notify " not in text
+def test_no_script_or_unit_sends_through_airuleset_either():
+    # `airuleset.py notify` is the other way to Discord; what the owner has to do goes to the footer of the session
+    found = [str(p.relative_to(ROOT)) for p in _files()
+             if re.search(r"AIRULESET_NOTIFY|airuleset\.py\"? notify|\bnotify --body", p.read_text(encoding="utf-8", errors="replace"))]
+    assert found == []

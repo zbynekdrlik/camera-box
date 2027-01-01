@@ -6,15 +6,14 @@
 # scripts/lib/watchdog-common.sh -- the glue the dev1 alert watchdogs used to copy between themselves
 # (issue 1386): the key=value state-file helpers, the recovery-latch decision and the :8899
 # bundle-state fetch. Sourced next to scripts/lib/obs-watchdog-decision.sh (the pure
-# confirm/throttle/dedup-key lib); nothing here notifies, and no --dedup-key is built here. The first
+# confirm/throttle lib); nothing here sends anything. The first
 # pass moved every helper whose code was the same (by bash `declare -f`, which drops comments) in at
 # least three watchdogs. The follow-up made this lib's state write, recovery decision and fetch (with
 # a per-call test seam) the one behaviour for every watchdog. A helper whose code still differs stays
 # in its watchdog (see "Local copies" below).
 #
 # Caller contract: set STATE_FILE (the watchdog's own key=value state file) before calling the
-# state helpers, NETREACH_STATE_FILE (the network-reach watchdog's state file) before
-# netreach_box_alerted, and CURL_TIMEOUT / BUNDLE_PORT / BUNDLE_PATH before fetch_bundle_json. All
+# state helpers, and CURL_TIMEOUT / BUNDLE_PORT / BUNDLE_PATH before fetch_bundle_json. All
 # are read at CALL time, never at source time.
 #
 # errexit: every helper here is `set -e` safe (the watchdogs run without -e; a lib that turned it on
@@ -28,15 +27,9 @@
 #                                         other keys -- see the function's own comment
 #   clear_throttle                     -> reset confirm / alert_sig / alert_passes
 #   clear_box_throttle <box>           -> the same three fields suffixed _<box>
-#   clear_source_throttle <key>        -> the same three fields suffixed _<key> (a source_key)
-#   source_key <raw source name>       -> a state-field-safe key: sanitized name + cksum of the raw
-#                                         name, so two names that sanitize alike never share state
 #   recovery_latch_fires <was_alerted> -> "1" iff a box/source that was alerted is healthy again this
 #                                         pass (the caller only asks on a healthy pass), else "0" --
-#                                         the machine-channel recovery line, never a phone ping
-#   netreach_box_alerted <box>         -> the network-reach watchdog's alerted_<box> field (1 = it
-#                                         has that box CONFIRMED unreachable and paged), 0 when
-#                                         absent -- the no-double-page guard (issue 1001)
+#                                         the printed recovery line
 #   fetch_bundle_json <ip> [SEAM_VAR]  -> the box's :8899 bundle-state body on stdout, rc 0 only for
 #                                         a `{`-body (a curl failure or a non-JSON answer is rc 1 =
 #                                         SKIP for that pass, never a false page); so is a body whose
@@ -117,8 +110,7 @@ write_state_field() {
   return 0
 }
 
-# The single-incident watchdogs keep one confirm / throttle triple; the per-box and per-source ones
-# key it by box or source.
+# The single-incident watchdogs keep one confirm / throttle triple; the per-box ones key it by box.
 clear_throttle() {
   write_state_field confirm 0
   write_state_field alert_sig ""
@@ -132,30 +124,8 @@ clear_box_throttle() {
   write_state_field "alert_passes_${box}" 0
 }
 
-clear_source_throttle() {
-  local k="$1"
-  write_state_field "confirm_${k}" 0
-  write_state_field "alert_sig_${k}" ""
-  write_state_field "alert_passes_${k}" 0
-}
-
-source_key() {
-  local san sum
-  san="$(printf '%s' "$1" | tr -c 'A-Za-z0-9' '_')"
-  sum="$(printf '%s' "$1" | cksum | cut -d' ' -f1)"
-  printf '%s_%s' "$san" "$sum"
-}
-
 recovery_latch_fires() {
   [ "${1:-0}" = "1" ] && printf '1' || printf '0'
-}
-
-netreach_box_alerted() {
-  local box="$1"
-  [ -f "$NETREACH_STATE_FILE" ] || { printf '0'; return 0; }
-  local v
-  v="$(sed -n "s/^alerted_${box}=//p" "$NETREACH_STATE_FILE" 2>/dev/null | tail -1)"
-  printf '%s' "${v:-0}"
 }
 
 fetch_bundle_json() {

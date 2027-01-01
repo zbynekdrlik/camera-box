@@ -2,7 +2,7 @@
 //!
 //! Background: stream OBS (stream.lan) was hung "(Not Responding)" for ~25 HOURS (obs64 pegged
 //! ~168% CPU, Responding=False, 16.0% render-lag) and NOTHING detected it. This watchdog is the
-//! Windows-OBS sibling of the #281/#350 rig-restore-watchdog: a dev1 systemd timer polls OBS
+//! a dev1 pass polls OBS
 //! WebSocket `GetStats` on strih+stream (no ssh/MCP needed for DETECTION), runs the strict
 //! `obs_watchdog::classify` verdict, and — once a wedge is CONFIRMED over 2 consecutive passes —
 //! fires a Discord alert carrying the exact agent-driven recovery command (a dev1 timer cannot
@@ -11,7 +11,7 @@
 //!
 //! These are pure-shell / content tests — NO rig, NO OBS, NO MCP. We test the pure decision
 //! functions (obs_watchdog_confirm / obs_watchdog_alert_throttle) and the wrapper script's wiring +
-//! syntax, mirroring tests/harness_rig_restore_watchdog.rs's shape.
+//! syntax.
 
 use std::collections::HashMap;
 use std::fs;
@@ -402,34 +402,25 @@ fn watchdog_never_alerts_in_dry_run_mode() {
     assert!(src.contains("--dry-run"));
     assert!(
         src.contains("DRY_RUN"),
-        "#391: the watchdog must gate the actual notify call on a dry-run flag"
+        "#391: the watchdog must gate the alert on a dry-run flag"
     );
 }
 
 #[test]
 fn watchdog_dry_run_pass_produces_no_actual_alert_call_reachable() {
     // Structural check: within the loop body, the DRY_RUN branch must `continue` BEFORE the
-    // real `python3 "$NOTIFY" notify` call is reachable — i.e. the notify invocation appears
+    // real alert line is reachable — i.e. the alert appears
     // strictly after a `continue` guarded by `[ "$DRY_RUN" -eq 1 ]` in the source text.
     let src = fs::read_to_string(watchdog()).unwrap();
     let dry_run_guard_pos = src
         .find("if [ \"$DRY_RUN\" -eq 1 ]")
         .expect("#391: must have an explicit DRY_RUN guard");
     let notify_call_pos = src
-        .find("python3 \"$NOTIFY\" notify")
-        .expect("#391: must call airuleset.py notify to alert");
+        .find("log \"ALERT: $msg\"")
+        .expect("#391: must print the alert");
     assert!(
         dry_run_guard_pos < notify_call_pos,
-        "#391: the DRY_RUN guard (with its continue) must appear BEFORE the real notify call"
-    );
-}
-
-#[test]
-fn watchdog_calls_airuleset_notify_for_the_alert() {
-    let src = fs::read_to_string(watchdog()).unwrap();
-    assert!(
-        src.contains("airuleset.py") || src.contains("$NOTIFY"),
-        "#391: alerts must go through airuleset.py notify (milestone-notifications.md)"
+        "#391: the DRY_RUN guard (with its continue) must appear BEFORE the alert"
     );
 }
 
@@ -438,7 +429,7 @@ fn watchdog_runs_main_only_when_executed_not_sourced() {
     let src = fs::read_to_string(watchdog()).unwrap();
     assert!(
         src.contains(r#"if [[ "${BASH_SOURCE[0]}" == "$0" ]]"#),
-        "#391: sourcing the script for tests must not run a live pass (mirrors rig-restore-watchdog.sh #394)"
+        "#391: sourcing the script for tests must not run a live pass"
     );
 }
 

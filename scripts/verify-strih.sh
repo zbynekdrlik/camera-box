@@ -926,7 +926,7 @@ obs_audio_monitor_grade_report   # issue 1436: the stream operator's Audio Monit
 
 # 34) NDI discovery receiver config (issue 1342): networks.ips lists every PINNED managed NDI sender
 #     (the SAME scripts/lib/ndi-discovery.sh generator setup-strih.sh step 4b writes with --
-#     strih-snv/stream; resolume best-effort), lists NO cambox IP (issue 1389) and no networks.discovery,
+#     strih-snv/stream; songs-snv best-effort), lists NO cambox IP (issue 1389) and no networks.discovery,
 #     in BOTH readers' config (~/.ndi: OBS + bkshading; /etc/ndi: intercom-hub, whose ProtectHome hides
 #     ~/.ndi) + the hub's NDI_CONFIG_DIR drop-in (none without a hub, issue 1439). Read-only; FAIL on any
 #     miss (a renumbered sender FAILs until re-provisioned). Placed BEFORE item 32, which closes the list.
@@ -944,7 +944,7 @@ else
       bad "(ndi-discovery) ${_ndi_dir}/${NDI_DISCOVERY_CONFIG_NAME}: $(ndi_discovery_verdict_oneline "$_ndi_verdict") -- re-run setup-strih.sh step 4b (issue 1342)"
     fi
   done
-  # A traveling sender (resolume.lan, DHCP) is never REQUIRED, but when it resolves NOW to an address
+  # A traveling sender (songs-snv.lan) is never REQUIRED, but when it resolves NOW to an address
   # the OBS config does not list (it was away at the last setup-strih run, or its lease moved), say so:
   # a NOTE, never a FAIL -- re-running setup-strih.sh picks it up.
   # Only the TRAVELING part (resolved minus pinned) is diffed -- a missing PINNED sender is already a

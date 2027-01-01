@@ -186,40 +186,6 @@ def test_stale_minimal_payload_is_no_clock_not_unknown():
     assert dc.R_STALE in r["reason"]
 
 
-# ------------------------------------------------------------------ time-bucketed dedup cadence
-def test_dedup_key_same_within_a_bucket():
-    # same state at t and t+599 -> SAME key (an identical state edits the card, no re-ping).
-    k0 = dc.dedup_key("dante-clock-cam1", 600000, 600)
-    k1 = dc.dedup_key("dante-clock-cam1", 600599, 600)
-    assert k0 == k1, (k0, k1)
-
-
-def test_dedup_key_changes_at_next_bucket():
-    # at t+600 -> a NEW key (a fresh ping while the fault persists -- „dokolecka").
-    k0 = dc.dedup_key("dante-clock-cam1", 600000, 600)
-    k2 = dc.dedup_key("dante-clock-cam1", 600600, 600)
-    assert k0 != k2, (k0, k2)
-
-
-def test_dedup_key_interval_floor_60():
-    # an interval below the floor is clamped to 60, never a per-pass ping. 120 and 179 fall in the
-    # same clamped 60s bucket (floor(t/60) == 2); 180 starts the next bucket (3).
-    a = dc.dedup_key("b", 120, 10)
-    b = dc.dedup_key("b", 179, 10)
-    c = dc.dedup_key("b", 180, 10)
-    assert a == b and a != c, (a, b, c)
-
-
-def test_dedup_key_invalid_interval_defaults():
-    # garbage interval -> the 600s default, never a crash.
-    assert dc.dedup_key("b", 0, "xxx") == dc.dedup_key("b", 599, "xxx")
-    assert dc.dedup_key("b", 0, "xxx") != dc.dedup_key("b", 600, "xxx")
-
-
-def test_dedup_key_carries_the_base():
-    assert dc.dedup_key("dante-clock-strih", 0, 600).startswith("dante-clock-strih-")
-
-
 # ------------------------------------------------------------------ grandmaster-change detection
 def test_grandmaster_change_true_on_move():
     assert dc.grandmaster_change("10.77.9.184", "10.77.9.230") is True
