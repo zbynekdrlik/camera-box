@@ -4,7 +4,7 @@ name: operator-stick
 # and a virtual computer. The stick is the artifact; packaging/operator-stick/README.md says how it gets onto one.
 on:
   push:
-    branches: [dev, worktree-operator-stick-1780]
+    branches: [dev]
     paths: ['packaging/operator-stick/**', '.github/workflows/operator-stick.yml']
   workflow_dispatch:
 
