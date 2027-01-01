@@ -299,3 +299,56 @@ def test_a_computer_without_the_settings_does_nothing(computer):
 def test_the_pins_of_this_tree_are_read():
     for program in ("vswitcher", "streamer"):
         assert mi.pinned(REPO, program)
+
+
+# --- the bundle and the install on a computer ---------------------------------------------------------------------
+
+
+def test_the_bundle_of_a_commit_is_what_the_program_installs_from(tmp_path, monkeypatch):
+    for d in ("a", "b"):
+        subprocess.run(["bash", str(REPO / "scripts/mediabox-box-bundle.sh"), str(tmp_path / d)], check=True)
+    assert (tmp_path / "a" / mi.BUNDLE).read_bytes() == (tmp_path / "b" / mi.BUNDLE).read_bytes()
+    monkeypatch.setattr(mi, "STATE", tmp_path / "state")
+    (tmp_path / "state/bundles").mkdir(parents=True)
+    got = mi.fetch_bundle((tmp_path / "a").as_uri())
+    head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=REPO, check=True, capture_output=True, text=True).stdout.strip()
+    assert got.name == head
+    for program in mi.PROGRAMS:
+        assert mi.pinned(got, program)
+    assert (got / "scripts/mediabox-install-rows.sh").exists() and (got / "systemd/vswitcher-page-app.service").exists()
+
+
+def _lib(tmp_path, call):
+    stub = tmp_path / "stub"
+    stub.mkdir(exist_ok=True)
+    (stub / "systemctl").write_text('#!/bin/sh\necho "$*" >> "$CALLS"\n')
+    (stub / "systemctl").chmod(0o755)
+    env = {**os.environ, "PATH": f"{stub}:{os.environ['PATH']}", "CALLS": str(tmp_path / "calls"),
+           "MEDIABOX_INSTALL_ROOT": str(tmp_path / "fs")}
+    return subprocess.run(["bash", "-c", f'set -euo pipefail; . "{REPO}/scripts/lib/mediabox-install.sh"; {call}'],
+                          env=env, check=True, capture_output=True, text=True).stdout
+
+
+def test_only_a_computer_of_the_list_gets_it_and_leaving_the_list_takes_it_off(tmp_path):
+    (tmp_path / "fs").mkdir()
+    assert _lib(tmp_path, f'mediabox_install_grade_row "{REPO}" strih-snv').startswith("FAIL|")
+    _lib(tmp_path, f'mediabox_install_setup "{REPO}" strih-snv')
+    config = json.loads((tmp_path / "fs/etc/mediabox/install.json").read_text())
+    assert config["bundle"].endswith("/candidate") and config["may_change"] == "https://dcontroller.newlevel.media/api/may-change"
+    assert "enable --now mediabox-install.timer" in (tmp_path / "calls").read_text()
+    assert _lib(tmp_path, f'mediabox_install_grade_row "{REPO}" strih-snv').startswith("OK|")
+    assert _lib(tmp_path, f'mediabox_install_grade_row "{REPO}" strih-pp').startswith("FAIL|")
+    _lib(tmp_path, f'mediabox_install_setup "{REPO}" strih-pp')
+    assert not (tmp_path / "fs/etc/mediabox/install.json").exists()
+    assert "disable --now mediabox-install.timer" in (tmp_path / "calls").read_text()
+    assert _lib(tmp_path, f'mediabox_install_grade_row "{REPO}" strih-pp').startswith("NOTE|")
+
+
+@pytest.mark.parametrize("box,program", [("strih-snv", "vswitcher"), ("stream-snv", "streamer")])
+def test_the_rows_of_this_tree_are_the_graders_own(tmp_path, box, program):
+    """The real script with the real libs: on a computer where nothing is installed every row of the program fails."""
+    got = subprocess.run(["bash", str(REPO / "scripts/mediabox-install-rows.sh"), "grade", program, box, os.environ.get("USER", "root"),
+                          str(tmp_path)], check=True, capture_output=True, text=True, timeout=120).stdout.splitlines()
+    assert any(r.startswith(f"FAIL|({program}-release)") for r in got)
+    assert all(r.split("|")[0] in ("OK", "FAIL", "NOTE") for r in got)
+    assert mi.not_well(program, "1.0.0", {**STATUS, "version": "1.0.0"}, got)

@@ -39,6 +39,10 @@ if ! declare -F released_app_fetch >/dev/null; then
   # shellcheck source=scripts/lib/released-app.sh
   . "$(dirname "${BASH_SOURCE[0]}")/released-app.sh"
 fi
+if ! declare -F mediabox_install_grade_row >/dev/null; then
+  # shellcheck source=scripts/lib/mediabox-install.sh
+  . "$(dirname "${BASH_SOURCE[0]}")/mediabox-install.sh"
+fi
 
 # stream_streamer_wanted -> rc 0 on a stream box, 1 on another, 2 when the facts are unreadable.
 stream_streamer_wanted() {
@@ -296,5 +300,5 @@ stream_streamer_grade_report() {
   local s d
   while IFS='|' read -r s d; do
     case "$s" in OK) ok "$d" ;; NOTE) note "$d" ;; *) bad "$d" ;; esac
-  done < <(stream_streamer_grade_rows "$@")
+  done < <(stream_streamer_grade_rows "$@"; mediabox_install_grade_row "$1" "$(strih_box_loaded_name)")   # issue 1791
 }

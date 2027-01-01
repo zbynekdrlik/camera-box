@@ -1,0 +1,6 @@
+# Which computers install the pinned versions themselves (issue 1791), and from where. Read by scripts/lib/mediabox-install.sh.
+#   BOX | the address of the folder with mediabox-box.tar.gz
+# `candidate` = every merge to main, before the release test; `releases/latest` = what passed it. A computer that is not
+# here is installed by hand. Poprad comes here after Spisska managed two releases by itself (owner 1.1.2027).
+strih-snv | https://github.com/zbynekdrlik/mediabox/releases/download/candidate
+stream-snv | https://github.com/zbynekdrlik/mediabox/releases/download/candidate
