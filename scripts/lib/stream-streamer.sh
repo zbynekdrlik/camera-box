@@ -271,8 +271,25 @@ stream_streamer_grade_rows() {
   elif [ -n "$got" ] && ! _strih_jxs_rlimit_at_least "$got" "$STREAMER_RTPRIO"; then
     echo "FAIL|(streamer-priority) the session that runs allows ${got}, wanted ${STREAMER_RTPRIO}: step 16p again, or when the computer starts"
   else echo "OK|(streamer-priority) its engine may have a real-time priority up to ${STREAMER_RTPRIO}"; fi
-  if [ -L "$home/.config/systemd/user/default.target.wants/streamer.target" ]; then echo "NOTE|(streamer-state) streamer is chosen on this box"
+  if stream_streamer_chosen "$home"; then echo "NOTE|(streamer-state) streamer is chosen on this box"
   else echo "NOTE|(streamer-state) OBS is chosen on this box"; fi
+}
+
+# stream_streamer_chosen HOME -> rc 0 when stream-program chose streamer (issue 1777: verify-strih asks it)
+stream_streamer_chosen() { [ -L "${1:?home}/.config/systemd/user/default.target.wants/streamer.target" ]; }
+
+# stream_streamer_live_grade STATUS_JSON PIN_TAG -> one row about the streamer that makes the broadcast. Only "ok" passes.
+stream_streamer_live_grade() {
+  local got state ver health why
+  got="$(printf '%s' "${1-}" | python3 -c 'import json, sys
+d = json.load(sys.stdin)
+print(d["state"], d["version"], d["health"], " ".join("; ".join(d["problems"]).split()))' 2>/dev/null)" || got=""
+  read -r state ver health why <<< "$got" || true
+  if [ -z "$health" ]; then bad "(streamer-live) no status on http://127.0.0.1:8785/api/status -- stream-program status"
+  elif [ "v$ver" != "${2-}" ]; then bad "(streamer-live) runs v${ver}, the pin is ${2:-unreadable}"
+  elif [ "$state" != on ]; then bad "(streamer-live) it is chosen and switched ${state}: nothing makes the broadcast"
+  elif [ "$health" != ok ]; then bad "(streamer-live) v${ver} says ${health}: ${why:-no reason given}"
+  else ok "(streamer-live) v${ver} makes the broadcast, no problem told"; fi
 }
 
 stream_streamer_grade_report() {

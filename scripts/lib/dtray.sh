@@ -352,7 +352,7 @@ dtray_print() {
 # dtray_devices_row -> ONE verify-strih row: the declared markers in place and no stale marker of ours,
 # then on a Dante box `dtray --print` (bounded) listing every declared device. Always rc 0.
 dtray_devices_row() {
-  local dir want old n missing="" stale="" out rc=0 st shown bad="" note="" present="" rest
+  local dir want old n missing="" stale="" out rc=0 st shown bad="" note="" off="" present="" rest
   local -a dt_names=()
   dir="$(dtray_devices_dir)"
   if ! want="$(dtray_expected_devices)"; then
@@ -392,7 +392,8 @@ dtray_devices_row() {
   while read -r st n; do
     case "$st" in
       present) present="${present} ${n}" ;;
-      not-running) if [ "${shown%%:*}" = ok ]; then bad="${bad} ${n}(not running)"; else note="${note} ${n}"; fi ;;
+      not-running) if [ "${CUTTER:-obs}" != obs ] && [[ "$n" == *-obs ]]; then off="${off} ${n}"   # issue 1777
+        elif [ "${shown%%:*}" = ok ]; then bad="${bad} ${n}(not running)"; else note="${note} ${n}"; fi ;;
       odd)
         # dtray's own text inside a `|`-separated row: no `|`, at most 80 characters
         rest="$(printf '%s\n' "$out" | _dtray_print_odd "$n")"
@@ -407,6 +408,8 @@ dtray_devices_row() {
   elif [ -n "$note" ]; then
     printf 'NOTE|(dtray-devices) markers in place; dtray --print reports%s "%s": the pinned dstack is below the first that dtray sees (%s) -- shows once both pins are at or above it (shows:%s)\n' \
       "$note" "$DTRAY_NOT_RUNNING" "${shown#*:}" "${present:- none}"
+  elif [ -n "$off" ]; then
+    printf 'NOTE|(dtray-devices) markers in place;%s is not running: %s makes the picture, OBS is switched off (shows:%s)\n' "$off" "$CUTTER" "${present:- none}"
   else
     printf 'OK|(dtray-devices) markers in place and dtray --print shows every expected device:%s\n' "$present"
   fi
