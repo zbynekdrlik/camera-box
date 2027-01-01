@@ -31,11 +31,11 @@ set -euo pipefail
 #
 # Usage (planner mode -- print the whole fleet deploy plan, no network, from a pre-staged bundle):
 #   scripts/deploy-genlock-fleet.sh --plan --run-id <id> --sha <headSha> --stage <dir> \
-#       [--full|--fast] [--boxes strih-snv,strih-pp,stream-pp,stream-snv,imag,resolume-snv,resolume-pp,grading-pp]
+#       [--full|--fast] [--boxes strih-snv,strih-pp,stream-pp,stream-snv,imag,resolume-pp,grading-pp]
 #
 # Usage (execute mode -- resolve + download the same-SHA artifacts, ssh-deploy the setup-strih boxes + imag, emit
 # the Windows plan, append the fleet log; drive Windows via the printed win-* MCP program):
-#   scripts/deploy-genlock-fleet.sh --run-id <id> [--full|--fast] [--boxes strih-snv,strih-pp,stream-pp,stream-snv,imag,resolume-snv,resolume-pp,grading-pp] [--yes]
+#   scripts/deploy-genlock-fleet.sh --run-id <id> [--full|--fast] [--boxes strih-snv,strih-pp,stream-pp,stream-snv,imag,resolume-pp,grading-pp] [--yes]
 #
 #   --run-id   the ANCHOR CI run id (a linux-genlock.yml run) -- its headSha is the canonical version imag
 #              converges to. The setup-strih (Linux OBS) and the Windows OBS
@@ -44,13 +44,12 @@ set -euo pipefail
 #   --full     the default; a Windows box takes the pinned obs release's whole Windows zip (issue 1505:
 #              camera-box's own windows-genlock build is retired, a pin without the zip refuses the box).
 #   --fast     refused for a Windows box (the release ships the full bundle only).
-#   --boxes    comma list of strih-snv,strih-pp,stream-pp,stream-snv,imag,resolume-snv,resolume-pp,grading-pp (default:
+#   --boxes    comma list of strih-snv,strih-pp,stream-pp,stream-snv,imag,resolume-pp,grading-pp (default:
 #              strih-snv,stream-snv -- strih-snv is
 #              the Linux strih since the M4 cut-over; the Windows `strih` arm is RETIRED, issue 1317;
 #              strih-pp + stream-pp (issue 1426) take the same Linux arm with their own box name, dialled
 #              by their fleet NAME; a traveling box that does not answer is AWAY and skipped;
-#              resolume is a TRAVELING maintenance box, issue 1295, deployed ONLY when explicitly
-#              named, as are the PP Windows boxes resolume-pp + grading-pp (issue 1505); imag was
+#              the PP Windows boxes resolume-pp + grading-pp (issue 1505) only when explicitly named; imag was
 #              RETIRED, issue 1316 -- dropped from the default, still valid explicitly).
 #   --plan     print the plan only; no gh/ssh/scp. Requires --stage + --sha (no network).
 #   --stage    local dir holding the (pre-)downloaded artifact bytes (plan mode / test seam).
@@ -71,9 +70,9 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # Shared AHK fragments: the issue-1372 GUARD (stop if running, never restart) + the #789 relaunch.
 . "$HERE/lib/ahk-watchdog.sh"
 # shellcheck source=scripts/lib/genlock-fleet-boxes.sh
-# issue 1317 part 3: the per-box constant table (fleet_box_mcp/_ip/_has_ahk/_ahk_script/_ahk_prefer/
-# _keepalive_tasks + the resolume identity note) lives in ONE sourced lib shared with
-# launch-obs-genlock.sh + obs-self-heal-install.sh; it sources scripts/lib/obs-fleet.sh itself.
+# issue 1317 part 3: the per-box constant table (fleet_box_mcp/_ip/_ahk_mode/
+# _keepalive_tasks + the identity note) lives in ONE sourced lib shared with
+# launch-obs-genlock.sh; it sources scripts/lib/obs-fleet.sh itself.
 . "$HERE/lib/genlock-fleet-boxes.sh"
 # shellcheck source=scripts/lib/genlock-plugin-deploy.sh
 # #1115 + issue 1372: the FULL-mode plugin deploy + byte-verify PowerShell blocks (distroav, obs-vban).
@@ -129,8 +128,7 @@ fleet_pick_run_at_sha() {
 
 # build_windows_deploy_program BOX MODE STAGE OBS_DIR HAS_AHK BACKUP_ROOT KEEP GSHA DSHA [CONFIRM] [STATS_ABI]
 #   Emit the PowerShell program the agent pastes into the box's win-* MCP Shell. HAS_AHK=guard (the
-#   planner's pick for resolume, issue 1372) stops a RUNNING AutoHotkey64 and never restarts it; HAS_AHK=1
-#   stops + restart-verifies it. Step (0b, issue 1357) first sets + reads back a max-performance
+#   planner's pick for resolume-pp, issue 1372) stops a RUNNING AutoHotkey64 and never restarts it. Step (0b, issue 1357) first sets + reads back a max-performance
 #   power plan when the active one is not (the only Windows-baseline mutation, before any OBS stop,
 #   scripts/lib/obs-box-baseline-win.sh). It stops obs64, clears crash sentinels, backs up the components it overwrites,
 #   copies the new bytes from STAGE (3 surgical robocopies of the full bundle), writes BOTH
@@ -153,38 +151,6 @@ build_windows_deploy_program() {
     # issues 1372 + 1627: stopped only if running and recorded; the STEP-2 relaunch starts it again.
     ahk_stop="# (1) AutoHotkey64 guard -- stopped only if running (recorded first, issue 1627), before the copy:"$'\n'"$(ahk_guard_stop_ps)"
     ahk_restart="# (8) AutoHotkey64: started again by the STEP-2 relaunch (issue 1627) -- report only here:"$'\n'"$(ahk_guard_report_ps)"
-  elif [ "$has_ahk" = "1" ]; then
-    ahk_stop=$(cat <<'PSAHK'
-# (1) Stop the box's AHK watchdog FIRST -- NL_STARTUP.ahk respawns obs64 via the bare exe within
-#     seconds of the window vanishing, which would re-lock data\ + obs-plugins\ files mid-copy
-#     (robocopy exit >= 8) AND drop the shortcut params. This program RESTARTS it at the end (step 8)
-#     so the box is left consistent and launch-obs-genlock.sh's #978 session gate (AHK count == 1)
-#     passes at STEP 2 -- launch only restarts AHK it stopped ITSELF, so we must not leave it down.
-if (Get-Process AutoHotkey64 -ErrorAction SilentlyContinue) {
-  Stop-Process -Name AutoHotkey64 -Force -ErrorAction SilentlyContinue
-}
-PSAHK
-)
-    # #789 review #1: restart AHK VERIFIED via the ONE shared scripts/lib/ahk-watchdog.sh helper, fail
-    # loud if it does not come back. The relaunch identity is PER-BOX (issue 1295); a box with no AHK
-    # identity in scripts/lib/genlock-fleet-boxes.sh is a loud error, never another box's script.
-    local ahk_script ahk_prefer ahk_relaunch_ps
-    ahk_script="$(fleet_box_ahk_script "$box")" && ahk_prefer="$(fleet_box_ahk_prefer "$box")" \
-      || { echo "build_windows_deploy_program: box '$box' has no AHK relaunch identity (scripts/lib/genlock-fleet-boxes.sh) -- refusing HAS_AHK=1" >&2; return 2; }
-    ahk_relaunch_ps="$(ahk_resolve_and_relaunch_ps "$ahk_script" "$ahk_prefer")"
-    ahk_restart=$(cat <<PSAHKR
-# (8) Restart the ${box} AHK watchdog we stopped in step (1), VERIFIED (leaves AHK running so the
-#     STEP-2 launch-obs-genlock.sh session gate passes). AHK's app1_run then keeps obs64 alive via
-#     the .lnk; the STEP-2 launch (--force) does the deterministic relaunch + render-tick verify.
-${ahk_relaunch_ps}
-if (\$ahkRelaunchVerified) {
-  Write-Host "#789: AHK watchdog restarted via \$ahkRelaunchTarget."
-} else {
-  Write-Error "#789 FAIL: AutoHotkey64 did not come back after the deploy (target=\$ahkRelaunchTarget) -- the AHK respawn watcher on ${box} failed to restart; investigate before trusting this box."
-  exit 9
-}
-PSAHKR
-)
   else
     ahk_stop='# (1) AutoHotkey64 watchdog: no-op (this box runs no AHK auto-respawn watcher).'
     ahk_restart='# (8) AutoHotkey64 restart: no-op (no AHK watcher on this box).'
@@ -641,7 +607,7 @@ fi
 usage() {
   cat <<'EOF'
 deploy-genlock-fleet.sh -- ONE deploy path for the OBS genlock build across strih-snv + stream (+ imag
-and resolume, the traveling CG box, when explicitly named -- issues 1316/1295) from ONE anchor CI run id
+when explicitly named -- issue 1316) from ONE anchor CI run id
 (issue 789 bod 4 + bod 5). Resolves the same-SHA artifacts, emits the Windows deploy program for the
 win-* MCP Shell, ssh-deploys the setup-strih boxes (fail-closed SHA read-back) + imag, applies box-backup
 retention, and writes one durable fleet-deploy
@@ -649,19 +615,19 @@ log line.
 
 Usage (plan -- print the whole fleet plan, no network, from a pre-staged bundle):
   scripts/deploy-genlock-fleet.sh --plan --run-id <id> --sha <headSha> --stage <dir> \
-      [--full|--fast] [--boxes strih-snv,strih-pp,stream-pp,stream-snv,imag,resolume-snv,resolume-pp,grading-pp]
+      [--full|--fast] [--boxes strih-snv,strih-pp,stream-pp,stream-snv,imag,resolume-pp,grading-pp]
 
 Usage (execute -- resolve + download the same-SHA artifacts, ssh-deploy the setup-strih boxes + imag, emit the
 Windows plan):
-  scripts/deploy-genlock-fleet.sh --run-id <id> [--full|--fast] [--boxes strih-snv,strih-pp,stream-pp,stream-snv,imag,resolume-snv,resolume-pp,grading-pp] [--yes]
+  scripts/deploy-genlock-fleet.sh --run-id <id> [--full|--fast] [--boxes strih-snv,strih-pp,stream-pp,stream-snv,imag,resolume-pp,grading-pp] [--yes]
 
   --run-id   the ANCHOR linux-genlock.yml run id for imag (optional without imag); the setup-strih
              and Windows boxes take the pinned obs release (scripts/obs-release.pin).
   --full     default; a Windows box takes the pinned obs release's whole Windows zip (issue 1505).
   --fast     refused for a Windows box (the release ships the full bundle only).
-  --boxes    comma list of strih-snv,strih-pp,stream-pp,stream-snv,imag,resolume-snv,resolume-pp,grading-pp (default:
+  --boxes    comma list of strih-snv,strih-pp,stream-pp,stream-snv,imag,resolume-pp,grading-pp (default:
              strih-snv,stream-snv -- the Windows `strih` PC is RETIRED (issue 1317); the PP Linux
-             boxes, imag and resolume (RESOLUME-SNV, the traveling CG box) deploy ONLY when explicitly
+             boxes and imag deploy ONLY when explicitly
              named; a traveling box that does not answer over ssh is AWAY and skipped, issue 1426;
              the PP Windows boxes resolume-pp + grading-pp too, issue 1505).
   --plan     print the plan only; no gh/ssh/scp. Requires --stage + --sha.
@@ -710,9 +676,7 @@ emit_windows_plan() {
   win_stage="C:\\stage-genlock-${gsha}"
   program="$(build_windows_deploy_program "$box" "$mode" "$win_stage" 'C:\Program Files\obs-studio' "$has_ahk" 'C:\obs-backup' "$RETENTION_KEEP" "$gsha" "$dsha" "$confirm" "$abi")"
   echo "# ================= FLEET PLAN: box=${box} (${mcp}, ${ip}) mode=${mode} ================="
-  # resolume (issue 1295): emit the box-IDENTITY confirm preamble (STEP -1) before STEP 0 -- a
-  # traveling DHCP box colliding with `bridge` at .201 must be resolved + identity-confirmed live.
-  fleet_box_identity_confirm_note "$box"   # issue 1505: + a generic one for the traveling PP Windows boxes
+  fleet_box_identity_confirm_note "$box"   # STEP -1 of a traveling Windows box (issues 1295, 1505)
   # #1303 part 4: report-only forced-table AUDIO/yuv audit BEFORE the swap (never a write, never a gate).
   emit_forced_table_audit_preflight "$box" "$ip"
   cat <<PLAN
@@ -817,7 +781,7 @@ main() {
       # 1426: so does every setup-strih box (strih-pp, stream-pp), routed by the predicate execute uses.
       if fleet_box_runs_setup_strih "$b"; then emit_strih_lx_plan "$stage" "$lx_sha" "$run_id" "$b"; continue; fi
       case "$b" in
-        stream-snv|resolume-snv|resolume-pp|grading-pp) emit_windows_plan "$b" "$mode" "$win_sha" "$win_sha" 0 "$win_abi" ;;
+        stream-snv|resolume-pp|grading-pp) emit_windows_plan "$b" "$mode" "$win_sha" "$win_sha" 0 "$win_abi" ;;
         imag)            emit_imag_plan "$stage" "$sha" "$sha" 0 "$stats_abi" ;;
       esac
     done )
@@ -917,7 +881,7 @@ main() {
     # subshell so the comma-split IFS never leaks into the rest of main (the loop only prints).
     # issue 1474: a box that took the Linux (setup-strih) arm above gets no Windows program -- the plan
     # arm's own routing predicate, so the two arms can never disagree.
-    ( IFS=','; for b in $boxes; do fleet_box_runs_setup_strih "$b" && continue; case "$b" in stream-snv|resolume-snv|resolume-pp|grading-pp) emit_windows_plan "$b" "$mode" "$win_sha" "$win_sha" "$yes" "$win_abi" ;; esac; done )
+    ( IFS=','; for b in $boxes; do fleet_box_runs_setup_strih "$b" && continue; case "$b" in stream-snv|resolume-pp|grading-pp) emit_windows_plan "$b" "$mode" "$win_sha" "$win_sha" "$yes" "$win_abi" ;; esac; done )
   fi
 
   # --- imag: the ssh deploy of the bundle prepared above --------------------------------------------

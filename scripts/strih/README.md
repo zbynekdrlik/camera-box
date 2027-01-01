@@ -68,12 +68,3 @@ through the `win-strih` MCP (session 1), never ssh:
    -Force`), then within ~10 s confirm exactly one `obs64` is back AND that it launched with
    strih's params (`--enable-media-stream` in the cmdline) — i.e. the AHK respawned it via the
    `.lnk`, not a bare exe.
-
-### Independent, AHK-agnostic backstop (recommended — #411)
-
-The primary respawn is this AHK. The **AHK-independent** backstop is `scripts/obs-self-heal-install.sh`
-(#411) — a Windows scheduled task that force-kills/relaunches a wedged `obs64` through
-`launch-obs-genlock.sh`'s `.lnk` program (StopAhk-first / RestartAhk-last). It ships **disabled**
-(`Enabled=false`); enabling it after a supervisor live-verify closes the "OBS dead AND respawn
-guard off" hole completely. Tracked by #411 — not re-filed here. Detection/alerting is already
-covered by #391 (obs-liveness-watchdog).

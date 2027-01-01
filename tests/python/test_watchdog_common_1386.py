@@ -80,7 +80,7 @@ def _declare_f(block, name, tmp_path):
 
 
 def _watchdogs():
-    return sorted(p for p in _SCRIPTS.glob("*watchdog*.sh") if p.name != "avsync-watchdog-install.sh")
+    return sorted(_SCRIPTS.glob("*watchdog*.sh"))
 
 
 def _run(tmp_path, body):

@@ -31,7 +31,6 @@ from snv_facts_1584 import STREAM_SNV  # noqa: E402
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
 _GUARD = _ROOT / "scripts" / "clock-offset-guard.sh"
 _GATE = _ROOT / "scripts" / "dantesync-gate.sh"
-_MAINT = _ROOT / "scripts" / "dantesync-maintenance-gate.sh"
 _TSV = _ROOT / "tests" / "fixtures" / "dantesync_clock_discipline_1372.tsv"
 _STATUS = _ROOT / "tests" / "fixtures" / "dantesync_status_1372"
 _CFG = pathlib.Path(__file__).resolve().parent / "fixtures" / "dantesync_config_1372"
@@ -1041,33 +1040,6 @@ def test_gate_help_documents_the_daily_mode():
     code, out, err = _gate(["--help"])
     for needle in ("DANTESYNC_DATE_DAILY_BOUND_MS", "DANTESYNC_DATE_NOW_S", "date_correction_mode"):
         assert needle in out + err, needle
-
-
-# ---------------------------------------------------------------------------------------------
-# the maintenance gate (traveling resolume)
-# ---------------------------------------------------------------------------------------------
-
-def _maint(tmp_path, status):
-    (tmp_path / "s.json").write_text(status)
-    script = tmp_path / "m.sh"
-    script.write_text(
-        f"set -euo pipefail\n. '{_MAINT}'\nset +e\n"
-        f'dantesync_maintenance_verdict resolume 1 "dantesync 1.9.0" "$(cat "{tmp_path / "s.json"}")" '
-        f'1.9.0 120 2000; echo "rc=$?"\n')
-    r = subprocess.run(["bash", str(script)], capture_output=True, text=True, env=_env())
-    return r.stdout
-
-
-def test_maintenance_gate_accepts_the_1_9_0_discipline(tmp_path):
-    out = _maint(tmp_path, (_STATUS / "stream-slave-1.9.0.json").read_text())
-    assert "clock ptp_phase_lock" in out and "rc=0" in out, out
-
-
-def test_maintenance_gate_alarms_on_an_unlocked_phase_lock(tmp_path):
-    s = json.loads((_STATUS / "stream-slave-1.9.0.json").read_text())
-    s["ptp_phase_locked"] = False
-    out = _maint(tmp_path, json.dumps(s))
-    assert "ptp-phase UNLOCKED" in out and "rc=30" in out, out
 
 
 # ---------------------------------------------------------------------------------------------

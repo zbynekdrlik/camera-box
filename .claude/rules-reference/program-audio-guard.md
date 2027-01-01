@@ -90,7 +90,7 @@ or of a live NDI receive, and never tune the threshold to pass a single run.
 OBS) outside the E2E and reached the stream program `mbc` 15-20 dB under the cam2 marker; every window
 read MEASUREMENT (design comment on issue 1404, 3.11.2026). Owner rule: only the cam2 sync signal may
 reach the stream. `scripts/program_audio_cg.py`:
-- **The one declaration.** The CG box `CG_BOX_DEFAULT` = `resolume-snv` (env `PROGRAM_AUDIO_CG_BOX`,
+- **The one declaration.** The CG box `CG_BOX_DEFAULT` = `songs-snv` (env `PROGRAM_AUDIO_CG_BOX`,
   a fleet name), its audio-carrying NDI outputs `CG_NDI_OUTPUTS` = `SP-program` (SongPlayer's program
   sender) + `cg-obs` (the cg OBS output), the NDI machine name = the row's declared computer name in
   `OBS_FLEET_IDENTITY` (`RESOLUME-SNV`). So the sources are `RESOLUME-SNV (SP-program)` and

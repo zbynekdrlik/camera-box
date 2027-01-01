@@ -1,7 +1,7 @@
 """issue 1404 -- the CG arm of the stream program-audio guard (the 3.11.2026 Content ID claim).
 
 "Praise - Elevation Worship" (SME) was claimed on the E2E VOD 138687756: the song came from the CG
-box (resolume-snv: Arena + SongPlayer + the cg OBS) through mbc, 15-20 dB under the cam2 QPSK
+box (songs-snv: Arena + SongPlayer) through mbc, 15-20 dB under the cam2 QPSK
 marker. The spectral share test read 13.6-21.3 % outside the marker band (calibrated measurement
 up to 25.3 %) with the marker chain standing, so every window read MEASUREMENT. The fix listens to
 the CG chain itself (scripts/program_audio_cg.py):
@@ -49,15 +49,15 @@ from qpsk_guard_shim_1404 import FixedChain  # noqa: E402
 
 GUARD = _SCRIPTS / "program_audio_guard.py"
 SR = 48000
-SP = "RESOLUME-SNV (SP-program)"
-CGOBS = "RESOLUME-SNV (cg-obs)"
+SP = "SONGS-SNV (SP-program)"
+CGOBS = "SONGS-SNV (cg-obs)"
 
 
 def _reading(source=SP, level=-95.0, age=0.1, conns=1, error=None):
     return pcg.CgReading(source, level, age, conns, error)
 
 
-def _state(*readings, home=True, box="resolume-snv"):
+def _state(*readings, home=True, box="songs-snv"):
     return pcg.CgState(box, home, tuple(readings) or (_reading(SP), _reading(CGOBS)))
 
 
@@ -69,28 +69,26 @@ def _state(*readings, home=True, box="resolume-snv"):
 def test_the_cg_sources_come_from_the_fleet_identity_and_the_one_output_list(monkeypatch):
     monkeypatch.delenv(pcg.CG_SOURCES_ENV, raising=False)
     monkeypatch.delenv("OBS_FLEET_IDENTITY", raising=False)
-    assert pcg.CG_BOX_DEFAULT == "resolume-snv"
+    assert pcg.CG_BOX_DEFAULT == "songs-snv"
     assert pcg.CG_NDI_OUTPUTS == ("SP-program",)   # issue 1647: the cg OBS is retired
-    assert pcg.cg_sources("resolume-snv") == [SP]
-    # an old fleet name reaches the renamed row (issue 1414 aliases)
-    assert pcg.cg_sources("resolume") == [SP]
+    assert pcg.cg_sources("songs-snv") == [SP]
 
 
 def test_a_cg_box_without_a_declared_computer_name_fails_loud(monkeypatch):
     monkeypatch.delenv(pcg.CG_SOURCES_ENV, raising=False)
     monkeypatch.setenv("OBS_FLEET_IDENTITY", "strih-pp=strih-pp")
     with pytest.raises(ValueError, match="no declared computer name"):
-        pcg.cg_sources("resolume-snv")
+        pcg.cg_sources("songs-snv")
 
 
 def test_the_sources_override_is_a_pipe_list(monkeypatch):
     monkeypatch.setenv(pcg.CG_SOURCES_ENV, "A (x)| B (y) |")
-    assert pcg.cg_sources("resolume-snv") == ["A (x)", "B (y)"]
+    assert pcg.cg_sources("songs-snv") == ["A (x)", "B (y)"]
 
 
 def test_the_box_comes_from_its_env(monkeypatch):
     monkeypatch.delenv(pcg.CG_BOX_ENV, raising=False)
-    assert pcg.cg_box() == "resolume-snv"
+    assert pcg.cg_box() == "songs-snv"
     monkeypatch.setenv(pcg.CG_BOX_ENV, "resolume-pp")
     assert pcg.cg_box() == "resolume-pp"
 
@@ -114,7 +112,7 @@ def test_the_constants_are_single_sourced():
 def test_cg_audio_over_the_bar_is_foreign_with_the_source_and_its_level():
     v, r = pcg.overlay("MEASUREMENT", None, _state(_reading(SP, -30.04), _reading(CGOBS, -95.0)))
     assert v == "FOREIGN"
-    assert r.startswith("cg-audio: 'RESOLUME-SNV (SP-program)' at -30.0 dBFS")
+    assert r.startswith("cg-audio: 'SONGS-SNV (SP-program)' at -30.0 dBFS")
     assert CGOBS not in r
 
 
@@ -128,7 +126,7 @@ def test_the_bar_is_the_guards_silence_bar_inclusive():
                                              ("FOREIGN", None)])
 def test_cg_audio_turns_every_verdict_foreign(verdict, reason):
     v, r = pcg.overlay(verdict, reason, _state(_reading(CGOBS, -12.0), _reading(SP)))
-    assert v == "FOREIGN" and r.startswith("cg-audio: 'RESOLUME-SNV (cg-obs)' at -12.0 dBFS")
+    assert v == "FOREIGN" and r.startswith("cg-audio: 'SONGS-SNV (cg-obs)' at -12.0 dBFS")
 
 
 def test_a_stream_foreign_keeps_its_own_reason_when_it_has_one():
@@ -170,7 +168,7 @@ def test_the_3_11_claim_regression_fixture():
 def test_a_cg_source_not_heard_while_home_is_unknown(bad, verdict):
     v, r = pcg.overlay(verdict, None, _state(_reading(SP), bad))
     assert v == "UNKNOWN"
-    assert "cg source not receivable while the CG box resolume-snv is home" in r and CGOBS in r
+    assert "cg source not receivable while the CG box songs-snv is home" in r and CGOBS in r
 
 
 def test_a_source_heard_within_the_timeout_with_no_block_in_the_window_is_not_unknown():
@@ -183,7 +181,7 @@ def test_an_unheard_source_never_overrides_a_stream_unknown_or_foreign(verdict, 
 
 
 def test_an_empty_source_list_while_home_is_unknown():
-    v, r = pcg.overlay("MEASUREMENT", None, pcg.CgState("resolume-snv", True, ()))
+    v, r = pcg.overlay("MEASUREMENT", None, pcg.CgState("songs-snv", True, ()))
     assert v == "UNKNOWN" and "no CG source declared" in r
 
 
@@ -200,7 +198,7 @@ def test_cg_audio_actually_received_is_foreign_even_when_the_probe_reads_away():
     probe lags by up to its interval. Audio the sampler really receives is on this LAN (review)."""
     st = _state(_reading(SP, -25.0), _reading(CGOBS, None, None, 0), home=False)
     v, r = pcg.overlay("MEASUREMENT", None, st)
-    assert v == "FOREIGN" and r.startswith("cg-audio: 'RESOLUME-SNV (SP-program)' at -25.0 dBFS")
+    assert v == "FOREIGN" and r.startswith("cg-audio: 'SONGS-SNV (SP-program)' at -25.0 dBFS")
     assert pcg.payload_block(st)["status"] == "cg-audio"
 
 
@@ -218,7 +216,7 @@ def test_no_arm_changes_nothing():
 def test_the_payload_block_fields():
     st = _state(_reading(SP, -30.04, 0.26, 1), _reading(CGOBS, -95.0, 0.04, 1))
     assert pcg.payload_block(st) == {
-        "box": "resolume-snv", "home": True, "graded": True, "status": "cg-audio",
+        "box": "songs-snv", "home": True, "graded": True, "status": "cg-audio",
         "silent_below_dbfs": pa.SILENT_RMS_DBFS,
         "sources": [{"name": SP, "level_dbfs": -30.0, "audio_age_s": 0.3, "connections": 1},
                     {"name": CGOBS, "level_dbfs": -95.0, "audio_age_s": 0.0, "connections": 1}]}
@@ -310,7 +308,7 @@ def test_an_error_frame_or_a_broken_capture_reads_unreceivable_until_audio_retur
     assert m.reading().error is None
     m.poll_once()
     assert "boom" in m.reading().error
-    v, _ = pcg.overlay("MEASUREMENT", None, pcg.CgState("resolume-snv", True, (m.reading(),)))
+    v, _ = pcg.overlay("MEASUREMENT", None, pcg.CgState("songs-snv", True, (m.reading(),)))
     assert v == "UNKNOWN"
 
 
@@ -332,7 +330,7 @@ def test_the_monitor_thread_starts_and_stops():
 
 def test_the_home_probe():
     answers = [True, False]
-    p = pcg.HomeProbe("resolume-snv", is_home=lambda box: answers.pop(0))
+    p = pcg.HomeProbe("songs-snv", is_home=lambda box: answers.pop(0))
     assert p.home is None
     assert p.probe_once() is True and p.home is True
     assert p.probe_once() is False
@@ -340,7 +338,7 @@ def test_the_home_probe():
     def broken(_box):
         raise OSError("dns")
 
-    p2 = pcg.HomeProbe("resolume-snv", is_home=broken)
+    p2 = pcg.HomeProbe("songs-snv", is_home=broken)
     assert p2.probe_once() is None  # unreadable counts as home: fail closed
 
 
@@ -350,11 +348,11 @@ def test_the_arm_reads_every_monitor():
     m2 = pcg.CgSourceMonitor(_Rx([_blk(-90)]), CGOBS, mono=clock, sleep=lambda s: None)
     m1.poll_once()
     m2.poll_once()
-    probe = pcg.HomeProbe("resolume-snv", is_home=lambda b: True)
+    probe = pcg.HomeProbe("songs-snv", is_home=lambda b: True)
     probe.probe_once()
-    arm = pcg.CgArm("resolume-snv", [m1, m2], probe)
+    arm = pcg.CgArm("songs-snv", [m1, m2], probe)
     st = arm.state()
-    assert arm.sources == [SP, CGOBS] and st.home is True and st.box == "resolume-snv"
+    assert arm.sources == [SP, CGOBS] and st.home is True and st.box == "songs-snv"
     assert pcg.overlay("MEASUREMENT", None, st)[0] == "FOREIGN"
 
 
@@ -430,7 +428,7 @@ def test_cg_audio_mid_run_is_foreign_and_latched(tmp_path):
     verdicts = [p["verdict"] for p in seen[1:]]
     assert verdicts == ["UNKNOWN", "MEASUREMENT", "MEASUREMENT", "FOREIGN", "MEASUREMENT", "MEASUREMENT"]
     foreign = seen[1:][3]
-    assert foreign["reason"].startswith("cg-audio: 'RESOLUME-SNV (SP-program)' at -30.0 dBFS")
+    assert foreign["reason"].startswith("cg-audio: 'SONGS-SNV (SP-program)' at -30.0 dBFS")
     assert foreign["cg"]["status"] == "cg-audio"
     assert foreign["rms_dbfs"] is not None and foreign["marker_chain"] == 8  # the stream still measured
     # the latch: the clean windows after it keep the FOREIGN window's time

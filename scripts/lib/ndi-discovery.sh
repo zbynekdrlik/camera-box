@@ -11,7 +11,7 @@
 # CAMBOX section near the end takes it off.
 #
 # WHY: NDI source discovery on this rig was pure mDNS (`_ndi._tcp` multicast via avahi). On the
-# venue MikroTik LAN that is unreliable: the strih OBS missed the RESOLUME-SNV sources, and a freshly
+# venue MikroTik LAN that is unreliable: the strih OBS missed the graphics PC's sources, and a freshly
 # connected laptop did not list every source (owner, 18.9.2026).
 #
 # MECHANISM -- the NDI SDK's own receiver-side list (vendor/distroav/lib/ndi/Processing.NDI.Find.h,
@@ -29,8 +29,8 @@
 #
 # The list is GENERATED, never hand-typed (a hand-kept list is what went stale on the old Windows
 # strih, dead 10.77.8.5x addresses): every member of the obs-fleet `ndi-sender` facet
-# (scripts/lib/obs-fleet.sh: strih-snv, stream, resolume; `retired` rows excluded by obs_fleet_boxes).
-# A fleet host that is a hostname (resolume.lan, a traveling DHCP box) is resolved to IPv4 at WRITE
+# (scripts/lib/obs-fleet.sh: strih-snv, stream-snv, songs-snv; `retired` rows excluded by obs_fleet_boxes).
+# A fleet host that is a hostname (songs-snv.lan, whose address is not ours) is resolved to IPv4 at WRITE
 # time; unresolvable -> skipped with a log line, and its sources stay mDNS-only exactly as before.
 # The VERIFIERS require only the PINNED part (every IPv4 entry), so a traveling lease never makes a
 # verify flap, while a renumbered strih-snv / stream still FAILS until re-provisioned.
@@ -484,7 +484,7 @@ ndi_discovery_block_section() {
 # --- the CAMBOX config: NO networks.ips at all (issue 1389, ROZHODNUTÉ 5879261962) ---------------
 # A cambox is an mDNS-only NDI receiver. camera-box's finder needs only the strih preview source
 # (`STRIH-SNV (interkom)`), which mDNS finds in milliseconds, and any listed host would give the cambox
-# an OUTBOUND discovery connection whose teardown at every strih / stream / resolume restart is the
+# an OUTBOUND discovery connection whose teardown at every strih / stream / songs-snv restart is the
 # same abort risk as the inbound one. So setup-device STEP 7 and `--cambox-apply` take the list OFF a
 # cambox (the plan/apply pair below), and verify-device (an) FAILs a cambox that still lists any IP
 # (ndi_discovery_cambox_verdict). The receiver list above is for the OBS boxes and laptops only.
@@ -718,7 +718,7 @@ NDI_APPLY
 }
 
 # --- CLI (executed, not sourced): print the list / config for a box this repo does not provision ---
-# (stream, resolume, an owner laptop -- see the rule). `resolve` (default) resolves the traveling
+# (an owner laptop -- see the rule). `resolve` (default) resolves the traveling
 # hostname senders from THIS machine; `pinned` is the deterministic checked-in form.
 #   bash scripts/lib/ndi-discovery.sh --ips  [resolve|pinned]
 #   bash scripts/lib/ndi-discovery.sh --json [resolve|pinned]

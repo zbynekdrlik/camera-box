@@ -26,7 +26,7 @@ _UPGRADE = _ROOT / "scripts" / "dantesync-fleet-upgrade.sh"
 _LIB = _ROOT / "scripts" / "lib" / "dantesync-fleet.sh"
 # The ONE pin, read from the gate script itself so a fleet roll (a pin bump) never strands this test.
 _PIN = re.search(r'DANTESYNC_VERSION_PIN="\$\{DANTESYNC_VERSION_PIN:-([0-9.]+)\}"', _GATE.read_text()).group(1)
-_WIN = ("stream-snv", "resolume-snv", "alex-nb", "credpc")
+_WIN = ("stream-snv", "alex-nb", "credpc")
 # The committed table + ONE test-only row that names its own ssh credential (no committed row does).
 _TABLE = re.search(r'DANTESYNC_FLEET="\$\{DANTESYNC_FLEET:-(.*?)\}"', _LIB.read_text(), re.S).group(1)
 _CRED_TABLE = _TABLE + "\ncredpc|10.77.7.31|windows|audio|always|master|DANTESYNC_CREDPC_SSH_PASS"
@@ -54,7 +54,7 @@ def _stub_bin(tmp_path, versions):
 
 _IPS = {"cam1": "10.77.9.61", "cam2": "10.77.9.62", "cam3": "10.77.9.63", "cam4": "10.77.9.64",
         "cam5": "10.77.9.65", "cam6": "10.77.9.66", "cam7": "10.77.9.67", "strih-snv": STRIH,
-        "stream-snv": STREAM, "resolume-snv": "resolume.lan", "alex-nb": "10.77.7.109"}
+        "stream-snv": STREAM, "alex-nb": "10.77.7.109"}
 
 
 def _env(tmp_path, bindir, **over):
@@ -62,7 +62,7 @@ def _env(tmp_path, bindir, **over):
          if not k.startswith(("DANTESYNC_", "OBS_FLEET", "CAMBOX_OFFLINE_ACK", "WIN_SSH_USER"))}
     e.update({
         "PATH": f"{bindir}:/usr/bin:/bin",
-        "OBS_FLEET_HOME": "strih-snv stream-snv resolume-snv alex-nb",
+        "OBS_FLEET_HOME": "strih-snv stream-snv alex-nb",
         "DANTESYNC_FLEET_CRED_FILE": str(tmp_path / "none.env"),
         "DANTESYNC_VERSION_GATE_SSH_PASS": "fleet-default",
         "DANTESYNC_TRAY_EXPECTED_SHA": "a" * 64,
@@ -106,7 +106,7 @@ def test_gate_fleet_reads_every_node_including_the_audio_vlan(tmp_path):
         assert f"  {name} " in r.stdout, (name, r.stdout)
     assert "  dev1 " in r.stdout
     # issue 1487: iem-snv + companion-snv left the table, and since 15.11.2026 mbc + fohabl too
-    assert "GATE PASS — 8 box(es)" in r.stdout
+    assert "GATE PASS — 7 box(es)" in r.stdout
     assert not re.search(r"^\s+(mbc|fohabl)\s", r.stdout, re.M), r.stdout
 
 
@@ -149,8 +149,8 @@ def test_gate_fleet_never_dials_the_nodes_dsync_owns(tmp_path):
 def test_gate_fleet_skips_an_away_traveling_box(tmp_path):
     r, log = _gate(tmp_path, _all_on_pin(), "--fleet", OBS_FLEET_HOME="strih-snv stream-snv")
     assert r.returncode == 0, r.stdout + r.stderr
-    assert "resolume-snv SKIPPED (traveling box away" in r.stdout
-    assert "resolume.lan" not in log
+    assert "alex-nb SKIPPED (unreachable" in r.stdout
+    assert "10.77.7.109" not in log
 
 
 def test_gate_fleet_never_duplicates_an_explicitly_named_node(tmp_path):

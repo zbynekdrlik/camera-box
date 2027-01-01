@@ -1158,7 +1158,7 @@ verify_optical_qr_visible() {
   local here
   here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || here=""
   if strih_vswitcher; then   # issue 1676: what stream-snv receives is the picture of the strih
-    vswitcher_facts picture "$STRIH_IP" --cameras "$CAMERA_ACTIVE_SET" 2>&1 | sed 's/^/    [strih vswitcher] /'
+    vswitcher_facts picture "$STRIH_IP" --cameras "$(camera_test_set)" 2>&1 | sed 's/^/    [strih vswitcher] /'
     if stream_streamer_skips "the picture of its program"; then return 0; fi
     python3 "$here/obs_phase2.py" assert-program-nonblack --host "$STREAM_IP" \
       --password "$OBS_WS_PASSWORD" --label "issue 1676 chain-verify" 2>&1 | sed 's/^/    [stream optical] /'

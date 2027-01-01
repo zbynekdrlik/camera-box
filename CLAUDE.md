@@ -6,8 +6,8 @@ Most programs come from other repositories as pinned releases, and a bug in one 
 
 ## The rig
 
-- **cam1 to cam7** (10.77.9.61 to .67): a small Linux box per camera that turns HDMI into NDI and carries the cameraman's intercom and preview.
-- **strih-snv**: the Linux box where vswitcher cuts the picture (OBS is the way back), and the clock master of the fleet. **stream-snv**: the Linux OBS that streams and records. **resolume-snv**: the Windows PC for graphics (no OBS on it any more), often away.
+- **cam1 to cam7** (10.77.9.61 to .67): a small Linux box per camera that turns HDMI into NDI and carries the cameraman's intercom and preview. cam3 stands under the stage: it drives the LED wall's monitors, and no test picture reaches it.
+- **strih-snv**: the Linux box where vswitcher cuts the picture (OBS is the way back), and the clock master of the fleet. **stream-snv**: the Linux box that streams and records, with streamer since 1.1.2027 (OBS is the way back). **songs-snv**: the Windows PC for graphics (SongPlayer, Arena); songplayer looks after it.
 - A second set in the other venue: strih-pp, stream-pp, resolume-pp, grading-pp.
 - **dev1**: runs the watchdogs and the CI runner that drives the rig.
 
@@ -68,7 +68,7 @@ Rules:
 - Camera box: system → ro-window.md, provisioning-scripts.md, realtime-isolation.md, cambox-remote-logging.md, camera-box-deadman.md, udev-device-ownership.md, cameraman-preview-source.md, vdisplay-install.md, mediabox-status.md, mediabox-helpers.md
 - Intercom, shading, tally, vswitcher, streamer → cambox-intercom-service.md, bkshading.md, strih-tally.md, strih-https.md, strih-vswitcher.md, stream-streamer.md
 - cam2 test picture → cam2-painter-lifecycle.md, presenter-drm-selection.md, fb0-blank-on-teardown.md, burn-target-enumeration.md, burn-hold-uniqueness.md
-- Clock → dantesync-fleet.md, dantesync-fleet-upgrade.md, dantesync-clock-offset-gate.md, dantesync-clock-alert-watchdog.md, dantesync-version-reading.md, dsync-rename.md, resolume-dantesync.md, nic-swap-timesync-recovery.md, dscp-nft-provisioning.md
+- Clock → dantesync-fleet.md, dantesync-fleet-upgrade.md, dantesync-clock-offset-gate.md, dantesync-clock-alert-watchdog.md, dantesync-version-reading.md, dsync-rename.md, nic-swap-timesync-recovery.md, dscp-nft-provisioning.md
 - Network → netcfg-rules.md, nic-standard.md, network-reach-watchdog.md, wake-on-lan.md, win-ssh-vs-mcp.md
 - OBS boxes → obs-box-baseline.md, obs-box-baseline-win.md, obs-box-gpu-perf.md, obs-box-xfce.md, obs-box-panel.md, obs-launch-paths.md, obs-backup-retention.md, display-hotplug.md, rig-awake.md, power-cut.md, ps-log-byte-safety-extraction.md
 - strih → strih-linux-provisioning.md, strih-session-apps.md, strih-operator.md, strih-cpu-map.md, strih-housekeeping.md, strih-dante-input.md, strih-pipewire-purge.md, strih-egress-pacing.md, strih-log-read.md, strih-autorecord-coupling.md

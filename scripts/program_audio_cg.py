@@ -2,7 +2,7 @@
 """issue 1404 -- the CG arm of the stream program-audio guard: listen to the CG chain itself.
 
 WHY (the 3.11.2026 Content ID claim, "Praise - Elevation Worship" on the E2E VOD 138687756): a song
-played on the CG box (resolume-snv: Resolume Arena + SongPlayer + the cg OBS of then) reached the stream
+played on the CG box (resolume-snv then: Resolume Arena + SongPlayer + the cg OBS; songs-snv since 31.12.2026) reached the stream
 program audio `mbc` 15-20 dB under the cam2 QPSK marker. The spectral share test
 (program_audio.classify) read 13.6-21.3 % outside the marker band -- inside the calibrated
 measurement range (up to 25.3 %) -- with the marker chain standing, so every window read
@@ -14,7 +14,7 @@ The one declaration of the CG sources: the CG box (`CG_BOX_DEFAULT`, env `PROGRA
 fleet NAME of scripts/lib/obs-fleet.sh) and its NDI outputs (`CG_NDI_OUTPUTS`: the SongPlayer
 program sender `SP-program`; the cg OBS and its `cg-obs` are retired, issue 1647). The NDI machine name is the box's
 declared computer name (obs-fleet.sh `OBS_FLEET_IDENTITY`, read through scripts/obs_fleet_table.py),
-so a source is `<identity> (<output>)` = `RESOLUME-SNV (SP-program)`.
+so a source is `<identity> (<output>)` = `SONGS-SNV (SP-program)`.
 `PROGRAM_AUDIO_CG_SOURCES` (`|`-separated full NDI names) overrides the list for ops and tests.
 
 The decision (`overlay`, pure), applied to every window the sampler writes:
@@ -42,9 +42,6 @@ The decision (`overlay`, pure), applied to every window the sampler writes:
     payload's `cg.advisory` names what the strict arm would have made of it (`suppressed`). Either
     proof unreadable, stale or false = the strict arm above, unchanged.
 
-The CG box's third NDI output, `RESOLUME-SNV (CG OVERLAY)`, is NOT declared: read 3.11.2026 from dev1 it
-connects and delivers no audio frame at all, so it would read unreceivable for good.
-
 The level is NOT the stream-side `analyse()` level: no tone line is removed (any CG audio is
 foreign, the measurement clip's 1 kHz bed included), and it is the LOUDEST NDI block (10 log10 of
 the block's mean square over every sample and channel), so a short phrase cannot hide in a quiet
@@ -70,7 +67,7 @@ import obs_fleet_table as oft  # noqa: E402
 import program_audio as pa  # noqa: E402
 import program_audio_cg_corr as pcc  # noqa: E402
 
-CG_BOX_DEFAULT = "resolume-snv"
+CG_BOX_DEFAULT = "songs-snv"
 CG_BOX_ENV = "PROGRAM_AUDIO_CG_BOX"
 CG_SOURCES_ENV = "PROGRAM_AUDIO_CG_SOURCES"
 # The CG box's NDI output that can carry its audio: the SongPlayer program sender. The cg OBS output

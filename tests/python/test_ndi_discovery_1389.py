@@ -47,17 +47,17 @@ class CamboxFreeList1389(unittest.TestCase):
     cambox's :5960 listener; libndi 6.3.2 aborts camera-box when such a connection closes."""
 
     def test_neither_mode_lists_a_cambox(self):
-        stub = 'ndi_discovery_resolve_ipv4() { [ "$1" = resolume.lan ] && printf "10.77.9.201\\n"; return 0; }'
+        stub = 'ndi_discovery_resolve_ipv4() { [ "$1" = songs-snv.lan ] && printf "10.77.9.26\\n"; return 0; }'
         for mode in ("pinned", "resolve"):
             r = _lib(f"{stub}\nndi_discovery_sender_ips {mode}")
             self.assertEqual(r.returncode, 0, r.stderr)
             got = r.stdout.strip().split(",")
             self.assertFalse(set(got) & set(_camera_ips()), f"{mode}: a cambox IP is on the list: {got}")
-        self.assertEqual(got, [STRIH, STREAM, "10.77.9.201"])
+        self.assertEqual(got, [STRIH, STREAM, "10.77.9.26"])
 
     def test_a_fleet_host_on_a_cambox_ip_is_dropped_and_named(self):
         fleet = (f"strih-snv|10.77.9.61|linux-genlock|always\nstream-snv|{STREAM}|windows-genlock|always\n"
-                 "resolume-snv|resolume.lan|windows-genlock|traveling")
+                 "songs-snv|songs-snv.lan|windows-genlock|traveling")
         r = _lib("ndi_discovery_sender_ips pinned", env={"OBS_FLEET": fleet})
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(r.stdout.strip(), STREAM)
@@ -74,7 +74,7 @@ class CamboxFreeList1389(unittest.TestCase):
 
     def test_an_all_cambox_fleet_is_loud_never_an_empty_list(self):
         fleet = ("strih-snv|10.77.9.61|linux-genlock|always\nstream-snv|10.77.9.62|windows-genlock|always\n"
-                 "resolume-snv|resolume.lan|windows-genlock|traveling")
+                 "songs-snv|songs-snv.lan|windows-genlock|traveling")
         r = _lib('ndi_discovery_sender_ips pinned; echo "rc=$?"', env={"OBS_FLEET": fleet})
         self.assertIn("rc=1", r.stdout, r.stderr)
         self.assertNotIn("10.77.9.6", r.stdout)
@@ -611,7 +611,7 @@ class SetupDeviceStep7Run1389(unittest.TestCase):
 
 
 class LaptopScriptRun1389(unittest.TestCase):
-    """RUN the real scripts/ndi-discovery-laptop.ps1 (the Windows writer for stream / resolume) through
+    """RUN the real scripts/ndi-discovery-laptop.ps1 (the Windows writer for a Windows PC) through
     tests/pwsh/run_ndi_discovery_laptop_1389.sh. ubuntu-latest ships pwsh; dev1 has a portable one
     under ~/.local/pwsh74. A missing pwsh FAILS, never skips."""
 

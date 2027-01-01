@@ -76,7 +76,7 @@ def test_the_plan_writes_the_windows_commit_into_a_windows_box(tmp_path, monkeyp
     env = _split(tmp_path)
     r, tree = w._bundle(tmp_path, env)
     assert r.returncode == 0, r.stderr
-    r = w._deploy(tmp_path, env, "--plan", "--stage", str(tree), "--boxes", "resolume-snv")
+    r = w._deploy(tmp_path, env, "--plan", "--stage", str(tree), "--boxes", "resolume-pp")
     assert r.returncode == 0, r.stdout + r.stderr
     out = r.stdout
     assert "Write-MarkerAtomic (Join-Path $obsDir 'GENLOCK_BUILD_SHA.txt')  '%s'" % w.COMMIT in out
@@ -84,8 +84,8 @@ def test_the_plan_writes_the_windows_commit_into_a_windows_box(tmp_path, monkeyp
     assert w.ZIP in out and "obs-windows-x64-%s.zip" % LX_TAG not in out
     assert "@('4', 'output_stats=1')" in out, "the stats pair of the Windows release's own manifest"
     assert "take the pinned obs release %s (%s)" % (w.TAG, w.COMMIT) in out
-    assert "\tobs-%s\t%s\tresolume-snv\tfull" % (w.TAG, w.COMMIT) in out
-    assert LX_COMMIT not in out.split("box=resolume-snv", 1)[1]
+    assert "\tobs-%s\t%s\tresolume-pp\tfull" % (w.TAG, w.COMMIT) in out
+    assert LX_COMMIT not in out.split("box=resolume-pp", 1)[1]
 
 
 def test_the_real_pin_parses_both_halves():

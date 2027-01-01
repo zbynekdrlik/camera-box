@@ -108,14 +108,6 @@ def test_the_linux_class_gate_still_passes_a_windows_address(tmp_path):
     assert "rc=0" in r.stdout and r.stderr == "", (r.stdout, r.stderr)
 
 
-@pytest.mark.parametrize("args", [(), ("--retire",)])
-def test_the_avsync_installer_refuses_a_fleet_without_the_stream_box(tmp_path, args):
-    r = _run(tmp_path, ["bash", SCRIPTS / "avsync-watchdog-install.sh", *args], {"OBS_FLEET": ONLY_STRIH})
-    assert r.returncode != 0, r.stdout
-    assert "=====" not in r.stdout and "schtasks" not in r.stdout, r.stdout
-    assert "stream-snv" in r.stderr and "fleet" in r.stderr, r.stderr
-
-
 # --- the measurement-audio watchdog -----------------------------------------------------------------------------
 
 def test_the_measurement_audio_watchdog_fails_loud_without_a_stream_host(tmp_path):

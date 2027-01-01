@@ -80,10 +80,10 @@ def test_recordings_retention_refuses_the_linux_strih_lx():
 def test_recordings_retention_still_drives_an_explicit_windows_box():
     with tempfile.TemporaryDirectory() as tmp:
         env, log = _fake_sshpass(tmp)
-        r = _run(REC, ["--host", "resolume.lan", "--record-dir", "C:\\Users\\newlevel\\Videos"], env)
+        r = _run(REC, ["--host", "resolume-pp.remote.lan", "--record-dir", "C:\\Users\\newlevel\\Videos"], env)
         assert r.returncode == 0, r.stdout + r.stderr
         calls = _calls(log)
-        assert "scp -O" in calls and "newlevel@resolume.lan:" in calls, calls
+        assert "scp -O" in calls and "newlevel@resolume-pp.remote.lan:" in calls, calls
         assert "powershell -NoProfile -ExecutionPolicy Bypass -File" in calls, calls
         assert "-Execute" not in calls, "dry-run by default"
 
@@ -122,13 +122,13 @@ def test_backup_retention_box_strih_lx_runs_the_bash_local_sweep_over_ssh():
 
 
 def test_backup_retention_box_resolume_uses_the_windows_driver():
-    # stream-snv runs the Linux stream role since issue 1462; resolume-snv is a Windows fleet box.
+    # stream-snv runs the Linux stream role since issue 1462; resolume-pp is a Windows fleet box.
     with tempfile.TemporaryDirectory() as tmp:
         env, log = _fake_sshpass(tmp)
-        r = _run(BAK, ["--box", "resolume-snv"], env)
+        r = _run(BAK, ["--box", "resolume-pp"], env)
         assert r.returncode == 0, r.stdout + r.stderr
         calls = _calls(log)
-        assert "scp -O" in calls and "newlevel@resolume.lan:" in calls, calls
+        assert "scp -O" in calls and "newlevel@resolume-pp.remote.lan:" in calls, calls
         assert "powershell -NoProfile -ExecutionPolicy Bypass -File" in calls, calls
 
 

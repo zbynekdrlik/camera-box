@@ -5,7 +5,8 @@
 the existing resolume-pp row, and `scripts/lib/genlock-fleet-boxes.sh` registers both boxes (MCP,
 address, AHK mode, title profile, deploy order). So `deploy-genlock-fleet.sh --boxes resolume-pp` /
 `--boxes grading-pp` plan the pinned Windows zip for them and `launch-obs-genlock.sh --box <box>`
-prints their relaunch program. Both stay explicit-only and in no watchdog facet.
+prints their relaunch program. Both stay explicit-only; resolume-pp is read by the report-only Windows
+baseline alone, no watchdog facet has them.
 """
 import os
 import subprocess
@@ -56,14 +57,11 @@ def test_each_pp_windows_box_has_its_mcp_address_ahk_mode_and_profile(box, mcp, 
     assert r.stdout.split("\n")[:6] == [mcp, host, ahk, f"profile={profile}", "windows-genlock", "traveling"]
 
 
-def test_grading_pp_declares_its_live_computer_name_and_has_no_keepalive_or_ahk_identity():
+def test_grading_pp_declares_its_live_computer_name_and_has_no_keepalive():
     r = _boxes('obs_fleet_expected_identity grading-pp; echo; echo "ka=[$(fleet_box_keepalive_tasks grading-pp)]"; '
-               'echo "has_ahk=$(fleet_box_has_ahk grading-pp)"; '
-               'fleet_box_ahk_script grading-pp || echo "script rc=$?"; '
-               'echo "res_has_ahk=$(fleet_box_has_ahk resolume-pp)"')
+               )
     assert r.returncode == 0, r.stderr
-    assert r.stdout.split("\n")[:5] == ["NOTEBOOKASUS", "ka=[]", "has_ahk=0", "script rc=2", "res_has_ahk=0"], \
-        "resolume-pp gets guard mode without claiming an installed watcher"
+    assert r.stdout.split("\n")[:2] == ["NOTEBOOKASUS", "ka=[]"]
 
 
 def test_an_unknown_box_still_names_no_mcp_and_is_refused_by_the_planner():
@@ -80,7 +78,7 @@ def test_neither_pp_windows_box_is_in_the_default_fleet_but_both_are_explicitly_
                'fleet_deploy_order | tail -n 3 | tr "\\n" " "')
     assert r.returncode == 0, r.stderr
     assert r.stdout.split("\n")[:3] == ["strih-snv,stream-snv", "stream-snv,resolume-pp,grading-pp",
-                                        "resolume-snv resolume-pp grading-pp "]
+                                        "imag resolume-pp grading-pp "]
 
 
 def test_both_pp_windows_boxes_route_to_the_pinned_zip():
@@ -92,7 +90,7 @@ def test_both_pp_windows_boxes_route_to_the_pinned_zip():
 # --- the fleet list ---------------------------------------------------------------------------------
 
 FACETS = ("audio-lag vb-matrix network-reach obs-liveness genlock-lock "
-          "obs-session burn-reconcile rig-restore ndi-sender win-baseline "
+          "obs-session burn-reconcile rig-restore ndi-sender "
           "build-parity").split()
 
 
@@ -139,17 +137,6 @@ def test_the_deploy_plan_names_the_box_mcp_host_identity_and_the_pinned_zip(tmp_
     assert f"launch-obs-genlock.sh --box {box} --force" in out
     assert f"\tobs-{winrel.TAG}\t{winrel.COMMIT}\t{box}\tfull" in out, "the fleet log names the box"
     assert out.count("FLEET PLAN: box=") == 1
-
-
-def test_the_resolume_snv_plan_keeps_its_own_identity_note(tmp_path, monkeypatch):
-    monkeypatch.setenv("OBS_FLEET_NO_OBS", "")   # issue 1647: the Windows path, driven on a box that has an OBS
-    env = winrel._release(tmp_path)
-    r, tree = winrel._bundle(tmp_path, env)
-    assert r.returncode == 0, r.stderr
-    r = winrel._deploy(tmp_path, env, "--plan", "--stage", str(tree), "--boxes", "resolume-snv")
-    assert r.returncode == 0, r.stdout + r.stderr
-    assert "# STEP -1 (resolume ONLY -- box IDENTITY confirm, issue 1295)" in r.stdout
-    assert "issue 1505): resolume-snv" not in r.stdout
 
 
 def test_grading_pp_ahk_steps_are_noops_and_resolume_pp_ahk_is_guarded(tmp_path):

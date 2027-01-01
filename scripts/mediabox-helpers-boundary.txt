@@ -24,7 +24,6 @@ box | scripts/create-usb-linux.sh
 box | scripts/dev1-shading-https-install.sh
 box | scripts/install*.sh
 box | scripts/mediabox*
-box | scripts/obs-self-heal-install.sh
 box | scripts/release_test_gate.py
 box | scripts/rt-kernel-upgrade.sh
 box | scripts/rustdesk-password-apply.sh

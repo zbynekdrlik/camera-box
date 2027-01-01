@@ -84,9 +84,8 @@ fn fleet_host_resolves_each_declared_box_1296() {
     assert_eq!(fleet_stdout("obs_fleet_host strih-snv"), strih_snv());
     assert_eq!(fleet_stdout("obs_fleet_host stream-snv"), stream_snv());
     assert_eq!(fleet_stdout("obs_fleet_host imag"), "10.77.9.182");
-    // resolume is a TRAVELING box — its host is the HOSTNAME, not a pinned IP (DHCP drift + the
-    // 10.77.9.201/`bridge` collision, see the lib header + targets.md).
-    assert_eq!(fleet_stdout("obs_fleet_host resolume-snv"), "resolume.lan");
+    // a TRAVELING box — its host is the HOSTNAME, not a pinned IP (DHCP).
+    assert_eq!(fleet_stdout("obs_fleet_host songs-snv"), "songs-snv.lan");
 }
 
 #[test]
@@ -95,25 +94,19 @@ fn fleet_class_distinguishes_windows_from_linux_genlock_1296() {
         fleet_stdout("obs_fleet_class stream-snv"),
         "linux-genlock" // the Linux stream role since issue 1462
     );
-    assert_eq!(
-        fleet_stdout("obs_fleet_class resolume-snv"),
-        "windows-genlock"
-    );
+    assert_eq!(fleet_stdout("obs_fleet_class songs-snv"), "windows-genlock");
     assert_eq!(fleet_stdout("obs_fleet_class strih-snv"), "linux-genlock");
     assert_eq!(fleet_stdout("obs_fleet_class imag"), "linux-genlock");
 }
 
 #[test]
-fn fleet_home_check_is_always_for_fixed_boxes_traveling_for_resolume_1296() {
+fn fleet_home_check_is_always_for_fixed_boxes_traveling_for_the_graphics_pc_1296() {
     assert_eq!(fleet_stdout("obs_fleet_home_check strih-snv"), "always");
     assert_eq!(fleet_stdout("obs_fleet_home_check stream-snv"), "always");
     // issue 1316: imag-nb was RETURNED to the owner (16.9.2026); its home-check is now `retired`
     // (was `always`). The row + host lookup are KEPT (the role returns on a new notebook next year).
     assert_eq!(fleet_stdout("obs_fleet_home_check imag"), "retired");
-    assert_eq!(
-        fleet_stdout("obs_fleet_home_check resolume-snv"),
-        "traveling"
-    );
+    assert_eq!(fleet_stdout("obs_fleet_home_check songs-snv"), "traveling");
 }
 
 #[test]
@@ -132,7 +125,7 @@ fn fleet_unknown_name_fails_closed_1296() {
 // ---------------------------------------------------------------------------------------------
 // obs_fleet_boxes <facet> — the `name|host …` rosters each watchdog's BOXES= derives from.
 // The three pre-existing facets MUST reproduce the exact byte-for-byte legacy default so the
-// env-override stays byte-compatible; the three OBS-box facets carry resolume.
+// env-override stays byte-compatible.
 // ---------------------------------------------------------------------------------------------
 fn boxes(facet: &str) -> String {
     fleet_stdout(&format!("obs_fleet_boxes {facet}"))
@@ -152,37 +145,37 @@ fn fleet_boxes_reproduces_the_legacy_byte_exact_defaults_1296() {
 }
 
 #[test]
-fn fleet_boxes_carries_resolume_only_where_the_facet_applies_1296() {
-    // issue 1647: its OBS is retired, so only the facets that watch the PC itself carry it.
-    for facet in ["network-reach", "ndi-sender", "win-baseline"] {
+fn fleet_boxes_carries_the_graphics_pc_only_where_the_facet_applies_1296() {
+    // issue 1599: songs-snv (SongPlayer + Arena) took the sold PC's place as an NDI sender. songplayer
+    // keeps the PC itself, so nothing here pages for it or grades its Windows.
+    assert!(
+        boxes("ndi-sender").contains("songs-snv|songs-snv.lan"),
+        "{}",
+        boxes("ndi-sender")
+    );
+    for facet in ALL_FACETS {
+        let r = boxes(facet);
         assert!(
-            boxes(facet).contains("resolume-snv|resolume.lan"),
-            "facet {facet} must carry resolume-snv: {}",
-            boxes(facet)
+            facet == "ndi-sender" || !r.contains("songs-snv"),
+            "{facet}: {r}"
         );
+        assert!(!r.contains("resolume-snv"), "{facet}: {r}");
     }
-    // resolume has no mbc audio (audio-lag) and no VB-Matrix — it must NOT be in those.
-    for facet in ["audio-lag", "vb-matrix", "obs-liveness"] {
-        assert!(
-            !boxes(facet).contains("resolume-snv"),
-            "facet {facet} must NOT carry resolume-snv: {}",
-            boxes(facet)
-        );
-    }
+    let (rc, out, _e) = run_fleet("obs_fleet_host resolume-snv", &[]);
+    assert!(rc != 0 && out.trim().is_empty(), "the sold PC: {out:?}");
 }
 
 #[test]
 fn fleet_boxes_genlock_lock_excludes_retired_imag_1316() {
     // #1299 made the genlock LOCKED/DEGRADED/UNLOCKED facet fleet-wide incl. imag; issue 1316
     // RETIRED imag-nb (returned to the owner), so obs_fleet_boxes now EXCLUDES it from every facet
-    // roster centrally — genlock-lock drops to the two Windows genlock boxes + the traveling
-    // resolume cg box. `obs_fleet_facet_members genlock-lock` still LISTS imag (the policy is
+    // roster centrally. `obs_fleet_facet_members genlock-lock` still LISTS imag (the policy is
     // unchanged); the exclusion is the `retired` filter in obs_fleet_boxes, so a one-word flip back
     // to `always` on re-provision restores it automatically.
     // issue 1317: strih-snv (the Linux strih notebook) also joins genlock-lock (a linux-genlock box
-    // that locks every input to the fleet clock), appended after resolume.
+    // that locks every input to the fleet clock).
     // issue 1317 (M4): the Windows strih row is retired; strih-snv takes the strih slot.
-    // issue 1441: the PP Linux OBS boxes (traveling, paged only while home) follow resolume.
+    // issue 1441: the PP Linux OBS boxes (traveling, paged only while home) follow.
     assert_eq!(
         boxes("genlock-lock"),
         snv("strih-snv|@STRIH_SNV@ stream-snv|@STREAM_SNV@ strih-pp|strih-pp.remote.lan stream-pp|stream-pp.remote.lan")
@@ -275,7 +268,7 @@ fn dantesync_clock_default_obs_nodes_name_the_production_strih_1317() {
             "DANTE_CLOCK_OBS_NODES",
             &[]
         ),
-        "strih-snv stream-snv resolume-snv"
+        "strih-snv stream-snv"
     );
 }
 
@@ -297,14 +290,14 @@ const ALL_FACETS: [&str; 10] = [
 // their rosters from the fleet list too, each facet by its own premise.
 // ---------------------------------------------------------------------------------------------
 #[test]
-fn fleet_obs_session_facet_watches_both_snv_linux_boxes_and_resolume_1474() {
+fn fleet_obs_session_facet_watches_both_snv_linux_boxes_1474() {
     // obs-session = the operator-visibility watchdog between E2E runs. Issue 1474: the consumer
     // probes a linux-genlock box with the `[0/8]` Linux check (strih-obs.service + obs-websocket,
     // plain ssh) and a windows-genlock box with the session-0 / AHK PowerShell probe, so the facet
     // carries both SNV Linux boxes (stream-snv runs Linux since issue 1462) plus resolume (gated on
     // is_home by the consumer). The PP boxes stay out, like obs-liveness / network-reach.
     assert_eq!(
-        boxes("obs-session"), // issue 1647: resolume-snv has no OBS
+        boxes("obs-session"),
         snv("strih-snv|@STRIH_SNV@ stream-snv|@STREAM_SNV@")
     );
     for m in fleet_stdout("obs_fleet_facet_members obs-session").split_whitespace() {
@@ -319,18 +312,18 @@ fn fleet_obs_session_facet_watches_both_snv_linux_boxes_and_resolume_1474() {
 #[test]
 fn fleet_win_baseline_facet_is_its_windows_rows_only_1474() {
     // issue 1474: the Windows OBS-box baseline (win-baseline-check.sh) means nothing on a Linux box,
-    // so the facet takes only the windows-genlock rows of its list: on the real fleet resolume-snv
+    // so the facet takes only the windows-genlock rows of its list: on the real fleet resolume-pp
     // alone (stream-snv is linux-genlock since issue 1462), while a fleet whose stream box is
     // Windows still carries both, in the list's order.
-    assert_eq!(boxes("win-baseline"), "resolume-snv|resolume.lan");
+    assert_eq!(boxes("win-baseline"), "resolume-pp|resolume-pp.remote.lan");
     let win = snv("strih-snv|@STRIH_SNV@|linux-genlock|always\n\
 stream-snv|@STREAM_SNV@|windows-genlock|always\n\
-resolume-snv|resolume.lan|windows-genlock|traveling");
+resolume-pp|resolume-pp.remote.lan|windows-genlock|traveling");
     assert_eq!(
         fleet_stdout(&format!(
             "OBS_FLEET='{win}'; obs_fleet_facet_members win-baseline"
         )),
-        "stream-snv resolume-snv"
+        "stream-snv resolume-pp"
     );
 }
 
@@ -359,16 +352,16 @@ fn poll_now(name: &str, env: &[(&str, &str)]) -> bool {
 
 #[test]
 fn fleet_poll_now_gates_traveling_and_retired_boxes_only_1317() {
-    let force = [("OBS_FLEET_HOME", "resolume-snv")];
+    let force = [("OBS_FLEET_HOME", "resolume-pp")];
     assert!(
         poll_now("strih-snv", &force),
         "an always box is polled even when not in the force-list"
     );
     assert!(poll_now("stream-snv", &force));
-    assert!(poll_now("resolume-snv", &force), "traveling + home -> poll");
+    assert!(poll_now("resolume-pp", &force), "traveling + home -> poll");
     let away = [("OBS_FLEET_HOME", "nobody")];
     assert!(
-        !poll_now("resolume-snv", &away),
+        !poll_now("resolume-pp", &away),
         "traveling + away -> never poll"
     );
     assert!(!poll_now("imag", &[]), "a retired box is never polled");
@@ -418,15 +411,9 @@ fn fleet_retired_box_is_never_home_1316() {
 #[test]
 fn fleet_is_home_traveling_box_both_branches_via_force_list_1296() {
     // HOME branch: the force-list names resolume -> home.
-    assert!(is_home(
-        "resolume-snv",
-        &[("OBS_FLEET_HOME", "resolume-snv")]
-    ));
+    assert!(is_home("resolume-pp", &[("OBS_FLEET_HOME", "resolume-pp")]));
     // AWAY branch: the force-list names a DIFFERENT box -> resolume is away (deterministic, no I/O).
-    assert!(!is_home(
-        "resolume-snv",
-        &[("OBS_FLEET_HOME", "stream-snv")]
-    ));
+    assert!(!is_home("resolume-pp", &[("OBS_FLEET_HOME", "stream-snv")]));
 }
 
 #[test]
@@ -532,39 +519,12 @@ fn boxes_env_override_still_wins_byte_compatibly_1296() {
             &[
                 (
                     "NETWORK_REACH_BOXES",
-                    "strih|127.0.0.1 resolume-snv|127.0.0.2"
+                    "strih|127.0.0.1 resolume-pp|127.0.0.2"
                 ),
                 ("OBS_FLEET_HOME", "strih"),
             ]
         ),
-        "strih|127.0.0.1 resolume-snv|127.0.0.2"
-    );
-}
-
-// ---------------------------------------------------------------------------------------------
-// network-reach: resolume is report-only unless obs_fleet_is_home holds (BOTH branches), and the
-// explicit REPORT_ONLY env override still wins (the #811 offline test relies on that, and an
-// explicit override must NOT trigger a live is_home probe).
-// ---------------------------------------------------------------------------------------------
-#[test]
-fn network_reach_resolume_report_only_when_away_paging_when_home_1296() {
-    // AWAY (force-list omits resolume) -> resolume STAYS report-only (never pages).
-    assert_eq!(
-        watchdog_var(
-            "network-reach-alert-watchdog.sh",
-            "REPORT_ONLY_BOXES",
-            &[("OBS_FLEET_HOME", "stream-snv")]
-        ),
-        "resolume-snv"
-    );
-    // HOME (force-list names resolume) -> resolume PROMOTED to a paging node (report-only empty).
-    assert_eq!(
-        watchdog_var(
-            "network-reach-alert-watchdog.sh",
-            "REPORT_ONLY_BOXES",
-            &[("OBS_FLEET_HOME", "resolume-snv")]
-        ),
-        ""
+        "strih|127.0.0.1 resolume-pp|127.0.0.2"
     );
 }
 
@@ -576,17 +536,17 @@ fn network_reach_report_only_env_override_still_wins_1296() {
             "network-reach-alert-watchdog.sh",
             "REPORT_ONLY_BOXES",
             &[
-                ("NETWORK_REACH_REPORT_ONLY_BOXES", "resolume-snv"),
-                ("OBS_FLEET_HOME", "resolume-snv"),
+                ("NETWORK_REACH_REPORT_ONLY_BOXES", "resolume-pp"),
+                ("OBS_FLEET_HOME", "resolume-pp"),
             ]
         ),
-        "resolume-snv"
+        "resolume-pp"
     );
 }
 
 // ---------------------------------------------------------------------------------------------
 // obs-liveness: reads its strih/stream addresses from the fleet facts (issue 1584: no literal),
-// derives the box SET from obs_fleet_boxes, and polls resolume ONLY while obs_fleet_is_home holds.
+// derives the box SET from obs_fleet_boxes.
 // ---------------------------------------------------------------------------------------------
 #[test]
 fn obs_liveness_keeps_strih_stream_ip_literals_1296() {
@@ -603,34 +563,6 @@ fn obs_liveness_keeps_strih_stream_ip_literals_1296() {
     assert!(
         src.contains("obs_fleet_boxes obs-liveness"),
         "obs-liveness must derive its poll set from obs_fleet_boxes"
-    );
-}
-
-#[test]
-fn obs_liveness_polls_resolume_only_when_home_1296() {
-    // Stub the python probe to echo one verdict line per --box it receives, so VERDICT_LINES names
-    // exactly the polled boxes. AWAY -> strih-snv+stream only; HOME -> + resolume.
-    let stub = manifest_dir().join("tests/fixtures/obs_liveness_echo_probe_1296.py");
-    let stub = stub.to_string_lossy().to_string();
-    let away = watchdog_measure(&[
-        ("OBS_FLEET_HOME", "stream-snv"),
-        ("OBS_LIVENESS_PROBE", &stub),
-    ]);
-    assert!(
-        away.contains("strih-snv") && away.contains("stream-snv"),
-        "away: {away}"
-    );
-    assert!(
-        !away.contains("resolume-snv"),
-        "away must not poll resolume-snv: {away}"
-    );
-    let home = watchdog_measure(&[
-        ("OBS_FLEET_HOME", "resolume-snv"),
-        ("OBS_LIVENESS_PROBE", &stub),
-    ]);
-    assert!(
-        home.contains("resolume-snv"),
-        "home must poll resolume-snv: {home}"
     );
 }
 
@@ -689,26 +621,6 @@ fn watchdog_measure(env: &[(&str, &str)]) -> String {
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
-#[test]
-fn fleet_has_ahk_is_the_one_ahk_watcher_fact_1317() {
-    // The NL_STARTUP.ahk auto-respawn watcher runs on resolume; stream and the Linux boxes have none.
-    // issue 1317 part 3: the retired Windows strih's planner arms are gone, so the name `strih` no
-    // longer carries the AHK fact either (it used to, for those legacy arms).
-    for (name, want) in [
-        ("resolume-snv", "1"),
-        ("strih", "0"),
-        ("stream-snv", "0"),
-        ("strih-snv", "0"),
-        ("imag", "0"),
-    ] {
-        assert_eq!(
-            fleet_stdout(&format!("obs_fleet_has_ahk {name}")),
-            want,
-            "obs_fleet_has_ahk {name}"
-        );
-    }
-}
-
 /// issue 1317 part 3: the ONE class gate a Windows-only dev1 tool calls before touching an address.
 /// strih-snv's address (and its name) resolve to the linux-genlock class, so a PowerShell/schtasks/
 /// C:\ tool aimed at the production strih refuses; a Windows fleet box passes; an address the list
@@ -719,8 +631,8 @@ fn fleet_class_for_host_and_the_linux_refusal_gate_1317() {
         (strih_snv().as_str(), "linux-genlock"),
         ("strih-snv", "linux-genlock"),
         (stream_snv().as_str(), "linux-genlock"),
-        ("resolume.lan", "windows-genlock"),
-        ("resolume-snv", "windows-genlock"),
+        ("resolume-pp.remote.lan", "windows-genlock"),
+        ("resolume-pp", "windows-genlock"),
     ] {
         assert_eq!(
             fleet_stdout(&format!("obs_fleet_class_for_host {host}")),
@@ -746,7 +658,7 @@ fn fleet_class_for_host_and_the_linux_refusal_gate_1317() {
     // the Linux stream-snv (issue 1462) is refused like the strih
     let (rc, _o, err) = run_fleet(&snv("obs_fleet_refuse_linux_target @STREAM_SNV@ t"), &[]);
     assert_eq!(rc, 1, "the Linux stream-snv is refused too: {err:?}");
-    for ok_host in ["resolume.lan", "10.1.2.3"] {
+    for ok_host in ["resolume-pp.remote.lan", "10.1.2.3"] {
         let (rc, _o, err) = run_fleet(&format!("obs_fleet_refuse_linux_target {ok_host} t"), &[]);
         assert_eq!(rc, 0, "{ok_host} is not a Linux fleet box: {err:?}");
         assert!(err.is_empty(), "silent pass for {ok_host}: {err:?}");

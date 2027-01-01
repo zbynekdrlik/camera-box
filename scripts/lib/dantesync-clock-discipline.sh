@@ -33,7 +33,7 @@
 # That daily grading lives in scripts/lib/dantesync-date-daily.sh, sourced below.
 #
 # CONSUMERS (they source scripts/clock-offset-guard.sh, which sources this lib): dantesync-gate.sh
-# (the E2E [0/8] gate), verify-imag.sh (l), verify-strih.sh check 6, dantesync-maintenance-gate.sh.
+# (the E2E [0/8] gate), verify-imag.sh (l), verify-strih.sh check 6.
 # No consumer re-parses the discipline fields; the python twin is scripts/dantesync_fleet.py
 # (classify_clock_discipline / clock_discipline_unlocked / date_master_verdict). Both sides are
 # pinned by ONE table, tests/fixtures/dantesync_clock_discipline_1372.tsv, whose @ rows are /status

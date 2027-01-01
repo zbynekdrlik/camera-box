@@ -6,7 +6,7 @@
 # user found it manually a day later. This watchdog is the Windows-OBS sibling of the #281/#350
 # rig-restore-watchdog: it runs on a **dev1 systemd --user timer**, polls the broadcast OBS boxes
 # (the obs-fleet `obs-liveness` facet: strih-snv -- the Linux production strih since the
-# issue-1317 M4 cut-over --, stream-snv, resolume while home) over OBS WebSocket `GetStats` (always network-reachable,
+# issue-1317 M4 cut-over --, stream-snv) over OBS WebSocket `GetStats` (always network-reachable,
 # no ssh/MCP needed), runs the strict `obs_watchdog::classify` verdict (via `obs-watchdog-gate`),
 # and — once a wedge is CONFIRMED across 2 consecutive passes — fires a Discord alert IMMEDIATELY.
 #
@@ -21,7 +21,7 @@
 # NOT built here — it would be the first unattended-control mechanism on these boxes and interacts
 # with the existing AHK auto-respawn watcher on strih (see .claude/skills/obs-ops "AHK on strih");
 # that is a bigger, riskier, precedent-setting change filed separately for the user's decision.
-# issue 1317: the Windows-box reasoning above covers stream/resolume; the Linux strih-snv runs OBS as
+# issue 1317: the Windows-box reasoning above covers a Windows box; the Linux strih-snv runs OBS as
 # a supervised systemd --user unit (strih-obs.service, Restart=on-failure), so its embedded recovery
 # is a plain-ssh `systemctl --user restart` (recovery_plan_for picks it by the box's fleet class).
 #
@@ -70,10 +70,6 @@ STREAM_HOST="${STREAM_HOST:-}"
 # (#458/#463). stream is unaffected, still 30fps.
 STRIH_TARGET_FPS="${STRIH_TARGET_FPS:-30}"
 STREAM_TARGET_FPS="${STREAM_TARGET_FPS:-30}"
-# #1296: resolume (RESOLUME-SNV, a genlock cg-obs box) renders at 60fps when live. It is polled for
-# render liveness ONLY while obs_fleet_is_home resolume holds (a traveling box away must never be
-# probed -> never a false wedge verdict); see measure_boxes below.
-RESOLUME_TARGET_FPS="${RESOLUME_TARGET_FPS:-60}"
 WINDOW_S="${OBS_WATCHDOG_WINDOW_S:-4}"
 CONFIRM_THRESHOLD="${OBS_WATCHDOG_CONFIRM_THRESHOLD:-2}"
 ALERT_THROTTLE_PASSES="${OBS_WATCHDOG_ALERT_THROTTLE_PASSES:-10}"
@@ -92,12 +88,9 @@ log() { printf '%s [obs-liveness-watchdog] %s\n' "$(date '+%Y-%m-%dT%H:%M:%S%z')
 # measure_boxes -> sets $VERDICT_LINES to one "<VERDICT> <box>: <reasons>" line per box (the
 # obs-watchdog-gate stdout, one line per box regardless of exit code — see its own doc comment).
 # #1296: the box SET is DERIVED from the ONE declared fleet list (scripts/lib/obs-fleet.sh) —
-# obs_fleet_boxes obs-liveness = strih-snv, stream, resolume (issue 1317: strih-snv is the production
+# obs_fleet_boxes obs-liveness = strih-snv, stream-snv (issue 1317: strih-snv is the production
 # strih since M4). strih-snv/stream keep their own
-# STRIH_HOST/STREAM_HOST (+ per-box target fps) exactly as before; resolume (a genlock cg-obs box)
-# is added ONLY while obs_fleet_is_home resolume holds, so a traveling box that is away is never
-# polled and never produces a false wedge verdict (the #391 "no probe output = nothing to decide"
-# short-circuit only covers a box the probe TRIED and couldn't reach).
+# STRIH_HOST/STREAM_HOST (+ per-box target fps) exactly as before.
 measure_boxes() {
   local -a box_args=() vs_lines=()
   local pair name host fps vs_line
@@ -110,32 +103,6 @@ measure_boxes() {
       # address) + the 30 fps cut-to-stream target. GetStats over OBS-WS is platform-neutral.
       strih-snv) host="$STRIH_HOST"; fps="$STRIH_TARGET_FPS" ;;
       stream-snv) host="$STREAM_HOST"; fps="$STREAM_TARGET_FPS" ;;
-      resolume-snv)
-        # away -> do not poll a traveling box; rc 2 = another machine answers there (issue 1357)
-        local poll_rc=0
-        obs_fleet_poll_now resolume-snv 2>/dev/null || poll_rc=$?
-        if [ "$poll_rc" = 2 ]; then
-          log "resolume-snv: UNKNOWN -- identity check failed ($OBS_FLEET_IDENTITY_REASON), not polled (issue 1357)"
-          continue
-        fi
-        [ "$poll_rc" = 0 ] || continue
-        fps="$RESOLUME_TARGET_FPS"
-        # RESIDUAL (#1296 review): unlike network-reach (whose promotion AND page condition are BOTH
-        # keyed on .201 liveness, so they cannot contradict), THIS is a PAGING watchdog whose
-        # promotion signal (is_home = OBS-WS :4455 answers) DIFFERS from its page condition (render
-        # wedged). resolume.lan currently resolves to the SAME IP `bridge` lists in
-        # targets.md (event-LAN DHCP collision) — so if a render-wedged, password-authenticating OBS
-        # answered :4455 at .201 while resolume is off, this could page "resolume WEDGED" for a box
-        # that is not resolume. NARROW (needs .201 to be an authenticating OBS-WS that is
-        # render-wedged) and GUARDED operationally: this watchdog ships DISABLED, and the supervisor
-        # CONFIRMS resolume's identity (getent hosts resolume.lan + its OBS profile / its own :8899
-        # bundle-state name, rig-state-inspection.md §2 — never "the shared OBS-WS password worked")
-        # BEFORE enabling it (targets.md RESOLUME-SNV checklist, .claude/skills/ops). A future
-        # identity-confirm-before-poll (read resolume's own :8899 bundle-state profile name) would
-        # close it in code; until then it is a documented, supervisor-gated residual.
-        # CLOSED IN CODE (issue 1357): obs_fleet_poll_now reads the computer name that answers at
-        # resolume.lan and returns 2 unless it is the row's OBS_FLEET_IDENTITY name.
-        ;;
       *) fps="${OBS_LIVENESS_DEFAULT_FPS:-30}" ;;
     esac
     if [ -z "$host" ]; then

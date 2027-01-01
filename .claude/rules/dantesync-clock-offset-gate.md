@@ -5,7 +5,6 @@ paths:
   - "scripts/dantesync-gate.sh"
   - "scripts/verify-strih.sh"
   - "scripts/verify-imag.sh"
-  - "scripts/dantesync-maintenance-gate.sh"
   - "tests/clock_offset_guard.rs"
   - "tests/dantesync_gate.rs"
   - "tests/python/test_clock_discipline_1372.py"

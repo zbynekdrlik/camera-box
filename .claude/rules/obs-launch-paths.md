@@ -2,7 +2,6 @@
 paths:
   - "scripts/launch-obs-genlock.sh"
   - "scripts/obs-guarded-launch.ps1"
-  - "scripts/obs-self-heal-install.sh"
   - "scripts/strih/**"
   - "tests/launch_obs_genlock.rs"
   - "tests/strih_ahk_respawn_774.rs"
@@ -10,21 +9,11 @@ paths:
 
 # OBS launch-path contract (.lnk primary, per-box params) — #774/#775
 
-**Box set (issue 1317 part 3):** the Windows STRIH-SNV PC is RETIRED (M4 cut-over 20.9.2026; its
-address is the Linux strih-snv). `launch-obs-genlock.sh` accepts `stream|resolume` and
-`obs-self-heal-install.sh` accepts `stream`; `--box strih` is REFUSED by name (pointing at the
-strih-snv `strih-obs.service` user unit) and `--box strih-snv` is refused as a non-Windows box. Since
-issue 1474 both (and `avsync-watchdog-install.sh`) refuse any linux-genlock box through the ONE class
-gate `obs_fleet_refuse_linux_target` (exit 2, nothing on stdout): on the real fleet that is the stream
-box too (stream-snv, Linux since issue 1462), and `fleet_box_mcp` names a win-* MCP only for a
-windows-genlock row. Their suites run the Windows programs on a fleet whose stream box is Windows (an
-`OBS_FLEET` override); the refusal is `tests/python/test_windows_planners_refuse_linux_1474.py`. Both read
-the MCP / address / AHK identity from `scripts/lib/genlock-fleet-boxes.sh`; the self-heal builder
-keys its AHK path on `obs_fleet_has_ahk` + that identity, never the literal name. The `strih`
-material below (the `.lnk` params, `scripts/strih/NL_STARTUP.ahk`) is the retired box's history,
-kept for a future Windows strih; `build_launch_program`'s pure default `AHK_SCRIPT` is still the
-retired strih's `D:\_APPS` path (only the pure-builder unit tests rely on it — every box-facing
-caller passes its own identity).
+**Box set:** the planner serves the Windows OBS PCs of Poprad, `launch-obs-genlock.sh --box resolume-pp|grading-pp`. A
+Linux box is refused by `obs_fleet_refuse_linux_target` (exit 2, its OBS is a user unit), songs-snv because it has no
+OBS. The box facts come from `scripts/lib/genlock-fleet-boxes.sh`; the tests drive other shapes through an `OBS_FLEET`
+override. The strih material below (`.lnk` params, `scripts/strih/NL_STARTUP.ahk`) is the retired Windows strih's.
+The Windows self-heal task (`obs-self-heal-install.sh`) went with issue 1599.
 
 Every automated OBS (re)launch on strih/stream goes through the box's **Start-Menu shortcut**
 `OBS Studio.lnk`, NOT a bare `obs64.exe` — the shortcut carries the box's per-box params (strih:
@@ -39,9 +28,6 @@ contract is now **test-pinned across every path** — do not silently revert it:
   (`program_launches_lnk_as_primary_bare_exe_only_as_fallback_775`,
   `redraw_relaunch_also_prefers_lnk_775`). The older `program_launches_with_bin64_cwd` pins only
   the FALLBACK — it is NOT the primary-path guard.
-- **`scripts/obs-self-heal-install.sh`** (#411, ships disabled): reuses `build_launch_program`
-  VERBATIM, so it inherits `.lnk`. Pinned by `self_heal_reuses_wrapper_launch_program_775`. Never
-  fork a second launch path here.
 - **strih AHK respawn** is versioned at **`scripts/strih/NL_STARTUP.ahk`** (was live-only, #774).
   `app1_path` = the `.lnk`; window match is PROCESS-based (`ahk_exe obs64.exe`, never a title, so
   an OBS title change can't stop respawn); `#SingleInstance Force` is intentional (clean
@@ -62,11 +48,11 @@ Standing docs already covering related facts: obs-ops SKILL §144 ("every relaun
 
 ## HAS_AHK=guard — the owner's watcher: stop if running (recorded), restore what was stopped (issues 1372 + 1627)
 
-`build_launch_program` has a third AHK mode. `guard` (what `launch-obs-genlock.sh --box resolume`
+`build_launch_program` has a third AHK mode. `guard` (what `launch-obs-genlock.sh --box resolume-pp`
 passes, via `fleet_box_ahk_mode`) emits `ahk_guard_stop_ps` at every obs64-kill site AND after the
 plain-launch refusal (it records the running command line first), restores exactly that once after the
 launch with `ahk_guard_restore_ps verified` (best-effort before exits 5/6, issue 1627), and replaces the #978 AutoHotkey64 gate with the report-only
-`ahk_guard_report_ps` line. A 6th arg TITLE_PROFILE (`fleet_box_obs_profile`, resolume = `cg`) adds the
+`ahk_guard_report_ps` line. A 6th arg TITLE_PROFILE (`fleet_box_obs_profile`, resolume-pp = `cg`) adds the
 same-session title check `build <9-char sha> - <label>: <profile>` (label localized, profile case-exact); without it the emitted gate is
 byte-identical. The managed stop-first/restart-last bracket below is HAS_AHK=1 only; no planner picks
 it now (owner ruling on the ticket). Pinned by `tests/launch_obs_genlock.rs` (`*_1372`).
@@ -129,13 +115,12 @@ ANY existing PS/bash snippet at a new call site, grep the whole file for every L
 snippet contains and check every test's `.find()`/`.rfind()` anchor on those strings still targets
 the intended occurrence — not just "does the assertion still technically pass".**
 
-## Verifying a launch-obs-genlock.sh / obs-self-heal-install.sh change from a worktree-isolated worker: EXECUTE the script, don't just source it
+## Verifying a launch-obs-genlock.sh change from a worktree-isolated worker: EXECUTE the script, don't just source it
 
 `.claude/rules/ci-testing-gotchas.md`'s "worktree-isolated worker cannot run a sourced-bash-lib
 test" section already documents that `bash -c '…source lib…'` is refused inside a worktree.
 **What that section does NOT call out: running the script FILE DIRECTLY as an executable — `bash
-scripts/launch-obs-genlock.sh --box strih --force` (or `scripts/obs-self-heal-install.sh --box
-strih`) — is NOT refused**, and both scripts have a real CLI `main()` that prints their FULL emitted
+scripts/launch-obs-genlock.sh --box strih --force` — is NOT refused**, and it has a real CLI `main()` that prints its FULL emitted
 plan/program to stdout (they need no rig, no MCP, no network — pure string builders). Capture the
 plan to a file and read the `tests/*.rs` anchors against the REAL emitted text (the raw program block
 between the plan's own two `# ----...` delimiter lines is exactly what
@@ -145,30 +130,6 @@ works to diff an OLD committed version against the new one: `git show <sha>:scri
 /tmp/old.sh && bash /tmp/old.sh --box strih` runs the historical version standalone (if it sources
 a sibling lib via a `HERE`-relative path, recreate that relative layout under `/tmp` first — copy
 the lib file(s) to the same relative subpath before running).
-
-## An embedded `powershell.exe -File` child owns its OWN `$ahkStopped` — an outer pre-stop is invisible to it (#1273)
-
-`obs-self-heal-install.sh`'s `build_recovery_script` REUSES `build_launch_program`'s output but runs
-it as a genuinely SEPARATE `powershell.exe -File <tmp>.ps1` CHILD process (not inline). That child
-has its OWN `$ahkStopped` (starts fresh `$false`). Post-#1272 the embedded launch program is the
-SINGLE OWNER of the whole AutoHotkey64 stop/restart bracket — it stops AHK before killing obs64
-(its `--force` kill covers the wedge-kill race), restarts + verifies AHK after the launch, then runs
-its own `(3c)` #978 session gate. So an OUTER script that ALSO pre-stops AHK before invoking that
-child is a bug, not defense-in-depth: the child then finds AHK already stopped, never sets
-`$ahkStopped=$true`, its own restart-gate (`if ($ahkStopped)`) never fires, and its #978 gate finds
-0 AutoHotkey64 → `exit 8` — force-falsing the outer
-`$verified = ($postCount -eq 1) -and ($relaunchExit -eq 0)` on an otherwise-clean recovery (a
-diagnostics false-negative; #1273's live incident). **Rule: never pre-touch AHK outside the embedded
-program. The outer script may only run a FAILURE-PATH backstop — `if ($relaunchExit -ne 0)` +
-`if (-not (Get-Process AutoHotkey64 ...))` then a best-effort relaunch — to cover an embedded exit
-that aborted BEFORE its own restart point (audio-buffering `exit 7`, redraw-relaunch `exit 6`),
-idempotent so it never double-launches what the embedded program already restored on the success
-path.** Rejected fixes: injecting `$ahkStopped=$true` into the child (two owners of one bracket,
-brittle coupling on a private variable name), and whitelisting `exit 8` in `$verified` (exit 8 is
-ALSO the genuine #978 session-visibility FAILURE, so it would hide a real recovery failure). One
-honest residual stays: a pass that STARTS with AHK already dead legitimately `exit 8`s
-("watcher missing") and reads `verified=False`, then the outer backstop restores AHK — expected, not
-a false-negative.
 
 ## A launched OBS never runs below Normal CPU priority (issue 1367, 17.10.2026)
 

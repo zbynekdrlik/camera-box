@@ -25,7 +25,7 @@ OBS_FLEET_SH = Path(__file__).resolve().parent / "lib" / "obs-fleet.sh"
 
 # issue 1414: the transition aliases, the python twin of obs-fleet.sh OBS_FLEET_ALIASES (pinned equal by
 # tests/python/test_box_names_venue_1414.py): the old name of a renamed SNV row -> the row.
-FLEET_ALIASES = {"strih-lx": "strih-snv", "stream": "stream-snv", "resolume": "resolume-snv"}  # issue 1414
+FLEET_ALIASES = {"strih-lx": "strih-snv", "stream": "stream-snv"}  # issue 1414
 
 _DEFAULT_RE = re.compile(r'^OBS_FLEET="\$\{OBS_FLEET:-(.*?)\}"', re.MULTILINE | re.DOTALL)
 _IPV4_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$")

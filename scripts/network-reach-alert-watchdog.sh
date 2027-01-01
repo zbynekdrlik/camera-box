@@ -66,34 +66,12 @@ case "${1:-}" in
 esac
 
 # -- config (all env-overridable) ---------------------------------------------------------------
-# The boxes to watch, as "name|ip" pairs (space-separated). strih/stream are permanent PAGING boxes;
-# resolume (#811) is a TRAVELING CG box (RESOLUME-SNV) monitored here as a REPORT-ONLY node (see
-# below) so it is watched without false-paging while powered off/away between events. Default
-# DERIVED from the ONE declared fleet list (scripts/lib/obs-fleet.sh, #1296): strih, stream AND
-# resolume. The fleet list carries resolume's HOST as the HOSTNAME `resolume.lan` (not a pinned IP):
-# it currently resolves to one event-LAN DHCP address (DHCP -- may drift, and collides with `bridge`, an
-# ACTIVE box, in targets.md) -- harmless for a report-only node: a wrong/colliding IP may LOG a
-# FALSE reachable (e.g. bridge answering at .201 while resolume is off) or a false unreachable, but
-# NEVER pages while report-only. Always confirm box identity with `getent hosts resolume.lan` + its
-# OBS profile (rig-state-inspection.md §2) before ever relying on it as a paging node.
+# The boxes to watch, as "name|ip" pairs (space-separated), from the one fleet list.
 BOXES="${NETWORK_REACH_BOXES:-$(obs_fleet_boxes network-reach)}"
 # Report-only boxes (space-separated NAMES): probed + classified + logged + per-box state-tracked
 # exactly like any other, but they NEVER page (no alert, no recovery ping) -- for a TRAVELING box
-# whose absence is the NORMAL state (resolume, #811). net_reach_box_is_report_only (lib) is the pure test.
-# #1296: resolume is PROMOTED from report-only to a PAGING node automatically, ONLY while
-# obs_fleet_is_home resolume holds (it resolves AND its OBS-WS :4455 answers -- the honest "home +
-# serving" signal; RESOLUME-SNV carries no dantesync so the ticket's :8898 example is inert). When
-# away, it STAYS report-only exactly as before #1296, so its normal absence never pages. The
-# obs_fleet_is_home probe is computed ONLY when NETWORK_REACH_REPORT_ONLY_BOXES is UNSET, so an
-# explicit env override (tests, or a supervisor forcing a state) wins byte-compatibly AND keeps the
-# offline tests offline (no live probe).
-if [ -z "${NETWORK_REACH_REPORT_ONLY_BOXES+set}" ]; then
-  _nr_report_only_default="resolume-snv"
-  if obs_fleet_is_home resolume-snv; then _nr_report_only_default=""; fi
-  REPORT_ONLY_BOXES="$_nr_report_only_default"
-else
-  REPORT_ONLY_BOXES="$NETWORK_REACH_REPORT_ONLY_BOXES"
-fi
+# whose absence is the NORMAL state (#811; none today). net_reach_box_is_report_only (lib) is the pure test.
+REPORT_ONLY_BOXES="${NETWORK_REACH_REPORT_ONLY_BOXES:-}"
 OBS_WS_PORT="${NETWORK_REACH_OBS_WS_PORT:-4455}"       # OBS WebSocket, live on both OBS boxes
 BUNDLE_PORT="${NETWORK_REACH_BUNDLE_PORT:-8899}"       # bundle-state HTTP, on strih/stream only (#650)
 # Reference rig nodes that share the rig's network fate (cam1 cam2 imag-nb) -- the dev1-side-outage
@@ -219,7 +197,7 @@ handle_box() {
     local p_s="DOWN" w_s="DOWN"
     [ "$ping_ok" = "1" ] && p_s="up"
     [ "$ws_ok" = "1" ] && w_s="up"
-    log "[report-only] $box CONFIRMED unreachable (ping $p_s, OBS-WS:$OBS_WS_PORT $w_s; :$BUNDLE_PORT not probed for a report-only box) -- traveling box (#811), NOT paging. Verify manually via ops SKILL resolume-snv."
+    log "[report-only] $box CONFIRMED unreachable (ping $p_s, OBS-WS:$OBS_WS_PORT $w_s; :$BUNDLE_PORT not probed for a report-only box) -- traveling box (#811), NOT paging."
     return 0
   fi
 
@@ -292,7 +270,7 @@ main() {
     ronly+=("$ro")
     local p w b
     p="$(probe_ping "$ip")"; w="$(probe_tcp "$ip" "$OBS_WS_PORT")"
-    # A report-only box (resolume) has no bundle-state :8899 server -- skip that probe (it would only
+    # A report-only box has no bundle-state :8899 server -- skip that probe (it would only
     # ever read a meaningless "down"); classify it on ping OR :4455 only (#811).
     if [ "$ro" = "1" ]; then b=0; else b="$(probe_tcp "$ip" "$BUNDLE_PORT")"; fi
     pings+=("$p"); wss+=("$w"); bundles+=("$b")
