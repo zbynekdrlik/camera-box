@@ -8,7 +8,7 @@ LIVE production broadcast is obvious in the log.
 It is a SEPARATE, additive action -- it deliberately does NOT touch the existing `stream_status`,
 whose exact `active=<bool> path=` output is pinned by the EVENT-contract tests
 (test_obs_phase2_event_assert_actions.py) and consumed by rig-mode.sh / event_assert.py /
-lib/avsync-production.sh.
+lib/stray-session-check.sh.
 
 Same mocking pattern as tests/python/test_obs_phase2_event_assert_actions.py: patch `_rpc`/`_conn`
 to avoid a live OBS connection, capture every call, and assert on the DECISION, not the transport.

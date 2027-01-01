@@ -127,28 +127,18 @@ fn drive_state(seed: &str, vars: &str, call: &str) -> String {
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
-/// Source the watchdog, seed state, set input vars, run `call` in NON-dry-run with `airuleset.py
-/// notify` stubbed by a recorder script, and return the recorder file text (empty = no page fired).
-fn drive_notify(seed: &str, vars: &str, call: &str) -> String {
+/// Source the watchdog, seed state, set input vars, run `call` in NON-dry-run, and return the findings it
+/// printed (empty = none).
+fn drive_alert(seed: &str, vars: &str, call: &str) -> String {
     let dir = tempfile::tempdir().unwrap();
     let state = dir.path().join("imag-power-alert.state");
-    let rec = dir.path().join("notify.rec");
-    let stub = dir.path().join("notify_stub.py");
-    std::fs::write(
-        &stub,
-        "import sys, os\n\
-         p = os.environ.get('REC_FILE')\n\
-         if p:\n\
-         \x20   open(p, 'a').write(' '.join(sys.argv[1:]) + '\\n')\n",
-    )
-    .unwrap();
     let body = format!(
         "set -uo pipefail\n\
          . \"$WD\"\n\
          DRY_RUN=0\n\
          printf '%s' {seed} > \"$STATE_FILE\"\n\
          {vars}\n\
-         {call} >/dev/null 2>&1 || true\n",
+         {call} || true\n",
         seed = shell_quote(seed),
         vars = vars,
         call = call,
@@ -158,8 +148,6 @@ fn drive_notify(seed: &str, vars: &str, call: &str) -> String {
         .arg(&body)
         .env("WD", watchdog())
         .env("IMAG_POWER_ALERT_STATE_FILE", &state)
-        .env("AIRULESET_NOTIFY", &stub)
-        .env("REC_FILE", &rec)
         .current_dir(manifest_dir())
         .output()
         .expect("failed to run watchdog notify harness");
@@ -168,7 +156,10 @@ fn drive_notify(seed: &str, vars: &str, call: &str) -> String {
         "harness bash exited non-zero: stderr={}",
         String::from_utf8_lossy(&out.stderr)
     );
-    std::fs::read_to_string(&rec).unwrap_or_default()
+    String::from_utf8_lossy(&out.stderr)
+        .lines()
+        .filter(|l| l.contains("] ALERT: 🚨"))
+        .collect()
 }
 
 /// Read the last `key=` value out of a state-file dump.
@@ -429,7 +420,7 @@ fn throttle_unmeasured_pass_preserves_streak_and_signature_1116() {
 fn throttle_clamp_with_healthy_render_does_not_page_1116() {
     // THE RENDER-GATING BUG: a clamp while OBS render is HEALTHY must be log-only (no Discord page)
     // even on the first onset (prior_sig empty -> the throttle dedup would otherwise page now).
-    let rec = drive_notify(
+    let rec = drive_alert(
         "throttle_sig=\nthrottle_passes=0\n",
         &format!(
             "BURST={}\nRENDER={}",
@@ -448,7 +439,7 @@ fn throttle_clamp_with_healthy_render_does_not_page_1116() {
 fn throttle_clamp_with_degraded_render_pages_1116() {
     // Control: a clamp WHILE render is degraded is the genuine actionable case -> it MUST page
     // (guards the gate does not over-suppress). alert_now=1 on the first onset (prior_sig empty).
-    let rec = drive_notify(
+    let rec = drive_alert(
         "throttle_sig=\nthrottle_passes=0\n",
         &format!(
             "BURST={}\nRENDER={}",
@@ -458,7 +449,7 @@ fn throttle_clamp_with_degraded_render_pages_1116() {
         "alert_from_throttle",
     );
     assert!(
-        rec.contains("notify"),
+        rec.contains("ALERT: 🚨"),
         "clamp + DEGRADED render must fire a Discord page: recorder={rec:?}"
     );
 }
@@ -467,13 +458,13 @@ fn throttle_clamp_with_degraded_render_pages_1116() {
 fn throttle_clamp_with_unreadable_render_fails_open_and_pages_1116() {
     // Fail-open: an unreadable render (empty RENDER) during a real clamp must PAGE — never silently
     // suppress the alert on a WS read gap.
-    let rec = drive_notify(
+    let rec = drive_alert(
         "throttle_sig=\nthrottle_passes=0\n",
         &format!("BURST={}\nRENDER=''", shell_quote(CLAMPED_BURST)),
         "alert_from_throttle",
     );
     assert!(
-        rec.contains("notify"),
+        rec.contains("ALERT: 🚨"),
         "clamp + UNREADABLE render must fail-open to a page (never silent): recorder={rec:?}"
     );
 }
@@ -520,7 +511,7 @@ fn throttle_healthy_primed_then_degraded_defers_to_the_1h_throttle_1116() {
     // State as a render-healthy log-only pass would leave it (sig set, counter mid-window). A
     // render-DEGRADED pass now is throttle-suppressed (no page THIS pass) — the intentional ≤1h
     // first-page latency on a mid-episode healthy->degraded transition.
-    let rec = drive_notify(
+    let rec = drive_alert(
         "throttle_sig=imag-throttle:under-floor\nthrottle_passes=1\n",
         &format!(
             "BURST={}\nRENDER={}",
@@ -541,7 +532,7 @@ fn throttle_healthy_primed_degraded_repages_after_the_throttle_window_1116() {
     // BOUNDED, never permanently silent: once the counter reaches ALERT_THROTTLE_PASSES (12), the
     // same persisting clamp-with-degraded-render re-arms and pages — the deferral above is at most
     // one throttle window (~1h), not a lost alert.
-    let rec = drive_notify(
+    let rec = drive_alert(
         "throttle_sig=imag-throttle:under-floor\nthrottle_passes=12\n",
         &format!(
             "BURST={}\nRENDER={}",
@@ -551,7 +542,7 @@ fn throttle_healthy_primed_degraded_repages_after_the_throttle_window_1116() {
         "alert_from_throttle",
     );
     assert!(
-        rec.contains("notify"),
+        rec.contains("ALERT: 🚨"),
         "at the throttle-window edge the degraded clamp re-arms and PAGES (bounded, never silent): \
          recorder={rec:?}"
     );

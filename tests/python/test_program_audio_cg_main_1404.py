@@ -27,8 +27,8 @@ import program_audio_ndi as pan  # noqa: E402
 import program_audio_sampler as pas  # noqa: E402
 import rig_serve_files as rsf  # noqa: E402
 
-SP = "RESOLUME-SNV (SP-program)"
-CGOBS = "RESOLUME-SNV (cg-obs)"
+SP = "SONGS-SNV (SP-program)"
+CGOBS = "SONGS-SNV (cg-obs)"
 STREAM = "STREAM-SNV (stream)"
 
 
@@ -118,7 +118,7 @@ def test_main_creates_the_cg_receivers_then_the_stream_one_and_runs_a_started_ar
     assert _main(serve) == 0
     assert [r.source for r in _Rx.made] == [SP, CGOBS, STREAM]
     cg = seen["cg"]
-    assert isinstance(cg, pcg.CgArm) and cg.box == "resolume-snv" and cg.sources == [SP, CGOBS]
+    assert isinstance(cg, pcg.CgArm) and cg.box == "songs-snv" and cg.sources == [SP, CGOBS]
     assert seen["receiver"] is _Rx.made[2]
     assert seen["started"] == [True, True] and seen["probe_started"] is True  # started BEFORE run()
     assert [m.receiver for m in cg.monitors] == _Rx.made[:2]
@@ -187,8 +187,8 @@ def test_close_arm_never_closes_a_receiver_still_inside_a_capture():
             return True
 
     a, b = _Rx("A (x)"), _Rx("B (y)")
-    probe = _Probe("resolume-snv")
-    arm = pcg.CgArm("resolume-snv", [_Stuck(a), _Done(b)], probe)
+    probe = _Probe("songs-snv")
+    arm = pcg.CgArm("songs-snv", [_Stuck(a), _Done(b)], probe)
     logged = []
     pcg.close_arm(arm, logged.append)
     assert a.closed is False and b.closed is True and probe.stopped

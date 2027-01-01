@@ -172,7 +172,7 @@ hand (25.9.2026). Adding a node is now ONE row; every consumer picks it up. Sinc
   `DANTESYNC_AUDIO_GM_HOST` and the `audio` role/template stay: alex-nb is an audio row, and an
   explicit override (`DSYNC_GRADED_NODES=""`) grades it against that GM again.
 - **resolume-pp: camera-box installs dsync, dsync grades it (issue 1695, dstack's decision of 27.12.2026).** It is
-  a rig PC like resolume-snv, one writer per box. Between 15.11. and 27.12.2026 it was dsync's completely. Its obs-fleet row (issue 1426, the build-parity facet) and the genlock deploy are
+  a rig PC, one writer per box. Between 15.11. and 27.12.2026 it was dsync's completely. Its obs-fleet row (issue 1426, the build-parity facet) and the genlock deploy are
   unrelated and unchanged.
 - **lv1 (10.77.7.100) is deliberately absent** (owner ROZHODNUTÉ 25.9.2026: an operational PC, on the
   network temporarily).

@@ -23,13 +23,8 @@ set -uo pipefail
 # the rig grandmaster, or the grandmaster DNS name stops resolving, or the resolved grandmaster IP
 # MOVES between passes.
 #
-# PRODUCTION-CRITICAL RE-PING (owner ruling): unlike the one-ping-per-incident sibling watchdogs,
-# this class must re-ping while the fault PERSISTS. Mechanism (no new notify channel): a TIME-
-# BUCKETED airuleset --dedup-key (dante-clock-<box>-<floor(now/REPING_INTERVAL_S)>, 600s default,
-# floor 60). Within a bucket an identical state EDITS the card (no ping); every new bucket is a fresh
-# ping. Recovery is ONE machine-channel log line, never a phone ping. The bucket + the verdict are
-# computed by the PURE scripts/dantesync_clock_decision.py (the #1199 python-mirror pattern) so the
-# cadence + grading are exhaustively unit-tested under Tier-0 (#557 kills local cargo).
+# It writes its findings to stderr and sends nothing (issue 1778): dcontroller raises the alarm for the clock.
+# The verdict is computed by the PURE scripts/dantesync_clock_decision.py (the #1199 python-mirror pattern).
 #
 # DETECTION ONLY (alert-only) -- there is deliberately NO auto-action. The cure for a lost clock is a
 # rig-ops decision (fix the grandmaster DNS/DHCP, restart dantesync, re-provision an allowlist), not
@@ -75,26 +70,9 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/camera-set.sh"
 # shellcheck source=scripts/lib/dantesync-fleet.sh
 . "$HERE/lib/dantesync-fleet.sh"
-# issue 1545: "is this venue in a production?" -- the issue-1441 rule the A/V pagers use (SNV = rig
-# EVENT mode off cam2's machine page, else the venue's stream box streams; unknown = a production).
-# avsync-venues.sh pulls strih-box-facts.sh into the shellcheck closure (issue 1395: memory); it is
-# linted on its own as an input file.
-# shellcheck source=/dev/null
-. "$HERE/lib/avsync-venues.sh"
-# shellcheck source=scripts/lib/avsync-production.sh
-. "$HERE/lib/avsync-production.sh"
-
 DRY_RUN=0
-PRODUCTION_READ_VENUE=""
 case "${1:-}" in
   --dry-run) DRY_RUN=1 ;;
-  # issue 1545 (internal): one bounded production read for VENUE, run by venue_production under
-  # `timeout` (a bash function cannot be timed out in-process). Prints yes | no | unknown.
-  --production-read)
-    PRODUCTION_READ_VENUE="${2:-}"
-    # no venue: answer unknown, never fall through to a live (notifying) pass
-    [ -n "$PRODUCTION_READ_VENUE" ] || { printf 'unknown\n'; exit 0; }
-    ;;
   --help | -h)
     sed -n '10,60p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
     exit 0
@@ -172,32 +150,7 @@ FRESHNESS_S="${DANTE_CLOCK_FRESHNESS_S:-300}"
 # reload, a one-tick relock) must never fire. A genuine loss persists across the 60s cadence.
 CONFIRM_THRESHOLD="${DANTE_CLOCK_CONFIRM_THRESHOLD:-2}"
 
-# Production-critical re-ping bucket (owner ruling): while the fault persists, re-ping every
-# REPING_INTERVAL_S. The pure module floors this at 60s.
-REPING_INTERVAL_S="${DANTE_CLOCK_REPING_INTERVAL_S:-600}"
-
-# issue 1545: a confirmed clock loss (NO_CLOCK / NO_DANTESYNC / DNS_UNRESOLVABLE) in a venue that is
-# in a PRODUCTION also goes out as ONE airuleset `page:dante-clock-<venue>` per venue per pass (the
-# only key class the owner policy lets reach the phone; airuleset caps it at one message per check
-# per 10 min). The production read (cam2's machine page for SNV) runs only when such a page is due, once per
-# venue, and is cached this long across passes.
-PRODUCTION_TTL_S="${DANTE_CLOCK_PRODUCTION_TTL_S:-300}"
-[[ "$PRODUCTION_TTL_S" =~ ^[0123456789]+$ ]] || PRODUCTION_TTL_S=300
-# The whole production read (cam2's machine page, then maybe the stream box OBS-WS) is bounded by this
-# (s); a read that does not finish in time is `unknown` (= a page). GNU `timeout 0` means no bound, so
-# only a positive whole number is taken.
-PRODUCTION_TIMEOUT_S="${DANTE_CLOCK_PRODUCTION_TIMEOUT:-25}"
-[[ "$PRODUCTION_TIMEOUT_S" =~ ^[123456789][0123456789]*$ ]] || PRODUCTION_TIMEOUT_S=25
-# DANTE_CLOCK_PRODUCTION_CMD (test seam): an executable run as `<cmd> <venue>` printing yes|no|unknown
-# in place of the live read (avsync_venue_production_live).
-# The pages queued this pass: venue -> "; "-joined box lines, in first-seen venue order.
-declare -A PAGE_LINES=()
-PAGE_VENUES=""
-# confirm_then_alert sets this to 1 when it fired the alert this call (the page queue keys on it).
-CTA_FIRED=0
-
 DECIDE="${DANTE_CLOCK_DECIDE:-$HERE/dantesync_clock_decision.py}"
-NOTIFY="${AIRULESET_NOTIFY:-$HOME/devel/airuleset/airuleset.py}"
 REPO_SLUG="${DANTE_CLOCK_ALERT_REPO:-zbynekdrlik/mediabox}"
 
 # #1308: the ONE dantesync version pin (dantesync-version-reading.md / early-gate-pin-doctrine). The
@@ -358,35 +311,21 @@ resolve_version_pin() {
 # now_epoch -> seconds since the epoch (injectable for tests via DANTE_CLOCK_NOW).
 now_epoch() { printf '%s' "${DANTE_CLOCK_NOW:-$(date +%s)}"; }
 
-# bucketed_key <base> -> the time-bucketed --dedup-key. #1308: this now delegates to the ONE shared
-# watchdog_notify_key bash twin (sourced from obs-watchdog-decision.sh), the SAME helper every other
-# production-critical watchdog uses -- not the private python dedup-key path (identical output, one
-# source of truth). now_epoch stays injectable via DANTE_CLOCK_NOW for deterministic tests.
-bucketed_key() {
-  watchdog_notify_key "$1" "$(now_epoch)" "$REPING_INTERVAL_S" 2>/dev/null || printf '%s\n' "$1"
-}
-
-# fire_alert <dedup-base> <emoji-body...> -- the ONE ALERT emit seam. Always computes a time-bucketed
-# --dedup-key (owner ruling: re-ping while it persists; airuleset edits the card within a bucket).
+# fire_alert <body...> -- the one place a confirmed fault is printed.
 fire_alert() {
-  local base="$1"; shift
-  local key; key="$(bucketed_key "$base")"
   if [ "$DRY_RUN" -eq 1 ]; then
-    log "[dry-run] WOULD alert (dedup-key=$key): $*"
+    log "[dry-run] WOULD alert: $*"
     return 0
   fi
-  python3 "$NOTIFY" notify --body "$*" --dedup-key "$key" \
-    >/dev/null 2>&1 || log "ALERT: airuleset.py notify failed (non-fatal)"
+  log "ALERT: $*"
 }
 
-# confirm_then_alert <state-key-suffix> <fault 0|1> <dedup-base> <body...>
+# confirm_then_alert <state-key-suffix> <fault 0|1> [<body...>]
 #   Drives obs_watchdog_confirm (2-pass) on the fault, latches `alerted_<suffix>` for recovery, and
-#   -- once confirmed -- calls fire_alert EVERY pass (the time-bucket, not a per-pass throttle,
-#   controls the re-ping cadence). A cleared fault logs a machine-channel recovery once.
+#   -- once confirmed -- calls fire_alert on every pass. A cleared fault logs the recovery once.
 confirm_then_alert() {
-  local suffix="$1" fault="$2" base="$3"; shift 3
+  local suffix="$1" fault="$2"; shift 2
   local prev decision confirm act
-  CTA_FIRED=0
   prev="$(read_state_field "confirm_${suffix}" 0)"
   decision="$(obs_watchdog_confirm "$prev" "$fault" "$CONFIRM_THRESHOLD")"
   confirm="$(printf '%s\n' "$decision" | sed -n 's/^confirm=//p')"
@@ -394,14 +333,14 @@ confirm_then_alert() {
   write_state_field "confirm_${suffix}" "${confirm:-0}"
 
   if [ "$fault" != "1" ]; then
-    # healthy this pass: recovery latch (machine-channel only, #1206), never a phone ping.
+    # healthy this pass: recovery latch (one log line).
     local was_alerted
     was_alerted="$(read_state_field "alerted_${suffix}" 0)"
     if [ "$was_alerted" = "1" ]; then
       if [ "$DRY_RUN" -eq 1 ]; then
         log "[dry-run] WOULD send recovery: ${suffix} back to healthy"
       else
-        log "RECOVERY: ${suffix} clock healthy again -- machine-channel only (#1206: recovery is not a phone ping)"
+        log "RECOVERY: ${suffix} clock healthy again"
       fi
       write_state_field "alerted_${suffix}" 0
     fi
@@ -413,87 +352,7 @@ confirm_then_alert() {
     return 0
   fi
   write_state_field "alerted_${suffix}" 1
-  fire_alert "$base" "$@"
-  CTA_FIRED=1
-}
-
-# -- the production page (issue 1545) ------------------------------------------------------------
-# node_venue <role> -> the venue whose production a node's clock serves: a venue role's own venue
-# (video-pp / ntp-master-pp -> pp), every other node the home venue (the SNV rig, dev1, audio).
-node_venue() {
-  dantesync_fleet_role_venue "${1:-}" 2>/dev/null || printf '%s' "$DANTESYNC_FLEET_HOME_VENUE"
-}
-
-# queue_page <venue> <line> -- a confirmed clock loss that fired this pass joins its venue's page.
-queue_page() {
-  local venue="$1" line="$2"
-  if [ -z "${PAGE_LINES[$venue]+x}" ]; then
-    PAGE_LINES[$venue]="$line"
-    PAGE_VENUES="${PAGE_VENUES:+$PAGE_VENUES }$venue"
-  else
-    PAGE_LINES[$venue]="${PAGE_LINES[$venue]}; $line"
-  fi
-}
-
-# venue_production <venue> -> yes | no | unknown. Cached in the state file for PRODUCTION_TTL_S;
-# anything but yes/no reads unknown (a broken probe must never silence a broadcast).
-venue_production() {
-  local venue="$1" now at cached answer
-  now="$(now_epoch)"
-  cached="$(read_state_field "production_${venue}" "")"
-  at="$(read_state_field "production_at_${venue}" "")"
-  if [ -n "$cached" ] && [[ "$at" =~ ^[0123456789]+$ ]] && [ "$now" -ge "$at" ] \
-    && [ $((now - at)) -lt "$PRODUCTION_TTL_S" ]; then
-    printf '%s\n' "$cached"
-    return 0
-  fi
-  if [ -n "${DANTE_CLOCK_PRODUCTION_CMD:-}" ]; then
-    answer="$(timeout "$PRODUCTION_TIMEOUT_S" "$DANTE_CLOCK_PRODUCTION_CMD" "$venue" 2>/dev/null || true)"
-  elif [ "$DRY_RUN" -eq 1 ] && [ -z "${AVSYNC_PRODUCTION:-}" ]; then
-    # --dry-run (the handover check's clock item, a hand run) never asks cam2 or dials OBS-WS:
-    # it reports what a live pass would do with an unread state (unknown = page), caches nothing.
-    log "production at $venue not read in --dry-run (no rig login) -- treated as unknown: a live pass pages unless the venue reads no production"
-    printf 'unknown\n'
-    return 0
-  else
-    answer="$(timeout "$PRODUCTION_TIMEOUT_S" bash "${BASH_SOURCE[0]}" --production-read "$venue" 2>/dev/null || true)"
-  fi
-  case "$answer" in
-    yes | no) : ;;
-    *) answer=unknown ;;
-  esac
-  write_state_field "production_${venue}" "$answer"
-  write_state_field "production_at_${venue}" "$now"
-  printf '%s\n' "$answer"
-}
-
-# fire_page <venue> <body...> -- the airuleset page: class, time-bucketed by the shared helper
-# (watchdog_notify_key stays on the notify line, the #1206 sweep checks it).
-fire_page() {
-  local venue="$1"; shift
-  if ! [[ "$venue" =~ ^[abcdefghijklmnopqrstuvwxyz0123456789][abcdefghijklmnopqrstuvwxyz0123456789.-]*$ ]]; then
-    log "ERROR: venue '$venue' is not a valid airuleset page check name -- the page would be suppressed; not sent"
-    return 0
-  fi
-  if [ "$DRY_RUN" -eq 1 ]; then
-    log "[dry-run] WOULD page (page:dante-clock-${venue}): $*"
-    return 0
-  fi
-  python3 "$NOTIFY" notify --body "$*" --dedup-key "page:dante-clock-${venue}:$(watchdog_notify_key "dante-clock-page-${venue}" "$(now_epoch)" "$REPING_INTERVAL_S")" \
-    >/dev/null 2>&1 || log "PAGE: airuleset.py notify failed (non-fatal)"
-}
-
-# flush_pages -- after the roster loop: one page per venue in a production (yes or unknown).
-flush_pages() {
-  local venue prod
-  for venue in $PAGE_VENUES; do
-    prod="$(venue_production "$venue")"
-    if [ "$prod" = "no" ]; then
-      log "page withheld: no production at $venue (clock loss: ${PAGE_LINES[$venue]}) -- the plain alert above stays"
-      continue
-    fi
-    fire_page "$venue" "🚨 Dante-clock PRODUKCIA ($venue, $REPO_SLUG): ${PAGE_LINES[$venue]}. Počas produkcie to potichu rozhodí A/V aj genlock. Potvrdené počas ${CONFIRM_THRESHOLD} kontrol (stav produkcie: $prod); opakuje sa každých ~10 min kým to trvá."
-  done
+  fire_alert "$@"
 }
 
 # -- per-node decision --------------------------------------------------------------------------
@@ -557,30 +416,29 @@ handle_node() {
       return 0
       ;;
     OK)
-      confirm_then_alert "node_${name}" 0 "dante-clock-${name}"
-      confirm_then_alert "http_${name}" 0 "dante-clock-nohttp-${name}"
-      confirm_then_alert "mgmt_${name}" 0 "dante-clock-${name}-mgmt"   # #1309
+      confirm_then_alert "node_${name}" 0
+      confirm_then_alert "http_${name}" 0
+      confirm_then_alert "mgmt_${name}" 0   # #1309
       return 0
       ;;
     MGMT_DEAD)
       # #1309: :8898 answered but ssh management banner is dead (kex reset/timeout) -> the 13.9.
       # half-dead wedge, the box is unmanageable while still alive. Clear the clock + http latches
       # (the clock reading is moot while the box can't be reached/repaired) and page the mgmt fault.
-      confirm_then_alert "node_${name}" 0 "dante-clock-${name}"
-      confirm_then_alert "http_${name}" 0 "dante-clock-nohttp-${name}"
+      confirm_then_alert "node_${name}" 0
+      confirm_then_alert "http_${name}" 0
       local cv; cv="$(printf '%s\n' "$out" | sed -n 's/^clock_verdict=//p')"
-      confirm_then_alert "mgmt_${name}" 1 "dante-clock-${name}-mgmt" \
-        "🚨 Dante-clock ($REPO_SLUG): **$name** ($ip) je POL-MŔTVA -- dantesync :$STATUS_PORT žije, ale ssh sa RESETUJE na banneri (kex): box je nedosiahnuteľný cez ssh/MCP -- presne trieda wedgu z 13.9.${vnote_txt} Forenzný snapshot je v jeho PERZISTENTNOM journale (ak on-box self-heal nezabral, treba power-cycle; clock=${cv:-?}). Potvrdené počas ${CONFIRM_THRESHOLD} kontrol; re-ping každých ~$((REPING_INTERVAL_S/60)) min kým to trvá."
+      confirm_then_alert "mgmt_${name}" 1 \
+        "🚨 Dante-clock ($REPO_SLUG): **$name** ($ip) je POL-MŔTVA -- dantesync :$STATUS_PORT žije, ale ssh sa RESETUJE na banneri (kex): box je nedosiahnuteľný cez ssh/MCP -- presne trieda wedgu z 13.9.${vnote_txt} Forenzný snapshot je v jeho PERZISTENTNOM journale (ak on-box self-heal nezabral, treba power-cycle; clock=${cv:-?}). Potvrdené počas ${CONFIRM_THRESHOLD} kontrol."
       return 0
       ;;
     NO_DANTESYNC)
       # box UP, :8898 dead -> the dantesync daemon crashed/wedged on a live box. Clear any clock-fault
       # latch (we cannot measure the clock this pass) and page the HTTP-dead fault. #1308.
-      confirm_then_alert "node_${name}" 0 "dante-clock-${name}"
-      confirm_then_alert "mgmt_${name}" 0 "dante-clock-${name}-mgmt"   # #1309: :8898 dead, mgmt not probed this pass
-      confirm_then_alert "http_${name}" 1 "dante-clock-nohttp-${name}" \
-        "🚨 Dante-clock ($REPO_SLUG): **$name** ($ip) je HORE, ale dantesync HTTP na :$STATUS_PORT NEODPOVEDÁ -- démon dantesync spadol/zamrzol na živom boxe.${vnote_txt} Bez neho uzol nemá dante clock a pri produkcii to potichu rozhodí A/V aj genlock. Potvrdené počas ${CONFIRM_THRESHOLD} kontrol; re-ping každých ~$((REPING_INTERVAL_S/60)) min kým to trvá. Náprava: reštartuj dantesync na $name a over :$STATUS_PORT."
-      [ "$CTA_FIRED" = "1" ] && queue_page "$(node_venue "$role")" "$name ($ip) bez dante clock: dantesync neodpovedá"
+      confirm_then_alert "node_${name}" 0
+      confirm_then_alert "mgmt_${name}" 0   # #1309: :8898 dead, mgmt not probed this pass
+      confirm_then_alert "http_${name}" 1 \
+        "🚨 Dante-clock ($REPO_SLUG): **$name** ($ip) je HORE, ale dantesync HTTP na :$STATUS_PORT NEODPOVEDÁ -- démon dantesync spadol/zamrzol na živom boxe.${vnote_txt} Bez neho uzol nemá dante clock a pri produkcii to potichu rozhodí A/V aj genlock. Potvrdené počas ${CONFIRM_THRESHOLD} kontrol. Náprava: reštartuj dantesync na $name a over :$STATUS_PORT."
       return 0
       ;;
     NO_CLOCK) : ;;
@@ -592,8 +450,8 @@ handle_node() {
 
   # NO_CLOCK: :8898 answered but the node lost the clock -> clear the HTTP-dead + mgmt latches (HTTP
   # is alive and ssh answered, else this would be MGMT_DEAD) and page the clock fault.
-  confirm_then_alert "http_${name}" 0 "dante-clock-nohttp-${name}"
-  confirm_then_alert "mgmt_${name}" 0 "dante-clock-${name}-mgmt"   # #1309
+  confirm_then_alert "http_${name}" 0
+  confirm_then_alert "mgmt_${name}" 0   # #1309
   local steps_note=""
   [ -n "$steps" ] && [ "$steps" != "null" ] && steps_note=", ${steps} NTP krokov/h"
   # issue 1372: an audio-VLAN node locks to the audio grandmaster, never video-clock.lan; issue 1412:
@@ -602,9 +460,8 @@ handle_node() {
   [ "$role" = "audio" ] && fix_txt="Náprava: over audio grandmaster na audio VLAN (${DANTESYNC_AUDIO_GM_HOST} ${DANTESYNC_AUDIO_GM_STANDBY}, Audinate), dantesync na boxe, gm_allowlist."
   venue="$(dantesync_fleet_role_venue "$role" 2>/dev/null || true)"
   [ -n "$venue" ] && fix_txt="Náprava: over PTP grandmaster miesta ${venue} (${gm:-<neznámy>}), dantesync na boxe, gm_allowlist."
-  confirm_then_alert "node_${name}" 1 "dante-clock-${name}" \
-    "🚨 Dante-clock ($REPO_SLUG): **$name** ($ip) STRATIL dante clock -- dôvod **${reason}**${steps_note}.${vnote_txt} Uzol nie je PTP-zosynchronizovaný na rig grandmaster (${gm:-<neznámy>}); pri produkcii to potichu rozhodí A/V aj genlock celej fleet. Potvrdené počas ${CONFIRM_THRESHOLD} kontrol; re-ping každých ~$((REPING_INTERVAL_S/60)) min kým to trvá. ${fix_txt}"
-  [ "$CTA_FIRED" = "1" ] && queue_page "$(node_venue "$role")" "$name ($ip) bez dante clock: ${reason}"
+  confirm_then_alert "node_${name}" 1 \
+    "🚨 Dante-clock ($REPO_SLUG): **$name** ($ip) STRATIL dante clock -- dôvod **${reason}**${steps_note}.${vnote_txt} Uzol nie je PTP-zosynchronizovaný na rig grandmaster (${gm:-<neznámy>}); pri produkcii to potichu rozhodí A/V aj genlock celej fleet. Potvrdené počas ${CONFIRM_THRESHOLD} kontrol. ${fix_txt}"
   return 0
 }
 
@@ -613,15 +470,14 @@ handle_grandmaster() {
   local resolved="$1" gm="$2"
 
   # DNS_UNRESOLVABLE -- rig_grandmaster_ip could not resolve video-clock.lan. This IS the silent-
-  # failure class the owner banned, so it gets its own bucketed page.
+  # failure class the owner banned, so it is printed on its own.
   if [ "$resolved" != "1" ]; then
-    confirm_then_alert "dns" 1 "dante-clock-dns" \
-      "🚨 Dante-clock ($REPO_SLUG): grandmaster DNS **video-clock.lan** sa NEROZLÍŠI (rig DNS / MikroTik statický záznam chýba alebo je nedostupný). Bez neho nevie gate ani fleet overiť clock -- presne tichý pád, čo sa nesmie stať. Re-ping každých ~$((REPING_INTERVAL_S/60)) min kým to trvá. Náprava: MikroTik DNS video-clock.lan -> Yamaha Dante karta."
-    [ "$CTA_FIRED" = "1" ] && queue_page "$DANTESYNC_FLEET_HOME_VENUE" "grandmaster DNS video-clock.lan sa nerozlíši"
+    confirm_then_alert "dns" 1 \
+      "🚨 Dante-clock ($REPO_SLUG): grandmaster DNS **video-clock.lan** sa NEROZLÍŠI (rig DNS / MikroTik statický záznam chýba alebo je nedostupný). Bez neho nevie gate ani fleet overiť clock -- presne tichý pád, čo sa nesmie stať. Náprava: MikroTik DNS video-clock.lan -> Yamaha Dante karta."
     return 0
   fi
   # resolved OK: clear any DNS fault latch (recovery log-only).
-  confirm_then_alert "dns" 0 "dante-clock-dns"
+  confirm_then_alert "dns" 0
 
   # GM_CHANGED -- the resolved grandmaster IP MOVED between passes (exactly today's "ip sa zmenila").
   # 2-pass confirm against a candidate; persist the new IP only once confirmed + paged, so a single
@@ -646,7 +502,7 @@ handle_grandmaster() {
     log "grandmaster IP candidate change $last -> $gm not yet confirmed across $CONFIRM_THRESHOLD passes -- holding"
     return 0
   fi
-  fire_alert "dante-clock-gm-change" \
+  fire_alert \
     "🚨 Dante-clock ($REPO_SLUG): PTP grandmaster adresa sa ZMENILA **$last -> $gm** (video-clock.lan teraz ukazuje inam). Presne dnešný prípad -- musíš o tom vedieť aj keď uzly nový GM nasledujú. Over, že je to zámer (nová statická DHCP lease Yamaha karty), inak vráť DNS/DHCP."
   write_state_field "gm_last_ip" "$gm"
   write_state_field "gm_change_confirm" 0
@@ -672,7 +528,7 @@ require_tools() {
 }
 
 main() {
-  log "pass start (dry_run=$DRY_RUN, confirm=$CONFIRM_THRESHOLD, reping=${REPING_INTERVAL_S}s, local='$DANTE_CLOCK_LOCAL_NODES', cams='$DANTE_CLOCK_CAM_NODES', obs='$DANTE_CLOCK_OBS_NODES', fixed='$DANTE_CLOCK_FIXED_NODES', reach='$DANTE_CLOCK_REACH_NODES')"
+  log "pass start (dry_run=$DRY_RUN, confirm=$CONFIRM_THRESHOLD, local='$DANTE_CLOCK_LOCAL_NODES', cams='$DANTE_CLOCK_CAM_NODES', obs='$DANTE_CLOCK_OBS_NODES', fixed='$DANTE_CLOCK_FIXED_NODES', reach='$DANTE_CLOCK_REACH_NODES')"
   require_tools || { log "pass end (aborted: missing required tools)"; return 3; }
 
   # Resolve the grandmaster ONCE per pass (the DNS name video-clock.lan -> its IPv4, #1307).
@@ -725,15 +581,10 @@ main() {
     fi
     handle_node "$name" "$ip" "$homegate" "$node_gm" "$vpin" "$role"
   done < <(build_roster)
-  flush_pages
   log "pass end"
 }
 
 # Run only when EXECUTED (systemd/CLI). Sourcing (tests) only defines the functions above.
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
-  if [ -n "$PRODUCTION_READ_VENUE" ]; then
-    avsync_venue_production_live "$PRODUCTION_READ_VENUE" "$(avsync_venue_ws_host "$PRODUCTION_READ_VENUE" 2>/dev/null || true)"
-    exit 0
-  fi
   main
 fi

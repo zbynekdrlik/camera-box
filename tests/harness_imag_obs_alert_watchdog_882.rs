@@ -61,22 +61,12 @@ fn watchdog_confirm_threshold_defaults_to_1_not_391s_2() {
     );
 }
 
-#[test]
-fn watchdog_fires_through_the_same_airuleset_notify_path_as_391() {
-    let body = read("scripts/imag-obs-alert-watchdog.sh");
-    assert!(
-        body.contains("airuleset.py") && body.contains("notify --body"),
-        "must fire through the SAME airuleset.py notify path #391 already uses"
-    );
-}
-
 // ================================================================================================
 // Behavioral: run main() with a stubbed `sshpass`/`ssh` on PATH that always returns a fixed probe
-// line (simulating imag-nb's real answer without any network call), and a fake python3 stub
-// standing in for the real notify call.
+// line (simulating imag-nb's real answer without any network call).
 // ================================================================================================
 
-fn fake_bin_dir(ssh_reply: &str, notify_marker: &std::path::Path) -> tempfile::TempDir {
+fn fake_bin_dir(ssh_reply: &str) -> tempfile::TempDir {
     let dir = tempfile::tempdir().expect("tempdir");
     // Fake `sshpass` — the real script invokes `sshpass -p PW ssh ... HOST "<remote script>"`.
     // The stub ignores all args and just echoes the fixed reply, simulating imag-nb's answer.
@@ -86,19 +76,9 @@ fn fake_bin_dir(ssh_reply: &str, notify_marker: &std::path::Path) -> tempfile::T
     std::os::unix::fs::PermissionsExt::set_mode(&mut perm, 0o755);
     fs::set_permissions(&sshpass, perm).unwrap();
 
-    // Fake `python3` — stands in for `python3 $NOTIFY notify --body ...` AND (since #1070) for the
-    // healthy-pass `python3 latency_pins_verify.py --box imag ...` call. Only the notify call is
-    // recorded to the marker; the latency verify defaults to on-baseline (exit 0, silent) so these
-    // #882 down/up tests (which count notify calls) are unaffected by the new verify invocation.
+    // Fake `python3`: the healthy pass's `latency_pins_verify.py` reads "on the baseline".
     let python3 = dir.path().join("python3");
-    fs::write(
-        &python3,
-        format!(
-            "#!/bin/sh\ncase \"$*\" in\n  *latency_pins_verify*) exit 0 ;;\n  *) echo \"CALLED: $*\" >> {} ;;\nesac\nexit 0\n",
-            notify_marker.display()
-        ),
-    )
-    .expect("write python3 stub");
+    fs::write(&python3, "#!/bin/sh\nexit 0\n").expect("write python3 stub");
     let mut perm2 = fs::metadata(&python3).unwrap().permissions();
     std::os::unix::fs::PermissionsExt::set_mode(&mut perm2, 0o755);
     fs::set_permissions(&python3, perm2).unwrap();
@@ -117,8 +97,8 @@ impl Harness {
     fn new(ssh_reply: &str) -> Self {
         let tmp = tempfile::tempdir().expect("tempdir");
         let state_file = tmp.path().join("state");
-        let marker_file = tmp.path().join("notify-calls.log");
-        let fake_bin = fake_bin_dir(ssh_reply, &marker_file);
+        let marker_file = tmp.path().join("alerts.log");
+        let fake_bin = fake_bin_dir(ssh_reply);
         Harness {
             _tmp: tmp,
             state_file,
@@ -138,10 +118,17 @@ impl Harness {
             .arg(". \"$SCRIPT\"\nmain")
             .env("SCRIPT", script())
             .env("IMAG_OBS_ALERT_STATE_FILE", &self.state_file)
-            .env("AIRULESET_NOTIFY", "/dev/null/does-not-matter")
             .env("PATH", path)
             .output()
             .expect("run bash harness");
+        // a confirmed finding is a printed `ALERT:` line; nothing is sent (issue 1778)
+        let alerts: String = String::from_utf8_lossy(&out.stderr)
+            .lines()
+            .filter(|l| l.contains("] ALERT: 🚨") || l.contains("] ALERT: ⚠️"))
+            .map(|l| format!("{l}\n"))
+            .collect();
+        let so_far = fs::read_to_string(&self.marker_file).unwrap_or_default();
+        fs::write(&self.marker_file, so_far + &alerts).expect("keep the alerts");
         (
             out.status.code().unwrap_or(-1),
             String::from_utf8_lossy(&out.stdout).into_owned(),
@@ -149,7 +136,7 @@ impl Harness {
         )
     }
 
-    fn notify_call_count(&self) -> usize {
+    fn alert_count(&self) -> usize {
         fs::read_to_string(&self.marker_file)
             .unwrap_or_default()
             .lines()
@@ -162,11 +149,7 @@ fn obs_reachable_never_alerts() {
     let h = Harness::new("OBS_REACHABLE");
     let (code, _out, err) = h.run_main();
     assert_eq!(code, 0, "stderr={err}");
-    assert_eq!(
-        h.notify_call_count(),
-        0,
-        "a healthy imag-nb must never alert"
-    );
+    assert_eq!(h.alert_count(), 0, "a healthy imag-nb must never alert");
 }
 
 #[test]
@@ -175,7 +158,7 @@ fn obs_process_absent_alerts_on_the_first_pass() {
     let (code, _out, err) = h.run_main();
     assert_eq!(code, 0, "stderr={err}");
     assert_eq!(
-        h.notify_call_count(),
+        h.alert_count(),
         1,
         "confirm threshold 1 means the FIRST down-pass must alert immediately"
     );
@@ -188,7 +171,7 @@ fn repeated_down_passes_are_throttled() {
         h.run_main();
     }
     assert_eq!(
-        h.notify_call_count(),
+        h.alert_count(),
         1,
         "4 consecutive down-passes with a large throttle window must alert only ONCE"
     );
@@ -198,7 +181,7 @@ fn repeated_down_passes_are_throttled() {
 fn recovery_then_a_new_outage_alerts_again() {
     let h = Harness::new("OBS_PROCESS_ABSENT");
     h.run_main();
-    assert_eq!(h.notify_call_count(), 1);
+    assert_eq!(h.alert_count(), 1);
 
     // Recovery: obs comes back -> obs_watchdog_confirm resets the confirm counter to 0 on any
     // non-wedged pass (its own documented behavior), so a NEW outage alerts again, not staying
@@ -207,20 +190,20 @@ fn recovery_then_a_new_outage_alerts_again() {
     // Reuse the SAME state file to simulate the sequence within one real timer's state.
     std::fs::copy(&h.state_file, &h2.state_file).ok();
     h2.run_main();
-    assert_eq!(h2.notify_call_count(), 0, "a healthy pass must never alert");
+    assert_eq!(h2.alert_count(), 0, "a healthy pass must never alert");
 
     let h3 = Harness::new("OBS_PROCESS_ABSENT");
     std::fs::copy(&h2.state_file, &h3.state_file).ok();
     h3.run_main();
     assert_eq!(
-        h3.notify_call_count(),
+        h3.alert_count(),
         1,
         "a NEW outage after recovery must alert again"
     );
 }
 
 #[test]
-fn dry_run_never_calls_notify() {
+fn a_dry_run_only_says_what_it_would_report() {
     let h = Harness::new("OBS_PROCESS_ABSENT");
     let path = format!(
         "{}:{}",
@@ -232,15 +215,14 @@ fn dry_run_never_calls_notify() {
         .arg(". \"$SCRIPT\"\nDRY_RUN=1\nmain")
         .env("SCRIPT", script())
         .env("IMAG_OBS_ALERT_STATE_FILE", &h.state_file)
-        .env("AIRULESET_NOTIFY", "/dev/null/does-not-matter")
         .env("PATH", path)
         .output()
         .expect("run bash harness");
     assert!(out.status.success());
-    assert_eq!(
-        h.notify_call_count(),
-        0,
-        "DRY_RUN=1 must never fire a real notify call"
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        err.contains("WOULD alert") && !err.contains("] ALERT: "),
+        "a dry run only says what it would report: {err}"
     );
 }
 
@@ -250,7 +232,7 @@ fn empty_probe_output_ssh_failure_never_falsely_alerts() {
     let (code, _out, err) = h.run_main();
     assert_eq!(code, 0, "stderr={err}");
     assert_eq!(
-        h.notify_call_count(),
+        h.alert_count(),
         0,
         "an ssh/connectivity failure (empty probe output) must never be read as a false \
          'OBS is down' alert -- the fleet preflight is the authority for connectivity, not this \

@@ -1,0 +1,6 @@
+[Unit]
+Description=Put the browser's data onto the stick when it changed
+After=operator-data.service
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/operator-keep save

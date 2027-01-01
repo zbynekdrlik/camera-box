@@ -6,10 +6,9 @@
 # DEV1-SIDE.
 #
 # WHY: imag-nb's on-box power-envelope guard (imag-power-envelope-guard.sh) journald-tags every
-# STEP-DOWN / RE-ASSERT transition, but imag-nb has NO ~/devel/airuleset checkout and no Discord
-# credentials to alert from there (the SAME topology as scripts/imag-obs-alert-watchdog.sh #882).
-# So a DEV1 systemd --user timer SSH-polls the guard's journal window + the live PL1/TCPU/act_freq
-# and fires `airuleset.py notify` from HERE when a clamp episode (STEP-DOWN) or a foreign
+# STEP-DOWN / RE-ASSERT transition, but nobody reads that there
+# (the SAME topology as scripts/imag-obs-alert-watchdog.sh #882). So a DEV1 pass SSH-polls the guard's journal window + the live PL1/TCPU/act_freq
+# and prints an alert (it sends nothing, issue 1778) when a clamp episode (STEP-DOWN) or a foreign
 # re-program (RE-ASSERT) is seen. PROCHOT-only silent degradation is exactly what the standing
 # rig-alert rule forbids — this is the loud half.
 #
@@ -55,7 +54,6 @@ THROTTLE_CLEAR_PASSES="${IMAG_POWER_THROTTLE_CLEAR_PASSES:-12}"   # #1116 hyster
                                                                  # (12 = 1h at the 5-min cadence)
 IMAG_RENDER_WINDOW_S="${IMAG_RENDER_WINDOW_S:-4}"                 # #799 OBS-WS render delta window (s)
 
-NOTIFY="${AIRULESET_NOTIFY:-$HOME/devel/airuleset/airuleset.py}"
 REPO_SLUG="${IMAG_POWER_ALERT_REPO:-zbynekdrlik/mediabox}"
 
 STATE_DIR="${IMAG_POWER_ALERT_STATE_DIR:-${XDG_RUNTIME_DIR:-/tmp}}"
@@ -144,11 +142,7 @@ alert_from_journal() {
   fi
 
   if [ "${alert_now:-0}" = "1" ]; then
-    log "ALERT: firing Discord notification for imag-nb power-envelope transition"
-    python3 "$NOTIFY" notify --body \
-      "🚨 imag napájací limit ($REPO_SLUG): imag-nb naráža na výkonový/tepelný strop alebo mu niekto prepísal nastavenie. ${detail} Rieši Claude automaticky, ty nemusíš nič robiť." \
-      --dedup-key "imag-power-journal" \
-      >/dev/null 2>&1 || log "ALERT: airuleset.py notify failed (non-fatal)"
+    log "ALERT: 🚨 imag napájací limit ($REPO_SLUG): imag-nb naráža na výkonový/tepelný strop alebo mu niekto prepísal nastavenie. ${detail} Rieši Claude automaticky, ty nemusíš nič robiť."
   else
     log "ALERT: suppressed by throttle (pass ${prior_passes}/${ALERT_THROTTLE_PASSES})"
   fi
@@ -248,11 +242,7 @@ alert_from_throttle() {
   fi
 
   if [ "${alert_now:-0}" = "1" ]; then
-    log "ALERT: firing Discord notification for imag-nb throttle-under-floor"
-    python3 "$NOTIFY" notify --body \
-      "🚨 imag iGPU takt ($REPO_SLUG): iGPU na imag-nb neudrží nastavené minimum taktu pod záťažou. ${detail}. Softvérové minimum čip pri tepelnom strope aj tak prekročí — trvalé riešenie je lepšie chladenie (potrebný fyzický zásah)." \
-      --dedup-key "imag-power-throttle" \
-      >/dev/null 2>&1 || log "ALERT: airuleset.py notify failed (non-fatal)"
+    log "ALERT: 🚨 imag iGPU takt ($REPO_SLUG): iGPU na imag-nb neudrží nastavené minimum taktu pod záťažou. ${detail}. Softvérové minimum čip pri tepelnom strope aj tak prekročí — trvalé riešenie je lepšie chladenie (potrebný fyzický zásah)."
   else
     log "ALERT: suppressed by throttle (pass ${prior_passes}/${ALERT_THROTTLE_PASSES})"
   fi
@@ -326,11 +316,7 @@ alert_from_render_discriminator() {
   fi
 
   if [ "${alert_now:-0}" = "1" ]; then
-    log "ALERT: firing Discord notification for imag render churn-leak #799"
-    python3 "$NOTIFY" notify --body \
-      "🚨 imag OBS render ($REPO_SLUG): render OBS na imag-nb sa zhoršil, hoci GPU má rezervu (nie je to tepelný strop). ${detail}. Rieši Claude automaticky (reštart imag-obs to vyčistí), ty nemusíš nič robiť." \
-      --dedup-key "imag-power-render-churn" \
-      >/dev/null 2>&1 || log "ALERT: airuleset.py notify failed (non-fatal)"
+    log "ALERT: 🚨 imag OBS render ($REPO_SLUG): render OBS na imag-nb sa zhoršil, hoci GPU má rezervu (nie je to tepelný strop). ${detail}. Rieši Claude automaticky (reštart imag-obs to vyčistí), ty nemusíš nič robiť."
   else
     log "ALERT: suppressed by throttle (pass ${prior_passes}/${ALERT_THROTTLE_PASSES})"
   fi

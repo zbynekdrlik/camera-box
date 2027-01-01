@@ -32,12 +32,16 @@ class Box:
         for d in (self.home, self.root, self.fake):
             d.mkdir()
         # enable makes the links of the units' WantedBy=, as the real one
-        self.tool("systemctl", 'echo "$*" >> "%s"\n[ "$2" = enable ] || exit 0\nd="%s/.config/systemd/user/streamer.target.wants"; '
+        self.tool("systemctl", 'case "$1" in show) echo 4242; exit 0 ;; esac\necho "$*" >> "%s"\n[ "${2-}" = enable ] || exit 0\nd="%s/.config/systemd/user/streamer.target.wants"; '
                   'mkdir -p "$d"; for u in "${@:4}"; do ln -sfn "../$u" "$d/$u"; done' % (tmp / "systemctl.log", self.home))
         self.site = tmp / "dante-input.site.conf"
         self.site.write_text("RX2=R|desk-x|STREAM master R\nRX1=L|desk-x|STREAM master L\nRX3=M|cam2|marker\n")
         self.tool("systemd-tmpfiles", "exit 0")
         self.tool("dpkg-query", 'grep -qx "${@: -1}" "%s" 2>/dev/null || { cat "%s" 2>/dev/null; echo "amd64 installed"; }' % (tmp / "missing", tmp / "i386"))
+        self.limit = tmp / "rtprio"                         # soft and hard of the user's running manager
+        self.limit.write_text("0 0\n")
+        self.tool("prlimit", 'case "$*" in *--output*) cat "%s" ;; *) for a; do case "$a" in --rtprio=*) a="${a#*=}"; echo "${a/:/ }" > "%s" ;; esac; done ;; esac'
+                  % (self.limit, self.limit))
         self.tool("apt-get", 'echo "$*" >> "%s"' % (tmp / "apt.log"))
 
     def tool(self, name, body):
@@ -108,12 +112,12 @@ def box(tmp_path):
     return b
 
 
-@pytest.mark.parametrize("name,options,sends", [
+@pytest.mark.parametrize("name,options", [
     ("stream-snv", "--box stream-snv --restreamer rtmp://127.0.0.1:1234/live/stream-snv --strih strih-snv --listen 0.0.0.0:7100"
-     " --hold-ms 800 --latency-ms 893 --sound-ms 147 --dante rig0.70 --dante-name stream-snv-streamer", ' --sends "PGM L" "PGM R"'),
+     " --hold-ms 800 --latency-ms 893 --sound-ms 147 --dante rig0.70 --dante-name stream-snv-streamer"),
     ("stream-pp", "--box stream-pp --restreamer rtmp://127.0.0.1:1234/live/stream-pp --strih strih-pp --listen 0.0.0.0:7100"
-     " --hold-ms 70 --latency-ms 163 --sound-ms 284 --dante rig0.70 --dante-name stream-pp-streamer", "")])   # nobody mixes there from the broadcast
-def test_both_stream_boxes_get_the_options_from_the_facts_of_obs(box, name, options, sends):
+     " --hold-ms 70 --latency-ms 163 --sound-ms 284 --dante rig0.70 --dante-name stream-pp-streamer")])
+def test_both_stream_boxes_get_the_options_from_the_facts_of_obs(box, name, options):
     old = box.home / ".config/streamer/pages.env"
     old.parent.mkdir(parents=True)
     old.write_text("OPTIONS=\n")
@@ -121,8 +125,9 @@ def test_both_stream_boxes_get_the_options_from_the_facts_of_obs(box, name, opti
     assert r.returncode == 0, r.stderr
     engine = box.home / ".config/streamer/engine.env"
     options += ' --people companion,page,dcontroller-page,mcontrol-page'   # issue 1766: the confirmed press in dcontroller's page is a person
-    options += ' --keep-free-gb 20' + sends + ' --hears "STREAM master L@desk-x" "STREAM master R@desk-x"'   # RX1 and RX2 of OBS, the marker is not sound
+    options += ' --keep-free-gb 20 --hears "STREAM master L@desk-x" "STREAM master R@desk-x"'   # RX1 and RX2 of OBS, the marker is not sound
     assert "OPTIONS=" + options in engine.read_text().splitlines()
+    assert "--sends" not in engine.read_text()             # issue 1777: streamer 1.0.1 ends at once with it
     assert engine.stat().st_mode & 0o777 == 0o600          # it holds the key of the broadcast
     assert box.read(".config/streamer/out.env").splitlines()[1:] == ["FOLDER=%s" % box.home]
     assert not old.exists()   # issue 1747: nothing reads it since 0.13.0
@@ -131,7 +136,7 @@ def test_both_stream_boxes_get_the_options_from_the_facts_of_obs(box, name, opti
 
 def test_it_is_enabled_for_its_target_and_nothing_is_started(box):
     assert box.install().returncode == 0
-    assert box.asked() == ["--user daemon-reload", "--user enable --quiet " + " ".join(PARTS + [WINDOW]), TRY]
+    assert box.asked() == ["daemon-reload", "--user daemon-reload", "--user enable --quiet " + " ".join(PARTS + [WINDOW]), TRY]
     before = box.tree()
     assert box.install().returncode == 0
     assert box.tree() == before
@@ -247,6 +252,26 @@ def test_the_grade_sees_each_kind_of_drift(box):
                  WINDOW + "(not enabled)", "systemd/user/" + WINDOW + " "):
         assert want in row
     assert box.row("streamer-release").startswith("FAIL")
+
+
+RTPRIO = "etc/systemd/system/user@.service.d/streamer-rtprio.conf"
+
+
+def test_only_a_unit_that_asks_gets_the_real_time_priority(box):
+    """issue 1777 (streamer issue 34): the engine waited up to 28 ms for a processor beside two open pages in Chrome."""
+    assert box.install().returncode == 0
+    assert (box.root / RTPRIO).read_text().splitlines()[1:] == ["[Service]", "LimitRTPRIO=0:10"]
+    assert box.limit.read_text() == "0 10\n"                # the manager that runs, no restart of the computer
+    asked = box.asked()
+    assert "daemon-reload" in asked and asked[-1] == TRY     # raised before the engine starts again
+    assert box.row("streamer-priority").startswith("OK")
+    box.limit.write_text("0 50\n")                          # what is there is never lowered
+    assert box.install().returncode == 0
+    assert box.limit.read_text() == "0 50\n" and "daemon-reload" not in box.asked()
+    box.limit.write_text("0 0\n")
+    assert "the computer starts" in box.row("streamer-priority") and box.row("streamer-priority").startswith("FAIL")
+    (box.root / RTPRIO).unlink()
+    assert box.row("streamer-priority").startswith("FAIL")
 
 
 def test_setup_installs_it_and_verify_grades_it():

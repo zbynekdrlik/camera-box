@@ -1,0 +1,3 @@
+URL=https://prpp.newlevel.media/ui/operator
+KEYBOARD=sk,us
+SCALE=auto

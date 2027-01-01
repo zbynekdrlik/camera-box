@@ -989,10 +989,10 @@ fn strih_lx_preparation_failures_never_touch_the_box_1317() {
 /// Every requested box's bytes are resolved BEFORE the production strih is changed: a strih-snv +
 /// Windows-box run whose pin carries no Windows zip (camera-box's own Windows build is retired,
 /// issue 1505) fails without touching strih-snv (the Windows box is
-/// resolume-snv: stream-snv runs the Linux stream role since issue 1462).
+/// resolume-pp: stream-snv runs the Linux stream role since issue 1462).
 #[test]
 fn strih_lx_is_not_changed_when_another_box_cannot_be_resolved_1317() {
-    let r = run_exec_boxes("strih-snv,resolume-snv", &[("STUB_NO_WIN_ZIP", "1")]);
+    let r = run_exec_boxes("strih-snv,resolume-pp", &[("STUB_NO_WIN_ZIP", "1")]);
     assert_eq!(r.code, 3, "err={}", r.err);
     assert!(
         r.err.contains("the pin carries no Windows zip"),
@@ -1288,13 +1288,13 @@ fn strih_lx_readback_holds_stability_for_the_settle_time_1317() {
 /// verified, so a later imag failure never hides the strih deploy that happened.
 #[test]
 fn windows_programs_follow_the_verified_strih_and_strih_is_logged_at_once_1317() {
-    let r = run_exec_boxes("strih-snv,resolume-snv", &[]);
+    let r = run_exec_boxes("strih-snv,resolume-pp", &[]);
     assert_eq!(r.code, 0, "err={}\nout={}", r.err, r.out);
     let verified = r.out.find("VERIFIED").expect("strih-snv VERIFIED line");
     let program = r
         .out
         .find("$ErrorActionPreference = 'Stop'")
-        .expect("the resolume-snv program");
+        .expect("the resolume-pp program");
     assert!(verified < program, "{}", r.out);
     let log = r.fleet_log();
     let strih_line = log
@@ -1303,7 +1303,7 @@ fn windows_programs_follow_the_verified_strih_and_strih_is_logged_at_once_1317()
         .unwrap_or_else(|| panic!("a strih-snv fleet-log line:\n{log}"));
     assert!(strih_line.contains(SHA), "{log}");
     assert!(
-        log.lines().any(|l| l.contains("\tresolume-snv\t")),
+        log.lines().any(|l| l.contains("\tresolume-pp\t")),
         "the rest of the fleet is logged too:\n{log}"
     );
 

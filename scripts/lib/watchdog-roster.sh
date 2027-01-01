@@ -4,10 +4,7 @@
 # (scripts/rig-dev-handover-check.sh item 16) verifies are enabled + active + fired recently.
 #
 # WHY a roster lib: the owner's 15.9. complaint was that av-step + avsync-lineup timers had NEVER
-# been installed on dev1 and NOTHING reported it. The `_PRODUCTION_CRITICAL_TIME_BUCKETED` set in
-# tests/python/test_notify_dedup_key_sweep_1206.py is a TEST artefact (it asserts a notify-dedup
-# property), NOT a runtime roster -- so this file is the runtime source of truth the check reads.
-# Keep the two lists conceptually aligned, but this one is authoritative for the handover check.
+# been installed on dev1 and NOTHING reported it. The handover check reads this file.
 #
 # Format: each WATCHDOG_TIMERS entry is "<timer-unit>:<scope>" where scope is:
 #   core -- always required

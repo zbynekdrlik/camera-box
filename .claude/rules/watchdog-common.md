@@ -12,9 +12,8 @@ paths:
 The dev1 alert watchdogs used to copy their state-file helpers, the recovery decision and the
 `:8899` bundle-state fetch between themselves. Each now lives once in
 `scripts/lib/watchdog-common.sh`, sourced next to `scripts/lib/obs-watchdog-decision.sh`
-(confirm / throttle / `watchdog_notify_key`): `read_state_field`, `write_state_field`,
-`clear_throttle`, `clear_box_throttle`, `clear_source_throttle`, `source_key`,
-`netreach_box_alerted`, `recovery_latch_fires`, `fetch_bundle_json` (refuses a snapshot over 90 s old, issue
+(confirm / throttle): `read_state_field`, `write_state_field`,
+`clear_throttle`, `clear_box_throttle`, `recovery_latch_fires`, `fetch_bundle_json` (refuses a snapshot over 90 s old, issue
 1567), `bundle_json_facet`. The first pass moved every
 helper that was the same code (bash `declare -f`) in at least three watchdogs. The follow-up
 (slice C) removed the remaining copies whose code differed: every local `write_state_field`, the
@@ -26,8 +25,7 @@ recovery one-liner under three names, and the three fetches that only differed b
   fails on any watchdog whose copy of a lib helper has the lib's code by `declare -f` (reformatted
   or commented copies too), whether it sources the lib or not. It also fails on any script but the
   lib that defines `write_state_field`, and on any copy or old name of the recovery decision.
-- **Set the globals a helper reads before calling it** — `STATE_FILE`, `NETREACH_STATE_FILE` for
-  `netreach_box_alerted`, `CURL_TIMEOUT` / `BUNDLE_PORT` / `BUNDLE_PATH` for `fetch_bundle_json`.
+- **Set the globals a helper reads before calling it** — `STATE_FILE`, `CURL_TIMEOUT` / `BUNDLE_PORT` / `BUNDLE_PATH` for `fetch_bundle_json`.
   They are read at call time. The lib runs nothing at source time and never touches shell options;
   a global read only by the lib needs the one-line `# shellcheck disable=SC2034` directive above
   it (with the family's `# read by scripts/lib/watchdog-common.sh` note). CI's `shellcheck -S warning scripts/*.sh scripts/lib/*.sh` puts
@@ -64,8 +62,8 @@ recovery one-liner under three names, and the three fetches that only differed b
   netcfg-drift, avsync-lineup, vban-rate -- `v` declared in the first `local`, same behaviour) were
   deleted in favour of the lib's (issue 1386). A new override must be listed there AND in the lib
   header.
-- **What stays per-script:** `log()` (its tag), the ssh/log probes, the alert send, `handle_*`,
-  every `--dedup-key` (notify discipline: `watchdog-notify-dedup.md`). The recovery DECISION is
+- **What stays per-script:** `log()` (its tag), the ssh/log probes, the printed alert, `handle_*`
+  (nothing is sent: `watchdog-notify-dedup.md`). The recovery DECISION is
   `recovery_latch_fires <was_alerted>`; what a recovery DOES (a machine-channel log line, clearing
   the latch) stays in the watchdog.
 - **Where the source line goes:** after `obs-watchdog-decision.sh`. The exception is

@@ -1,6 +1,6 @@
 """issue 1426 (design 6213361899): the fleet deploy planner deploys the PP Linux OBS boxes too.
 
-`scripts/deploy-genlock-fleet.sh` knew only strih-snv, stream-snv, imag and resolume-snv, so the
+`scripts/deploy-genlock-fleet.sh` knew only strih-snv, stream-snv and imag, so the
 13.10.2026 PP roll was done by hand and strih-pp went back to an older build the next day with no tool
 noticing until the fleet-parity watchdog. Now every obs-fleet `linux-genlock` box with a
 `scripts/strih-boxes/<box>.env` fact file runs the SAME Linux execute arm
@@ -101,11 +101,11 @@ def test_the_pp_plan_runs_the_setup_strih_arm_per_box_dialling_the_fleet_name():
 
 
 def test_a_pp_box_rides_along_the_snv_boxes_in_canonical_order():
-    rc, out, err = _plan("resolume-snv,stream-pp,stream-snv,strih-snv,strih-pp")
+    rc, out, err = _plan("resolume-pp,stream-pp,stream-snv,strih-snv,strih-pp")
     assert rc == 0, err
-    assert "boxes=strih-snv,stream-snv,strih-pp,stream-pp,resolume-snv" in out
+    assert "boxes=strih-snv,stream-snv,strih-pp,stream-pp,resolume-pp" in out
     order = [out.index("FLEET PLAN: box=%s " % b) for b in
-             ("strih-snv", "stream-snv", "strih-pp", "stream-pp", "resolume-snv")]
+             ("strih-snv", "stream-snv", "strih-pp", "stream-pp", "resolume-pp")]
     assert order == sorted(order)
 
 
@@ -317,7 +317,6 @@ def test_a_traveling_box_that_answers_but_refuses_the_login_is_a_failure_not_awa
 PP_IP_FLEET = ("strih-snv|10.77.9.202|linux-genlock|always\n"
                f"stream-snv|{STREAM_SNV}|windows-genlock|always\n"
                "imag|10.77.9.182|linux-genlock|retired\n"
-               "resolume-snv|resolume.lan|windows-genlock|traveling\n"
                "strih-pp|10.77.8.202|linux-genlock|traveling\n"
                "stream-pp|stream-pp.remote.lan|linux-genlock|traveling\n"
                "resolume-pp|resolume-pp.remote.lan|windows-genlock|traveling")
@@ -345,7 +344,7 @@ def test_the_plan_and_execute_route_a_box_by_the_same_predicate():
     assert 'if fleet_box_runs_setup_strih "$b"; then emit_strih_lx_plan' in plan
     r = _sourced("fleet_deploy_order")
     order = r.stdout.split()
-    assert order == ["strih-snv", "stream-snv", "strih-pp", "stream-pp", "imag", "resolume-snv",
+    assert order == ["strih-snv", "stream-snv", "strih-pp", "stream-pp", "imag",
                      "resolume-pp", "grading-pp"]   # issue 1505: the PP Windows boxes last
     assert len(order) == len(set(order))
 

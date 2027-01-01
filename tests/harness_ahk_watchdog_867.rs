@@ -165,7 +165,7 @@ fn no_args_fails_closed_without_the_retired_strih_default_1317() {
     );
 }
 
-/// issue 1295 — RESOLUME-SNV passes its own v2 .ahk path (which contains a SPACE) and prefers the
+/// issue 1295 — a caller may pass its own v2 .ahk path (which contains a SPACE) and prefer the
 /// Startup .lnk as the relaunch target (the traveling CG box's path may move; the shortcut always
 /// resolves the running watcher). The path is emitted inside a PS single-quoted literal and the
 /// ArgumentList wraps $ahkScriptPath in double quotes so the space is safe.
@@ -201,18 +201,11 @@ fn resolume_identity_prefers_shortcut_and_uses_cg_box_path_1295() {
     );
 }
 
-/// Both real generator scripts must actually SOURCE this lib (never re-derive the logic).
+/// The generator script must actually SOURCE this lib (never re-derive the logic).
 #[test]
-fn both_callers_source_the_shared_lib() {
-    let self_heal =
-        std::fs::read_to_string(manifest_dir().join("scripts/obs-self-heal-install.sh"))
-            .expect("read obs-self-heal-install.sh");
+fn the_launch_planner_sources_the_shared_lib() {
     let launch = std::fs::read_to_string(manifest_dir().join("scripts/launch-obs-genlock.sh"))
         .expect("read launch-obs-genlock.sh");
-    assert!(
-        self_heal.contains("lib/ahk-watchdog.sh"),
-        "obs-self-heal-install.sh must source scripts/lib/ahk-watchdog.sh"
-    );
     assert!(
         launch.contains("lib/ahk-watchdog.sh"),
         "launch-obs-genlock.sh must source scripts/lib/ahk-watchdog.sh"

@@ -43,8 +43,7 @@ unread item is UNKNOWN, never OK:
   covered OBS's own crash handler (`vendor/obs-studio/frontend/obs-main.cpp`, OBS installs its own).
   Since issue 1378 the genlock build's handler shows no dialog at all: it writes the crash file,
   logs `Crash report written to <path>` and exits. The box's respawner can then start a fresh OBS,
-  where one runs: the `camera-box-obs-self-heal-stream` task on stream (ships disabled), the
-  owner's AHK safe-loop on resolume. This holds once the FULL bundle with that change is deployed;
+  where one runs (the owner's AHK safe-loop). This holds once the FULL bundle with that change is deployed;
   an older build on a box still shows upstream's task-modal "OBS has crashed!" box.
   `DontShowUI` still matters for obs64: an `abort()` or a second fault inside the crash path (an
   exception out of the handler, a fault in `exit()`'s static destructors) goes to WER, not to the
@@ -62,29 +61,6 @@ become the `/setactive` target when the stock GUID is absent.
 **Live state 27.9.2026:** stream = Bitsum, resolume = stock High performance. Sleep, hibernate and
 USB are OK on both. `DontShowUI` is absent on BOTH, so `wer_dontshowui` reads DRIFT on both until the
 owner sets it. That is an expected report-only row, not a bug.
-
-## The declared network layout (issue 1495)
-
-The standard is dstack's `docs/two-networks.md` (owner ruling 10.11.2026: ONE standard for every PC with a
-Dante leg, dstack owns it); `net_layout` grades its section 6 items 1-3 for a Windows PC, never a local variant.
-
-`scripts/lib/win-net-layout.sh` (sourced by the baseline lib) adds ONE graded item, `net_layout`, from a
-`net_layout` section in the same gather (Get-* reads only, `key=value` lines). Only a host that declares a
-layout (`win_net_layout_declared <COMPUTERNAME>`, today RESOLUME-SNV) gets the row in
-`win-baseline-check.sh` and the gate's report rows (`win_baseline_report_rows`); a box that declares none gets no row.
-- RESOLUME-SNV (dstack#155, 10.11.2026): one physical NIC Up = `Ethernet 4` Realtek Gaming USB 2.5GbE
-  (USB VID_0BDA&PID_8156) at 2.5 Gbps, `Ethernet` (I225-V) and `Wi-Fi` Disabled; LAN `WNL_LAN_IP` Dhcp (reservation),
-  the ONLY default route via 10.77.8.1, interface metric 20; `Dante70` = Realtek Virtual Adapter, VlanID
-  70, `WNL_DANTE_IP` Manual, metric 900, no DNS registration, NetBIOS 2, ms_server/ms_msclient/ms_tcpip6/LLTD
-  (ms_lltdio, ms_rspndr) unbound; NDI `adapters.allowed` exactly the LAN address.
-- A DRIFT names every failed sub-check (`lan_speed`, `default_route`, `dante_vlan`, ...); a missing or
-  incomplete section is UNKNOWN. The firewall is NOT graded: the owner's production rule keeps every
-  profile off and dstack's `dstack155` rules are inert until the owner decides (dstack#155).
-- NDI 6.3.2 announces its senders by mDNS on EVERY adapter whatever `adapters.allowed` says (measured
-  10.11.2026: the cg OBS restarted with that setting still announced on the Dante address). The setting is
-  graded, but it does not keep NDI off the Dante VLAN.
-- The live fixture is `tests/python/fixtures/win_net_layout_1495/resolume_live_2026-11-10.txt`, the
-  real gather run read-only over the fleet MCP (`mcp__fleet__Call` machine `win-resolume`).
 
 ## Gather, grade, consumers
 
@@ -104,12 +80,10 @@ layout (`win_net_layout_declared <COMPUTERNAME>`, today RESOLUME-SNV) gets the r
   `_grade` helper now grades under `set -euo pipefail` and requires a real verdict on every row.
 - **`scripts/win-baseline-check.sh`** is the dev1 reader. It scp's the gather to
   `C:/camera-box-win-baseline-gather.ps1`, runs it by path and grades each box of the obs-fleet
-  facet `win-baseline` (its windows-genlock rows, issue 1474: resolume-snv on the real fleet since the
-  stream box is the Linux stream-snv; a Windows stream box joins again, which is how the two-box tests
-  run). resolume is SKIPPED when away. The home gate is the
-  obs-fleet one (OBS-WS :4455), so a resolume that is up with OBS down is also skipped. That is
-  deliberate: the `resolume.lan` / `bridge` .201 address collision (`obs-fleet-list.md`) makes a
-  bare ssh-reachability probe unsafe to read as "this is resolume". `--out-dir DIR` keeps
+  facet `win-baseline` (its windows-genlock rows, issue 1474: resolume-pp on the real fleet; a Windows
+  stream box joins again, which is how the two-box tests run). resolume-pp is SKIPPED when away. The home gate is the
+  obs-fleet one (OBS-WS :4455), so a box that is up with OBS down is also skipped. That is
+  deliberate: a traveling box's address may belong to another PC, so a bare ssh answer does not say which it is. `--out-dir DIR` keeps
   `DIR/<box>.txt`. The test seam is `WIN_BASELINE_FETCH_CMD <box> <host> <out>`.
 - **`version-integrity-gate.sh --win-baseline NAME=FILE`** prints report-only rows
   (`win_baseline_report_rows`) and never touches bad/unknown/ok.
@@ -128,7 +102,7 @@ layout (`win_net_layout_declared <COMPUTERNAME>`, today RESOLUME-SNV) gets the r
   for every facet box whose gather is a regular file, in facet order.
   - The check creates a box's file BEFORE its fetch, so an unread or timed-out box still goes to the
     gate and grades UNKNOWN there.
-  - A resolume that is away is SKIPPED by the check and gets no arg.
+  - A box that is away is SKIPPED by the check and gets no arg.
   - The helper deletes each box's old file first, so a reused `OUTDIR` never grades a stale gather.
     An old path it cannot remove (a directory, a read-only dir) keeps that box out of the array for
     the run, with one line naming it.
@@ -138,10 +112,8 @@ layout (`win_net_layout_declared <COMPUTERNAME>`, today RESOLUME-SNV) gets the r
     `--win-state` / `--imag-acked-offline` / `--genlock-sha` sequences and the `--strih-linux` count of
     2 (`tests/harness_strih_platform_1351.rs`) are untouched.
 - **Which machine answered:** per graded box the helper prints `box=<b> gathered from host=<name>`,
-  the COMPUTERNAME on the gather's `==WINBASELINE-BEGIN==` line (`<none>` for an empty gather). Live
-  names: `STREAM`, `RESOLUME-SNV`. `resolume.lan` can resolve to the .201 address `bridge` also holds
-  (`obs-fleet-list.md`); when that PC answers :4455 the check reads it as resolume. The check does
-  not compare the name yet, so read this line before trusting a resolume row.
+  the COMPUTERNAME on the gather's `==WINBASELINE-BEGIN==` line (`<none>` for an empty gather). The check does
+  not compare the name yet, so read this line before trusting a row.
 - **Where the rows appear in a run log:** first the helper's lines, just before the gate header; then
   the gate's `-- Windows OBS-box baseline (issue 1357: report-only, NEVER gates the run) --` block
   after its fleet rows and before `GATE PASS` / `GATE FAILED` / `GATE INCOMPLETE`.

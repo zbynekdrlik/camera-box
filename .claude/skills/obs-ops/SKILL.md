@@ -2,7 +2,7 @@
 name: obs-ops
 description: >
   OBS launch, recovery, and management on the dev-rig Windows boxes (strih 10.77.9.202,
-  stream 10.77.9.204, both Linux today; the graphics OBS on resolume-snv is retired). Load
+  stream 10.77.9.204, both Linux today; the graphics PC songs-snv has no OBS). Load
   when launching, restarting, or recovering OBS on any box, or when interacting with OBS
   WebSocket on the rig.
 ---
@@ -19,8 +19,8 @@ Current ops:
 
 - **Relaunch OBS:** `scripts/launch-obs-genlock.sh --box strih|stream [--force]` — env-free;
   it clears sentinels, launches cwd=bin\64bit, and log-verifies `genlock: … render tick ENABLED` (the
-  build-default proof) + DistroAV. There is no `--mode`, no PEB env check. resolume-snv is
-  refused: its OBS is retired (`.claude/rules/resolume-cg-obs.md`, issue 1647).
+  build-default proof) + DistroAV. There is no `--mode`, no PEB env check. songs-snv is
+  refused: it has no OBS (`.claude/rules/resolume-cg-obs.md`, issue 1647).
 - **Genlock config:** render tick + ts-align are build defaults (always on); latency is a build
   const (3 ms, floor 3) with the per-source override in the DistroAV source UI ("Latency (ms)").
 - **Measurement burn:** a per-source `genlock_burn` bool toggled over OBS WebSocket with NO relaunch
@@ -274,35 +274,10 @@ dcontroller raises it (`silent:<box>`, `restart:<box>`). By hand: `scripts/obs-l
 (`GetStats` of every box and `obs_watchdog::classify`, #391); it has no timer since 28.12.2026 (issue 1642).
 Recover it without asking, with the start path of the box.
 
-## #411 — Windows-local unattended self-heal (ships disabled)
-
-Recovery from the #391 alert above still needs an agent watching Discord — it fails the exact
-overnight/unattended case the watchdog exists to cover. `scripts/obs-self-heal-install.sh` (+
-`camera_box::obs_self_heal`) emits a per-box Windows Task Scheduler job (~2 min cadence) that runs
-ENTIRELY on the box itself: no ssh, no MCP, no agent session. It gathers a LOCAL sample
-(`Get-Process obs64`: count / `Responding` / CPU% — no OBS WebSocket round-trip), pipes it through
-`obs-watchdog-gate.exe` for the WEDGE VERDICT (reusing `obs_watchdog::classify` unchanged), and
-SEPARATELY pipes its persisted state through `obs-self-heal-gate.exe` for the RECOVERY decision
-(reusing `obs_self_heal::decide` unchanged — confirm-threshold / throttle / single-recovery-lock /
-stale-lock detection). **Both decisions get their own thin gate binary** — the pattern generalizes
-beyond stateless classification (#391) to genuinely stateful branching logic (#411): whenever a
-decision needs to be reused in a PowerShell script, bridge it through a small Rust CLI with a JSON
-stdin/stdout contract and a `0`/`1`/`2` exit-code convention (`0`=no action, `1`=act,
-`2`=tooling-error-in-our-own-payload — kept DISTINCT from an unexpected/unknown exit code, which
-must fail loud rather than silently read as healthy), rather than re-deriving the logic in
-PowerShell. On a CONFIRMED wedge it force-kills + relaunches obs64 via `launch-obs-genlock.sh`'s
-own program (one launch path, reused verbatim). The AHK race documented above is solved
-structurally: `Stop-Process AutoHotkey64` runs FIRST (before obs64 is ever touched), and AHK is
-restarted only LAST, after the relaunch is verified — a double-launch is impossible by
-construction, not just by convention. Ships DISABLED (`<Enabled>false</Enabled>` in the generated
-Task Scheduler XML); run `scripts/obs-self-heal-install.sh --box strih|stream --help` for the full
-install + mandatory live-verify (healthy-box dry run + simulated-wedge run) procedure before
-enabling on either box.
-
-### Gotchas hit building this (apply to any future Windows-planner-script / CI-gate work)
+## Gotchas of Windows planner scripts and CI gates
 
 - **`${var:-default text}` in bash breaks if `default text` contains an apostrophe/single-quote —
-  even inside an outer double-quoted string.** `local x="${y:-obs-self-heal-gate.exe's default}"`
+  even inside an outer double-quoted string.** `local x="${y:-the gate's default}"`
   fails with `unexpected EOF while looking for matching ''` — bash re-parses quoting INSIDE a
   `${parameter:-word}` expansion independently of the enclosing quotes. Never put a literal `'`
   in a `${var:-...}` fallback string; rephrase without a contraction/possessive.
@@ -370,8 +345,7 @@ sees OBS running and won't re-add another one.
 **AHK is STRIH-ONLY — `build_launch_program` takes a third arg `HAS_AHK` (#792 guard repair,
 2026-07-16).** The #786 audio-gate redraw loop brackets AHK (stop-first/restart-last), but ONLY a
 box that actually runs the watcher may get those commands: `build_launch_program OBS_DIR FORCE 1`
-(default = strih behavior) emits the bracket; `... 0` (stream — the `--box stream` case and
-obs-self-heal-install.sh both pass 0) emits documented no-ops instead. Pinned by
+(default = strih behavior) emits the bracket; `... 0` (stream) emits documented no-ops instead. Pinned by
 `tests/launch_obs_genlock.rs::program_without_ahk_watcher_carries_no_ahk_commands_786` and the
 `#411` self-heal stream guard — a new caller of `build_launch_program` must pass the box-correct
 third arg, never rely on the default for stream.
@@ -413,8 +387,8 @@ Root cause of a real strih outage: a prior obs.dll hot-swap run's `Stop-Process 
 AutoHotkey64 -Force` (correctly, before touching obs64) followed by exactly the bare
 `Start-Process -FilePath "D:\_APPS\NL_STARTUP.ahk"` this doc used to show — the restart step
 was never verified, silently failed, and strih ran with no live respawn watcher for hours before
-the user noticed. `scripts/obs-self-heal-install.sh` and `scripts/launch-obs-genlock.sh` had the
-identical shape (`ahk_start_block` / `ahk_restart_ps`) and got the real fix: both now source
+the user noticed. `scripts/launch-obs-genlock.sh` had the
+same shape (`ahk_restart_ps`) and got the real fix: it sources
 **`scripts/lib/ahk-watchdog.sh`'s `ahk_resolve_and_relaunch_ps`**, which probes, in order,
 `%LOCALAPPDATA%\Programs\AutoHotkey\v2\`, `%ProgramFiles%\AutoHotkey\v2\`,
 `%ProgramFiles%\AutoHotkey\`, then the NL_STARTUP Startup shortcut, then `Get-Command

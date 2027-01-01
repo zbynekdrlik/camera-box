@@ -1,0 +1,7 @@
+# The cable, by DHCP. The address follows the network card, not this start's random machine-id.
+[Match]
+Type=ether
+[Network]
+DHCP=ipv4
+[DHCPv4]
+ClientIdentifier=mac

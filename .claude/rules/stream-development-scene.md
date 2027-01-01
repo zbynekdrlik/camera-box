@@ -5,7 +5,6 @@ paths:
   - "scripts/obs_phase2.py"
   - "scripts/rig-mode.sh"
   - "scripts/event_assert.py"
-  - "scripts/rig-restore-watchdog.sh"
   - "tests/python/test_stream_dev_scene_1380.py"
   - "tests/python/test_event_assert_stream_program_1380.py"
   - "tests/harness_stream_dev_scene_1380.rs"
@@ -174,8 +173,6 @@ the genlock CI builds and a full-bundle deploy, for a comment.
 
 ## Consumers that did NOT need a change
 
-- `rig-restore-watchdog.sh` reads the program scene name-agnostically; its restore goes through
-  `teardown`, which skips `PRO`.
 - The handover check's `mode` item is derived from the cam2 painter state (`rig-mode-state.sh`),
   never from a scene name, so `Development` on program reads as TEST there.
 

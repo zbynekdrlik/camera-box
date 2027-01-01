@@ -88,11 +88,6 @@ set -euo pipefail
 # per-class default (every member must be in the fleet). --dry-run reads + reports the plan,
 # changes nothing. --force allows a downgrade (target OLDER than installed).
 #
-# TRAVELING CG box RESOLUME-SNV (issue 1297): it is a windows-class obs-fleet member whose DHCP
-# lease drifts (resolume.lan, colliding with `bridge` on one address -- targets.md), so resolve +
-# identity-confirm it live and format its --win spec with `dantesync_resolume_win_spec "$(getent
-# hosts resolume.lan | awk 'NR==1{print $1}')"`, e.g.
-#   scripts/dantesync-fleet-upgrade.sh --win "strih=newlevel@$(obs_fleet_host strih-snv) $(...)"
 # A traveling box that is currently AWAY (obs_fleet_is_home false, #1296) is SKIPPED from the roll
 # -- never a failed node -- so a fleet roll may always list it; it joins only while home.
 #
@@ -320,20 +315,6 @@ EOF
 # time (see verify_node) -- an empty list means NO node is the master (never a false match).
 dantesync_is_ntp_master() {
   [ -n "$1" ] && case " $2 " in *" $1 "*) return 0 ;; *) return 1 ;; esac
-}
-
-# --- traveling CG box (RESOLUME-SNV) support (issue 1297) -------------------------------------
-
-# dantesync_resolume_win_spec IP -> the `--win` node spec "resolume=<user>@IP" for the CG box.
-# resolume.lan's DHCP lease drifts and COLLIDES with `bridge` on one address (targets.md), so the
-# CALLER resolves it live (`getent hosts resolume.lan`) and confirms the box IDENTITY before passing
-# the IP here; this helper only formats the spec so the drifting IP + the newlevel@ user are never
-# hand-typed into a roll. Empty IP -> empty output (the caller then knows resolume was unresolvable
-# and must not be rolled). User overridable via DANTESYNC_RESOLUME_USER (default newlevel).
-dantesync_resolume_win_spec() {
-  local ip="${1:-}"
-  [ -n "$ip" ] || { printf ''; return 0; }
-  printf 'resolume-snv=%s@%s' "${DANTESYNC_RESOLUME_USER:-newlevel}" "$ip"
 }
 
 # dantesync_gate_env_for NAME -> the env assignment the per-node verification gate needs (stdout,

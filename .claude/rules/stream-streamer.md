@@ -12,11 +12,13 @@ paths:
 
 # streamer beside OBS on a stream box (issue 1744)
 
-streamer (its own repository) takes over the broadcast from OBS (owner 28.12.2026). Until then OBS makes it and streamer
-lies there switched off: setup-strih step 16p installs, verify-strih item 52 grades. Every box of the role `stream` has it.
+streamer (its own repository) takes over the broadcast from OBS (owner 28.12.2026). On stream-snv it makes it since
+1.1.2027 and OBS is the reserve (owner, streamer issue 8); on stream-pp it lies there switched off. setup-strih step 16p installs, verify-strih item 52 grades. Every box of the role `stream` has it.
 
 - **The change is one command on the box, `stream-program obs|streamer|status`**, kept over a reboot. Never a bare
   `systemctl start streamer.target`: it goes back to OBS when streamer does not come up. It interrupts the broadcast.
+- **It tells Restreamer too** (`broadcast.app`, issue 1779), else the end of a broadcast counts there as an outage and
+  Facebook gets the outage clip. A program started past `stream-program` leaves Restreamer on the wrong one.
 - **They refuse each other, and OBS wins a doubt.** No part of streamer starts while OBS runs or obs-rig does not say
   plainly `off`; a target has no condition of its own, so `streamer.target` requires `streamer-gate.service`. OBS refuses
   only while `streamer-engine.service` is active.
@@ -32,6 +34,8 @@ lies there switched off: setup-strih step 16p installs, verify-strih item 52 gra
   hears RX1 and RX2 of OBS (`--hears`); a subscription made in Dante Controller is kept and counts more.
 - **What people change on its page (Nastavenia) counts more than `engine.env`** and stays over new versions, so a
   value read back there may differ from the facts and is no fault.
+- **Its engine runs at real-time priority 10** (issue 1777): the session allows it softly as 0, so OBS gets none (issue 1357),
+  and only the engine's unit asks. Without the grant it goes on with a warning in its log.
 - **Back to 0.12 or older:** its engine ends at an option it does not know, `--keep-free-gb` belongs into `out.env`
   there, and `~/.local/state/streamer/settings.json` is copied away first (issue 1747; its docs/INSTALL.md).
 - **Back to a version with fewer services** (before 0.10.0 no `streamer-ndi`): `systemctl --user disable --now` that service

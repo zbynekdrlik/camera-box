@@ -1,13 +1,13 @@
 """issue 1414 -- box names carry the venue, never `lx` (owner 12.10.2026).
 
 The SNV Linux strih is `strih-snv` (hostname, fact file, OBS profile + collection, the NDI prefix
-`STRIH-SNV`), the SNV stream box `stream-snv` and the CG box `resolume-snv` in the fleet rows, the
+`STRIH-SNV`), the SNV stream box `stream-snv` in the fleet rows, the
 same `<role>-<venue>` shape the Poprad boxes already carry (`strih-pp`, `stream-pp`, `resolume-pp`).
 
 The transition aliases are declared in exactly two lookups and nowhere else:
   * the box-facts loader accepts `--box strih-lx` as strih-snv with ONE warning line;
   * `obs_fleet_name_for_host` (+ its python twin) keeps the old names resolving to the renamed rows
-    (`strih-lx` / `STRIH-LX` / `strih-lx.lan` / `strih.lan`, `stream`, `resolume`).
+    (`strih-lx` / `STRIH-LX` / `strih-lx.lan` / `strih.lan`, `stream`).
 
 The sweep at the bottom pins that no `strih-lx` / `STRIH-LX` literal is left anywhere else: a line
 may keep the old name only when it cites this issue (`1414`, an alias site or a history note), or
@@ -30,7 +30,7 @@ from snv_facts_1584 import STREAM_SNV, STRIH_SNV
 # refuses it by class; the Windows program is pinned on a fleet whose stream box is Windows.
 WIN_STREAM_FLEET = (f"strih-snv|{STRIH_SNV}|linux-genlock|always\n"
                     f"stream-snv|{STREAM_SNV}|windows-genlock|always\n"
-                    "resolume-snv|resolume.lan|windows-genlock|traveling")
+                    "resolume-pp|resolume-pp.remote.lan|windows-genlock|traveling")
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 SCRIPTS = REPO / "scripts"
@@ -125,7 +125,7 @@ def test_an_unknown_box_still_refuses():
 SNV_ROWS = {
     "strih-snv": (STRIH_SNV, "linux-genlock", "always"),
     "stream-snv": (STREAM_SNV, "linux-genlock", "always"),  # Linux since issue 1462
-    "resolume-snv": ("resolume.lan", "windows-genlock", "traveling"),
+    "songs-snv": ("songs-snv.lan", "windows-genlock", "traveling"),  # the graphics PC since 31.12.2026
 }
 
 
@@ -136,7 +136,7 @@ def test_the_snv_fleet_rows_carry_the_venue():
         assert rows.get(name) == want, (name, rows)
     for old in ("strih-lx", "stream", "resolume"):
         assert old not in rows, f"old row name {old} is still in OBS_FLEET"
-    r = _fleet('for n in strih-snv stream-snv resolume-snv; do '
+    r = _fleet('for n in strih-snv stream-snv songs-snv; do '
                'printf "%s|%s|%s|%s\\n" "$n" "$(obs_fleet_host $n)" "$(obs_fleet_class $n)" '
                '"$(obs_fleet_home_check $n)"; done')
     assert r.returncode == 0, r.stderr
@@ -145,9 +145,8 @@ def test_the_snv_fleet_rows_carry_the_venue():
         assert SNV_ROWS[name] == (host, cls, check)
 
 
-FACETS = ["audio-lag", "vb-matrix", "network-reach", "obs-liveness",
-          "genlock-lock", "obs-session", "burn-reconcile",
-          "rig-restore", "ndi-sender", "win-baseline"]
+FACETS = ["audio-lag", "network-reach", "obs-liveness",
+          "genlock-lock", "ndi-sender", "win-baseline"]
 
 
 @pytest.mark.parametrize("facet", FACETS)
@@ -159,12 +158,7 @@ def test_every_facet_names_the_renamed_boxes(facet):
     for m in members:
         # issue 1441: the PP Linux boxes joined four facets; every member still carries its venue
         # (<role>-<venue>), never a pre-rename name.
-        assert m in ("strih-snv", "stream-snv", "resolume-snv", "imag", "strih-pp", "stream-pp"), (facet, members)
-
-
-def test_the_resolume_ahk_fact_follows_the_rename():
-    r = _fleet('printf "%s %s" "$(obs_fleet_has_ahk resolume-snv)" "$(obs_fleet_has_ahk strih-snv)"')
-    assert r.stdout == "1 0"
+        assert m in ("strih-snv", "stream-snv", "songs-snv", "imag", "strih-pp", "stream-pp", "resolume-pp"), (facet, members)
 
 
 ALIASES = [
@@ -180,9 +174,8 @@ ALIASES = [
     ("stream-snv", "stream-snv"),
     ("stream.lan", "stream-snv"),
     (STREAM_SNV, "stream-snv"),
-    ("resolume", "resolume-snv"),
-    ("resolume.lan", "resolume-snv"),
-    ("resolume-snv", "resolume-snv"),
+    ("songs-snv", "songs-snv"),
+    ("songs-snv.lan", "songs-snv"),
     ("strih-pp", "strih-pp"),
     ("stream-pp.remote.lan", "stream-pp"),
 ]
@@ -219,8 +212,7 @@ def test_the_alias_table_is_declared_once_in_each_twin():
     r = _bash(f'. "{LIB}/obs-fleet.sh"; printf "%s" "$OBS_FLEET_ALIASES"')
     bash_aliases = dict(pair.split("=") for pair in r.stdout.split())
     assert bash_aliases == obs_fleet_table.FLEET_ALIASES
-    assert bash_aliases == {"strih-lx": "strih-snv", "stream": "stream-snv",
-                            "resolume": "resolume-snv"}
+    assert bash_aliases == {"strih-lx": "strih-snv", "stream": "stream-snv"}
     assert "FLEET_ALIASES" in py
 
 
@@ -230,7 +222,7 @@ def test_the_dantesync_fleet_names_follow_the_obs_fleet():
     r = _bash(f'. "{LIB}/dantesync-fleet.sh"; printf "%s" "$DANTESYNC_FLEET"')
     assert r.returncode == 0, r.stderr
     names = [line.split("|")[0] for line in r.stdout.splitlines() if line.strip()]
-    for name in ("strih-snv", "stream-snv", "resolume-snv"):
+    for name in ("strih-snv", "stream-snv"):
         assert name in names, names
     for old in ("strih-lx", "stream", "resolume"):
         assert old not in names, names
@@ -239,13 +231,12 @@ def test_the_dantesync_fleet_names_follow_the_obs_fleet():
     # issue 1462: stream-snv is Linux since 22.10.2026; a windows row sends the dantesync roll down the
     # Windows ssh path (26.10.2026: --fleet read stream-snv as <unread> / UNKNOWN).
     assert rows["stream-snv"].startswith("stream-snv|obs:stream-snv|linux|video|")
-    assert rows["resolume-snv"].startswith("resolume-snv|obs:resolume-snv|windows|audio|obsfleet|")
 
 
 def test_the_dantesync_python_twin_rows_carry_the_new_names():
     import dantesync_fleet
     names = [row.split("|")[0] for row in dantesync_fleet.rows()]
-    for name in ("strih-snv", "stream-snv", "resolume-snv"):
+    for name in ("strih-snv", "stream-snv"):
         assert name in names, names
     for old in ("strih-lx", "stream", "resolume"):
         assert old not in names, names
@@ -385,7 +376,6 @@ def test_the_strih_snv_preset_follows_the_fact_file():
 @pytest.mark.parametrize("old,new,host", [
     ("strih-lx", "strih-snv", STRIH_SNV),
     ("stream", "stream-snv", STREAM_SNV),
-    ("resolume", "resolume-snv", "resolume.lan"),
 ])
 def test_every_fleet_fact_lookup_takes_an_old_name(old, new, host):
     """The alias resolves inside the ONE row lookup, so every fact reader and every `--box` CLI
@@ -411,9 +401,9 @@ def test_an_exact_row_beats_an_alias():
 
 
 def test_the_canonical_name_case_folds_and_needs_the_target_row():
-    r = _fleet('for n in STRIH-SNV STREAM Resolume-SNV nosuchbox; do '
+    r = _fleet('for n in STRIH-SNV STREAM Songs-SNV nosuchbox; do '
                'printf "%s|" "$(obs_fleet_canonical_name "$n")"; done')
-    assert r.stdout == "strih-snv|stream-snv|resolume-snv|nosuchbox|"
+    assert r.stdout == "strih-snv|stream-snv|songs-snv|nosuchbox|"
     # an alias whose renamed row is not in the table is no alias
     r = _bash(f'. "{LIB}/obs-fleet.sh"; obs_fleet_canonical_name stream; echo " rc=$?"',
               env={"OBS_FLEET": "imag|imag|linux-genlock|always"})
@@ -429,8 +419,8 @@ def test_the_box_facts_loader_takes_its_alias_from_the_fleet_table():
 
 
 def test_the_deploy_planner_and_retention_drivers_take_the_old_names():
-    r = _bash(f'. "{SCRIPTS}/deploy-genlock-fleet.sh"; fleet_normalize_boxes strih-lx,stream,resolume,imag')
-    assert r.stdout.strip() == "strih-snv,stream-snv,imag,resolume-snv", r.stdout + r.stderr
+    r = _bash(f'. "{SCRIPTS}/deploy-genlock-fleet.sh"; fleet_normalize_boxes strih-lx,stream,imag')
+    assert r.stdout.strip() == "strih-snv,stream-snv,imag", r.stdout + r.stderr
 
 
 def test_setup_and_verify_strih_carry_the_loaded_box_name_after_an_alias():
@@ -448,7 +438,7 @@ def test_setup_strih_removes_the_pre_rename_role_files():
 
 
 @pytest.mark.parametrize("box,role", [("stream-snv", "stream"), ("stream", "stream"),
-                                      ("resolume-snv", "resolume")])
+                                      ("resolume-pp", "resolume")])
 def test_the_launch_plan_hands_role_tokens_to_the_role_tools(box, role):
     """latency_pins_verify.py and mark-imag-restart.sh take a ROLE (strih|stream|imag|resolume),
     never a fleet name: the plan for `--box stream-snv` must print `--box stream`."""
@@ -459,7 +449,7 @@ def test_the_launch_plan_hands_role_tokens_to_the_role_tools(box, role):
     assert r.returncode == 0, r.stderr
     assert f"latency_pins_verify.py --box {role} " in r.stdout
     assert f"mark-imag-restart.sh --box {role} " in r.stdout
-    assert "--box stream-snv " not in r.stdout and "--box resolume-snv " not in r.stdout
+    assert "--box stream-snv " not in r.stdout and "--box resolume-pp " not in r.stdout
 
 
 def test_the_strih_pp_preset_still_renames_a_pre_rename_self_loop():
@@ -477,15 +467,12 @@ def test_the_strih_pp_preset_still_renames_a_pre_rename_self_loop():
 
 # --- review round 2: the last name-keyed facts take an old name too ---------------------------------
 
-def test_the_ahk_fact_and_the_home_force_list_take_an_old_name():
-    r = _fleet('obs_fleet_has_ahk resolume; obs_fleet_has_ahk RESOLUME-SNV; obs_fleet_has_ahk stream')
-    assert r.stdout == "110", r.stdout + r.stderr
-    for listed, asked in [("resolume-snv", "resolume"), ("resolume", "resolume-snv")]:
-        q = _bash(f'. "{LIB}/obs-fleet.sh"; obs_fleet_is_home {asked}; echo "rc=$?"',
-                  env={"OBS_FLEET_HOME": listed})
-        assert q.stdout.strip() == "rc=0", (listed, asked, q.stdout + q.stderr)
+def test_the_home_force_list_names_one_box_only():
+    q = _bash(f'. "{LIB}/obs-fleet.sh"; obs_fleet_is_home songs-snv; echo "rc=$?"',
+              env={"OBS_FLEET_HOME": "songs-snv"})
+    assert q.stdout.strip() == "rc=0", q.stdout + q.stderr
     q = _bash(f'. "{LIB}/obs-fleet.sh"; obs_fleet_is_home stream-snv; echo "rc=$?"',
-              env={"OBS_FLEET_HOME": "resolume"})
+              env={"OBS_FLEET_HOME": "songs-snv"})
     assert q.stdout.strip() == "rc=1"
 
 

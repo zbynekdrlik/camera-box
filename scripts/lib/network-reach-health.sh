@@ -63,7 +63,7 @@ net_reach_recovery_decision() {
 }
 
 # net_reach_alert_detail <box> <ping_ok 0|1> <ws_ok 0|1> <bundle_ok 0|1> -> stdout: one human line
-#   naming the box and the up/DOWN state of each of the three signals, for the Discord alert body.
+#   naming the box and the up/DOWN state of each of the three signals, for the printed alert.
 #   `DOWN` (upper) marks a failed signal so it reads at a glance on a phone; `up` marks a live one.
 net_reach_alert_detail() {
   local box="${1:-?}" ping_ok="${2:-0}" ws_ok="${3:-0}" bundle_ok="${4:-0}"
@@ -77,7 +77,7 @@ net_reach_alert_detail() {
 # net_reach_box_is_report_only <box> <report_only_boxes> -> stdout: report_only=1 | report_only=0
 #   A box NAMED in the space-separated <report_only_boxes> list is REPORT-ONLY: it is probed,
 #   classified, logged and per-box state-tracked exactly like a paging box, but a report-only box
-#   NEVER fires a Discord page (nor a recovery ping) -- its verdict is log-only. This is for a
+#   NEVER prints an alert -- its verdict is log-only. This is for a
 #   TRAVELING box (resolume, #811) whose absence is the NORMAL state (powered off / away between
 #   events), so paging on its unreachability would be pure false-alarm noise. A supervisor "flips it
 #   required" by REMOVING its name from the list (leaving it only in the paging BOXES roster), at

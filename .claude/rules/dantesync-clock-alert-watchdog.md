@@ -24,11 +24,10 @@ production-critical watchdog class (umbrella **#1308**).
 
 - `scripts/dantesync_clock_decision.py` — the PURE kernel (no I/O, pytest, the #1199
   python-mirror pattern). `analyze(status_json, box_reachable, grandmaster_ip)` →
-  OK / NO_CLOCK / SKIP(unreachable) / UNKNOWN(unparseable); `dedup_key(base, now, interval)` → the
-  time-bucketed key; `grandmaster_change(prev, cur)` → GM move detection. Everything the shell needs
+  OK / NO_CLOCK / SKIP(unreachable) / UNKNOWN(unparseable); `grandmaster_change(prev, cur)` → GM move detection. Everything the shell needs
   to DECIDE lives here so the grading + cadence are unit-tested.
 - `scripts/dantesync-clock-alert-watchdog.sh` — I/O only: curl `:8898/status`, `getent` (via
-  `rig-grandmaster.sh`), state-dir persistence, `airuleset notify`. Reuses `obs-watchdog-decision.sh`
+  `rig-grandmaster.sh`), state-dir persistence, the printed alert. Reuses `obs-watchdog-decision.sh`
   (2-pass confirm), `obs-fleet.sh` (`obs_fleet_is_home` resolume home-gate + `obs_fleet_host`),
   `camera-set.sh` (`camera_resolve` cam IPs), `rig-grandmaster.sh` (`rig_grandmaster_ip`,
   DNS `video-clock.lan` → grandmaster IP, fail-loud).
@@ -55,11 +54,6 @@ production-critical watchdog class (umbrella **#1308**).
   `gm_source_ip` (the #834 foreign-master case). A gm that is simply ABSENT while the node is
   otherwise locked is OK — mirrors the gate's `DANTESYNC_GATE_GM_ENFORCE=0` default; a genuinely lost
   clock is `is_locked=false`, never gm-absent-but-locked.
-- **Production-critical TIME-BUCKETED re-ping** (owner ruling ROZHODNUTÉ #1307): the `--dedup-key` is
-  `dante-clock-<box>-<floor(now/REPING_INTERVAL_S)>` — within a bucket an identical state edits the
-  card, every new bucket re-pings. This is the DELIBERATE exception to
-  `.claude/rules/watchdog-notify-dedup.md`'s one-ping-per-incident rule, allowlisted in
-  `tests/python/test_notify_dedup_key_sweep_1206.py`. Recovery stays ONE machine-channel log line.
 - **`CLOCK_ALARM_FIELD` is a single constant** (dantesync#114 forward-compat): `clock_alarm.active` is
   authoritative for NO_CLOCK when present; the derived `is_locked`/gm/storm check folds in as the
   cross-check (page if EITHER fires). Absent field → derived check only.
@@ -142,36 +136,6 @@ production-critical watchdog class (umbrella **#1308**).
   or an unresolvable pin, is SILENT. Seams: `DANTE_CLOCK_VERSION_PIN` (test pin override),
   `DANTE_CLOCK_BOX_UP_CMD` (test box-up probe stub, mirrors `DANTE_CLOCK_FETCH_CMD`),
   `DANTE_CLOCK_TCP_TIMEOUT`.
-- **A confirmed clock loss DURING A PRODUCTION is paged (issue 1545).** The plain bucketed notify
-  (`dante-clock-<box>-<bucket>`) is not a key the owner policy lets through (airuleset
-  `OWNER_PING_ALLOW`: only acctblock / credential-dead / healthz / `page:<check>:<n>`), so on
-  19.11.2026 cam3's whole-service NO_CLOCK reached nobody. Now, beside that unchanged notify:
-  - **Page-eligible:** a FIRED (confirmed) NO_CLOCK, NO_DANTESYNC, or the fleet-wide
-    DNS_UNRESOLVABLE. MGMT_DEAD (ssh wedge, the clock may be fine) and GM_CHANGED (one-shot; nodes
-    that do not follow it page NO_CLOCK) are never a page.
-  - **Venue:** `node_venue <role>` = the venue role's venue (`video-pp` → `pp`), else
-    `DANTESYNC_FLEET_HOME_VENUE` (snv: cameras, dev1, the SNV OBS boxes, audio, the DNS fault).
-  - **Production:** `venue_production` = `avsync_venue_production_live` from
-    `scripts/lib/avsync-production.sh` (the issue-1441 rule: SNV rig EVENT/TEST off cam2's machine page,
-    else the venue's stream box streams). `yes` and `unknown` page (a broken probe never silences a
-    broadcast), `no` logs `page withheld`. Read only when a page is queued, once per venue per pass,
-    cached `DANTE_CLOCK_PRODUCTION_TTL_S` (300 s) in the state file. Test seam `DANTE_CLOCK_PRODUCTION_CMD` (`<cmd> <venue>` → yes|no|unknown).
-  - **The read is bounded as a whole** (`DANTE_CLOCK_PRODUCTION_TIMEOUT`, 25 s; a bash function
-    cannot be timed out in-process, so it runs as `timeout N bash <self> --production-read <venue>`);
-    a read that does not finish is `unknown` = a page. Two venues add at most 50 s, so the unit's
-    `TimeoutStartSec` is 180.
-  - **`--dry-run` never logs into the rig** for it (the handover clock item runs `--dry-run` under a
-    30 s probe bound): unread = `unknown`, nothing cached. `AVSYNC_PRODUCTION` (yes|no) is still
-    honoured there, which is how the tests exercise the real avsync-production.sh path.
-  - **Accepted gap:** every node without a venue role (dev1, an audio node) belongs to the home venue,
-    so dev1 losing its clock during a Poprad production while SNV is in TEST mode is not paged.
-  - **Delivery:** after the roster loop, ONE `page:dante-clock-<venue>:$(watchdog_notify_key …)` per
-    venue listing every box without the clock (a fleet-wide grandmaster loss is one message, not one
-    per node); airuleset rewrites it to its 10-min window. `confirm_then_alert` sets `CTA_FIRED`, the
-    queue keys on it. Recovery stays a machine-channel line.
-  - Tests: `tests/python/test_dantesync_clock_page_1545.py` (dry-run passes on a TEST-NET
-    `DANTE_CLOCK_NODES` roster + one non-dry-run pass whose `AIRULESET_NOTIFY` stub records the
-    argv; run it under `unshare -n`).
 - **Ships DISABLED.** The supervisor installs + live-verifies + enables the timer on dev1; this repo
   makes no box-side change.
 

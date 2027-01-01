@@ -6,8 +6,8 @@ Most programs come from other repositories as pinned releases, and a bug in one 
 
 ## The rig
 
-- **cam1 to cam7** (10.77.9.61 to .67): a small Linux box per camera that turns HDMI into NDI and carries the cameraman's intercom and preview.
-- **strih-snv**: the Linux box where vswitcher cuts the picture (OBS is the way back), and the clock master of the fleet. **stream-snv**: the Linux OBS that streams and records. **resolume-snv**: the Windows PC for graphics (no OBS on it any more), often away.
+- **cam1 to cam7** (10.77.9.61 to .67): a small Linux box per camera that turns HDMI into NDI and carries the cameraman's intercom and preview. cam3 stands under the stage: it drives the LED wall's monitors, and no test picture reaches it.
+- **strih-snv**: the Linux box where vswitcher cuts the picture (OBS is the way back), and the clock master of the fleet. **stream-snv**: the Linux box that streams and records, with streamer since 1.1.2027 (OBS is the way back). **songs-snv**: the Windows PC for graphics (SongPlayer, Arena); songplayer looks after it.
 - A second set in the other venue: strih-pp, stream-pp, resolume-pp, grading-pp.
 - **dev1**: runs the watchdogs and the CI runner that drives the rig.
 
@@ -61,28 +61,28 @@ Rules:
 
 - Pins and releases → capture-pinned-release.md, vstack-pin.md, obs-pinned-release.md, intercom-pinned-release.md, shading-pinned-release.md, version-parity-treadmill-align.md, version-integrity-gate.md, fleet-relay-upgrade.md
 - CI and tests → release-test-gate.md, ci-testing-gotchas.md, cargo-test-full-suite.md, pattern-change-needs-decode-fixture.md
-- State of the rig → rig-state-inspection.md, targets-md-editing.md, camera-active-set.md, obs-fleet-list.md, rig-standing-services.md, rig-layout.md, rig-status-page.md, rig-pin-conformance.md, early-gate-pin-doctrine.md, latency-pins-verify.md
+- State of the rig → rig-state-inspection.md, targets-md-editing.md, camera-active-set.md, obs-fleet-list.md, rig-standing-services.md, rig-layout.md, rig-pin-conformance.md, early-gate-pin-doctrine.md, latency-pins-verify.md
 - Not disturbing a broadcast → rig-mutation-broadcast-guard.md, rig-lease-http.md, rig-mode-event-gate.md, rig-dev-handover-check.md, event-assert-none-tolerance.md
-- Camera box: capture → capture-phase-tracker.md, camera-test-settings.md, cambox-autofocus.md, optical-chain-health-watchdog.md
+- Camera box: capture → camera-test-settings.md, cambox-autofocus.md, optical-chain-health-watchdog.md
 - Camera box: sending → jxs-link.md, genlock-emit-gate-pacing.md, emit-gate-skip-triage.md, cambox-egress-pacing.md, ndi-send-stagger.md, cambox-video-stats.md
 - Camera box: system → ro-window.md, provisioning-scripts.md, realtime-isolation.md, cambox-remote-logging.md, camera-box-deadman.md, udev-device-ownership.md, cameraman-preview-source.md, vdisplay-install.md, mediabox-status.md, mediabox-helpers.md
 - Intercom, shading, tally, vswitcher, streamer → cambox-intercom-service.md, bkshading.md, strih-tally.md, strih-https.md, strih-vswitcher.md, stream-streamer.md
 - cam2 test picture → cam2-painter-lifecycle.md, presenter-drm-selection.md, fb0-blank-on-teardown.md, burn-target-enumeration.md, burn-hold-uniqueness.md
-- Clock → dantesync-fleet.md, dantesync-fleet-upgrade.md, dantesync-clock-offset-gate.md, dantesync-clock-alert-watchdog.md, dantesync-version-reading.md, dsync-rename.md, resolume-dantesync.md, nic-swap-timesync-recovery.md, dscp-nft-provisioning.md
+- Clock → dantesync-fleet.md, dantesync-fleet-upgrade.md, dantesync-clock-offset-gate.md, dantesync-clock-alert-watchdog.md, dantesync-version-reading.md, dsync-rename.md, nic-swap-timesync-recovery.md, dscp-nft-provisioning.md
 - Network → netcfg-rules.md, nic-standard.md, network-reach-watchdog.md, wake-on-lan.md, win-ssh-vs-mcp.md
 - OBS boxes → obs-box-baseline.md, obs-box-baseline-win.md, obs-box-gpu-perf.md, obs-box-xfce.md, obs-box-panel.md, obs-launch-paths.md, obs-backup-retention.md, display-hotplug.md, rig-awake.md, power-cut.md, ps-log-byte-safety-extraction.md
 - strih → strih-linux-provisioning.md, strih-session-apps.md, strih-operator.md, strih-cpu-map.md, strih-housekeeping.md, strih-dante-input.md, strih-pipewire-purge.md, strih-egress-pacing.md, strih-log-read.md, strih-autorecord-coupling.md
 - stream → stream-box-linux.md, stream-development-scene.md, stream-headphone-monitor.md, stream-operator-audio.md, stream-output-verdict.md, srt-tap-safety.md
 - imag notebook and projection → imag-nb-provisioning.md, imag-obs-supervision.md, imag-display-path.md, imag-power-envelope.md, imag-record-encoder.md, imag-offline-ack.md, imag-ndi-active-set-policy.md, imag-ssh-remote-tool-preflight.md, obs-drm-output.md, obs-projector-vsync.md, projection-tap-tear-detect.md, drm-latency-measurement.md
 - Graphics PC → resolume-cg-obs.md, cg-chain-verify.md, cg-overlay-preflight.md
-- Genlock buffer → genlock-per-second-grid.md, genlock-n1-pin-derived-depth.md, genlock-n2-grid-conveyor.md, genlock-fifo-relabel.md, genlock-fifo-limit-cycle-diagnosis.md, genlock-hold-collapse-diagnosis.md, genlock-wall-step.md, genlock-render-tick-pin.md
+- Genlock buffer → genlock-fifo-limit-cycle-diagnosis.md, genlock-hold-collapse-diagnosis.md, genlock-render-tick-pin.md
 - Genlock deploy, status, contract → genlock-fleet-deploy.md, genlock-lock-facet.md, genlock-lock-indicator.md, genlock-sender-contract.md, jitter-audit-parser.md, program-render-audit.md
 - Changing OBS or NDI sources → distroav-receiver-lifecycle.md, obs-ws-lockdown-writes.md
 - NDI names and discovery → ndi-discovery.md, ndi-name-recovery.md
 - Audio path → audio-clock-map.md, genlock-audio-pairing.md, genlock-audio-buffering-floor.md, program-audio-guard.md, audio-quality-measurement.md, asrc-bench-harness.md, asrc-residual-floor.md, vban-rate.md, vban-receiver-bench.md, obs-vban-pacing.md, obs-vban-receive.md
-- Sound against picture → av-sync-dock-linux.md, av-sync-dock-twin-harness-testing.md, qpsk-marker-demod.md, av-step-upstream-detector.md, avsync-monitoring.md, lipsync-cross-check-fold.md, lipsync-drm-playback.md
+- Sound against picture → av-sync-dock-linux.md, qpsk-marker-demod.md, av-step-upstream-detector.md, avsync-monitoring.md, lipsync-cross-check-fold.md, lipsync-drm-playback.md
 - Recordings and measuring → measurement-clip.md, recordings-retention.md, av-soak.md, mv-skew-measurement.md
 - Watchdogs: how to write one → watchdog-common.md, watchdog-notify-dedup.md, wedge-watchdog-pattern.md, dev1-systemd-user-unit-hardening.md, drift-guard-log-parsers.md
-- Watchdogs: the existing ones → bundle-state-gather-latency.md, obs-liveness-render-signal.md, obs-handles-watchdog.md, mv-fps-watchdog.md, audio-lag-watchdog.md, audio-mixer-watchdog.md, program-audio-rx-watchdog.md, measurement-audio-watchdog.md
+- Watchdogs: the existing ones → bundle-state-gather-latency.md, obs-liveness-render-signal.md, obs-handles-watchdog.md, audio-lag-watchdog.md, audio-mixer-watchdog.md, program-audio-rx-watchdog.md, measurement-audio-watchdog.md
 
 Older CLAUDE.md text: `.claude/rules-reference/claude-md-2026-12.md`

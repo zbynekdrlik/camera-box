@@ -12,7 +12,7 @@ when to page.
 No I/O, no ssh, no OBS, no MCP — exhaustively unit-testable (pytest), the strih-nic-selfheal #1199 /
 ndi-halving #1203 python-mirror precedent, so the decision RED->GREENs LOCALLY under Tier-0 (#557
 kills cargo). The orchestrator scripts/audio-lag-alert-watchdog.sh curls the JSON, calls `analyze`
-here, and drives obs-watchdog-decision.sh's confirm/throttle + airuleset notify (--dedup-key #1206).
+here, and drives obs-watchdog-decision.sh's confirm/throttle; the result is printed.
 
 Verdicts (classify):
   SKIP     -- box could not be fetched (:8899 down / box down). That page is #732 (bundle-state) /

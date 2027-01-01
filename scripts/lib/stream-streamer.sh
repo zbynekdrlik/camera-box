@@ -11,17 +11,17 @@
 # What is true of the box comes from the facts OBS uses, so the two cannot drift apart:
 #   engine.env   the broadcast to OBS's own address and key, the strih, the JPEG XS port, how long a picture waits for
 #                what is sent again (the hold of OBS's input), the delays of picture and sound, Dante's network card,
-#                RX1 and RX2 of OBS's own Dante device (the site file of strih-dante-input.sh), the channels OBS sends back
-#                (an engine before 0.15.0 ends at once with --sends: take it out first on the way back), the room that stays
+#                RX1 and RX2 of OBS's own Dante device (the site file of strih-dante-input.sh), the room that stays
 #                free on the disk; --pre and --post come with presenter issue 1185. What people change on the page
 #                Nastavenia counts more than these first values (issue 1747)
 #   out.env      the home folder, where OBS records too
 #   <unit>.d/10-mediabox.conf   the cores of OBS, and no start while OBS runs or is switched on
 #   streamer.target.d + streamer-gate.service   a target has no condition, so it needs a unit that has one
+#   user@.service.d/streamer-rtprio.conf        the user's units may ask for a real-time priority; only the engine's does
 #   strih-obs.service.d/30-streamer.conf        OBS does not start beside a streamer that runs
 #
 # Seams (tests): those of released-app.sh, STREAM_STREAMER_ROOT (a prefix of /etc, /run and /usr/local),
-# STRIH_DANTE_INPUT_IFACE, STRIH_DANTE_INPUT_SITE_FILE; dpkg-query, apt-get, systemd-tmpfiles and systemctl on PATH.
+# STRIH_DANTE_INPUT_IFACE, STRIH_DANTE_INPUT_SITE_FILE; dpkg-query, apt-get, systemd-tmpfiles, prlimit and systemctl on PATH.
 # Tests: tests/python/test_stream_streamer_1744.py.
 
 STREAMER_PARTS=(streamer-engine.service streamer-ndi.service streamer-out.service streamer-pages.service streamer-server.service
@@ -57,26 +57,18 @@ _stream_streamer_hears() {
   printf '%s\n' "${out[*]:0:2}"
 }
 
-# _stream_streamer_sends -> ` --sends "LEFT" "RIGHT"` as OBS names the two channels it sends back over Dante (issue
-# 1757), nothing where OBS sends none.
-_stream_streamer_sends() {
-  local tx
-  tx="$(strih_box_fact STRIH_DANTE_TX)" || return 1
-  [ "$tx" = none ] || printf ' --sends "%s" "%s"' "${tx%%,*}" "${tx#*,}"
-}
-
 # stream_streamer_engine_env -> engine.env from the loaded facts; rc 1 + a line when one is missing.
 stream_streamer_engine_env() {
-  local box key strih port latency hold sound iface hears sends v
+  local box key strih port latency hold sound iface hears v
   box="$(strih_lx_hostname)" && key="$(obs_box_stream_key)" && strih="$(strih_jxs_venue_strih_fact STRIH_HOSTNAME)" \
     && port="$(strih_box_fact STRIH_JXS_PROGRAM_PORT)" && latency="$(strih_box_fact STRIH_JXS_PROGRAM_PIN_MS)" \
     && hold="$(strih_jxs_program_resend_hold)" && sound="$(strih_box_fact STRIH_PROGRAM_AUDIO_SYNC_MS)" \
-    && iface="$(_strih_dante_input_iface)" && hears="$(_stream_streamer_hears)" && sends="$(_stream_streamer_sends)" || return 1
+    && iface="$(_strih_dante_input_iface)" && hears="$(_stream_streamer_hears)" || return 1
   for v in "$port" "$latency" "$hold" "$sound"; do
     [[ "$v" =~ ^[0123456789]+$ ]] || { echo "streamer: a port or a delay of ${box} is '${v}', not a number (STRIH_JXS_PROGRAM_*, STRIH_PROGRAM_AUDIO_SYNC_MS)" >&2; return 1; }
   done
   printf '%s\n' "# mediabox issue 1744, written by setup-strih step 16p from the facts of this box" \
-    "OPTIONS=--box ${box} --restreamer ${OBS_BOX_STREAM_RTMP_SERVER}/${key} --strih ${strih} --listen 0.0.0.0:${port} --hold-ms ${hold} --latency-ms ${latency} --sound-ms ${sound} --dante ${iface} --dante-name ${box}-streamer --people ${STREAMER_PEOPLE} --keep-free-gb ${STREAMER_KEEP_FREE_GB}${sends} --hears ${hears}"
+    "OPTIONS=--box ${box} --restreamer ${OBS_BOX_STREAM_RTMP_SERVER}/${key} --strih ${strih} --listen 0.0.0.0:${port} --hold-ms ${hold} --latency-ms ${latency} --sound-ms ${sound} --dante ${iface} --dante-name ${box}-streamer --people ${STREAMER_PEOPLE} --keep-free-gb ${STREAMER_KEEP_FREE_GB} --hears ${hears}"
 }
 stream_streamer_out_env() {
   printf '%s\n' "# mediabox issue 1744, written by setup-strih step 16p" "FOLDER=$1"
@@ -101,6 +93,33 @@ stream_streamer_gate_text() {
 stream_streamer_obs_text() {
   printf '%s\n' "# mediabox issue 1744: never beside streamer (stream-program changes between the two)" \
     "[Service]" "ExecCondition=/bin/sh -c '! systemctl --user is-active --quiet streamer-engine.service'"
+}
+
+# issue 1777 (streamer issue 34): soft 0, so nobody has the priority who does not ask for it, and OBS keeps none (issue 1357).
+STREAMER_RTPRIO=10
+_stream_streamer_rtprio_file() { printf '%s' "${STREAM_STREAMER_ROOT:-}/etc/systemd/system/user@.service.d/streamer-rtprio.conf"; }
+stream_streamer_rtprio_text() {
+  printf '%s\n' "# mediabox issue 1777: streamer's engine comes before the other programs (its unit asks with LimitRTPRIO=)" \
+    "[Service]" "LimitRTPRIO=0:${STREAMER_RTPRIO}"
+}
+# _stream_streamer_rtprio_now USER -> `PID SOFT HARD` of the user's running manager; nothing when none runs.
+_stream_streamer_rtprio_now() {
+  local pid have
+  pid="$(systemctl show -p MainPID --value "user@$(id -u "$1").service" 2>/dev/null || true)"
+  case "$pid" in '' | 0 | *[!0123456789]*) return 0 ;; esac
+  have="$(prlimit --pid "$pid" --rtprio --noheadings --output SOFT,HARD 2>/dev/null || true)"
+  echo "$pid $have"
+}
+# the file, and the manager that runs, which would otherwise wait for the next start of the computer. Never lowered.
+_stream_streamer_rtprio_apply() {
+  local file before pid soft hard; file="$(_stream_streamer_rtprio_file)"
+  before="$(cat "$file" 2>/dev/null || true)"
+  install -d "${file%/*}" && obs_box_write_if_changed_rendered "$file" 0644 "$(id -un):$(id -gn)" streamer stream_streamer_rtprio_text || return 1
+  [ "$before" = "$(cat "$file")" ] || systemctl daemon-reload || { echo "streamer: systemctl daemon-reload failed" >&2; return 1; }
+  read -r pid soft hard <<<"$(_stream_streamer_rtprio_now "$1")" || true
+  [ -n "$pid" ] && ! _strih_jxs_rlimit_at_least "$hard" "$STREAMER_RTPRIO" || return 0
+  prlimit --pid "$pid" --rtprio="${soft:-0}:${STREAMER_RTPRIO}" \
+    || echo "  WARN: streamer's engine gets its priority only when the computer starts again (prlimit refused, issue 1777)"
 }
 
 # stream_streamer_files HOME -> `PATH under HOME|MODE|RENDERER ARG...` of each file that is ours.
@@ -155,7 +174,7 @@ _stream_streamer_missing_packages() {
 _stream_streamer_state() {
   # nothing of it is there before the first install
   { readlink "$1/.local/lib/streamer" || true
-    cat "$1"/.config/systemd/user/streamer*.{service,target,slice} "$1"/.config/systemd/user/streamer*.d/* "$1"/.config/streamer/*.env || true
+    cat "$1"/.config/systemd/user/streamer*.{service,target,slice} "$1"/.config/systemd/user/streamer*.d/* "$1"/.config/streamer/*.env "$(_stream_streamer_rtprio_file)" || true
   } 2>/dev/null | sha256sum
 }
 
@@ -203,6 +222,7 @@ stream_streamer_install() {
   systemd-tmpfiles --create "$fs/etc/tmpfiles.d/streamer-share.conf" \
     || { echo "streamer: /run/vstack/share could not be made" >&2; return 1; }
   obs_box_write_if_changed "$fs/usr/local/bin/stream-program" 0755 "$own" streamer < "${root%/}/scripts/stream-program.sh" || return 1
+  _stream_streamer_rtprio_apply "$user" || return 1
   if ! strih_session_apps_user_systemctl "$user" daemon-reload \
       || ! strih_session_apps_user_systemctl "$user" enable --quiet "${STREAMER_PARTS[@]}" "$STREAMER_WINDOW"; then
     echo "  WARN: the parts of streamer are not enabled -- once ${user} is logged in, run step 16p again"
@@ -245,6 +265,12 @@ stream_streamer_grade_rows() {
   got="$(stat -c '%U:%G %a' "$fs/run/vstack/share" 2>/dev/null || true)"
   if [ "$got" = "${user}:${STREAMER_SHARE_GROUP} 750" ]; then echo "OK|(streamer-share) /run/vstack/share is ${got}"
   else echo "FAIL|(streamer-share) /run/vstack/share is '${got:-absent}', wanted ${user}:${STREAMER_SHARE_GROUP} 750 -- systemd-tmpfiles --create"; fi
+  read -r _ _ got <<<"$(_stream_streamer_rtprio_now "$user")" || true
+  if [ "$(cat "$(_stream_streamer_rtprio_file)" 2>/dev/null)" != "$(stream_streamer_rtprio_text)" ]; then
+    echo "FAIL|(streamer-priority) $(_stream_streamer_rtprio_file) is not as rendered -- re-run setup-strih.sh step 16p"
+  elif [ -n "$got" ] && ! _strih_jxs_rlimit_at_least "$got" "$STREAMER_RTPRIO"; then
+    echo "FAIL|(streamer-priority) the session that runs allows ${got}, wanted ${STREAMER_RTPRIO}: step 16p again, or when the computer starts"
+  else echo "OK|(streamer-priority) its engine may have a real-time priority up to ${STREAMER_RTPRIO}"; fi
   if [ -L "$home/.config/systemd/user/default.target.wants/streamer.target" ]; then echo "NOTE|(streamer-state) streamer is chosen on this box"
   else echo "NOTE|(streamer-state) OBS is chosen on this box"; fi
 }

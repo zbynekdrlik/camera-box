@@ -1,0 +1,56 @@
+name: operator-stick
+
+# issue 1780: the USB stick with Linux and Chrome for presenter's operator. Made and tried here, because it needs root
+# and a virtual computer. The stick is the artifact; packaging/operator-stick/README.md says how it gets onto one.
+on:
+  push:
+    branches: [dev]
+    paths: ['packaging/operator-stick/**', '.github/workflows/operator-stick.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: operator-stick-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  stick:
+    name: Make and try the stick
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends squashfs-tools gdisk dosfstools mtools qemu-system-x86 ovmf sshpass imagemagick zstd
+          sudo chmod 666 /dev/kvm
+      - name: Make it
+        run: sudo packaging/operator-stick/build.sh out
+      - name: Try it in a virtual computer
+        run: |
+          set -euo pipefail
+          sudo chown -R "$USER" out
+          python3 packaging/operator-stick/try.py out/operator-stick.img try
+      - name: Pictures of both starts
+        if: always()
+        run: |
+          set -euo pipefail
+          for f in try/*.ppm; do [ ! -e "$f" ] || convert "$f" "${f%.ppm}.png"; done
+          rm -f try/*.ppm try/*.img try/*.fd
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: operator-stick-try
+          path: try
+      - name: Pack it
+        run: zstd -T0 -10 --rm out/operator-stick.img && (cd out && sha256sum operator-stick.img.zst | tee operator-stick.img.zst.sha256)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: operator-stick
+          path: out
+          compression-level: 0
+          retention-days: 30

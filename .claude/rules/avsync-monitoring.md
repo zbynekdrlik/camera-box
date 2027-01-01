@@ -1,9 +1,5 @@
 ---
 paths:
-  - "scripts/avsync-watchdog.ps1"
-  - "scripts/avsync-vlc-monitor.ps1"
-  - "scripts/avsync-keepalive.ps1"
-  - "scripts/avsync-watchdog-install.sh"
   - "scripts/avsync_lineup.py"
   - "scripts/avsync-measure-dev2.sh"
   - "scripts/lib/avsync-measure.sh"
@@ -15,13 +11,11 @@ paths:
 
 # Stream-box avsync watchdog + VLC monitor + dev1 heartbeat alert (#812/#807)
 
-> The Linux stream-role twin of `avsync-vlc-monitor.ps1` (the operator hears the restreamer's local RTMP)
-> is `strih-stream-monitor.service`, provisioned by setup-strih (issue 1436):
-> `.claude/rules/stream-headphone-monitor.md`. Keep the two the same design: the encoded stream from the
-> restreamer, only while one runs.
+> The Windows loops of the old stream box (`avsync-watchdog.ps1`, `avsync-vlc-monitor.ps1`, `avsync-keepalive.ps1`)
+> went with issue 1599: the last Windows PC they ran on is gone. The operator's listening is
+> `strih-stream-monitor.service` (`.claude/rules/stream-headphone-monitor.md`), the measuring runs on dev2.
 
-Windows-side long-running loops on the stream box (10.77.9.204) that measure A/V sync and let an
-operator listen to the program audio, plus the dev1-side alert that watches both for silence.
+The measurement of sound against picture on dev2 and the alert on dev1 that watches it for silence.
 Distinct from `.claude/rules/imag-obs-supervision.md` (a DIFFERENT box, OBS process supervision,
 not a measurement/monitor pair) — the topology below generalizes that file's dev1-side-alerting
 principle to an arbitrary heartbeat FILE rather than a process/WebSocket probe.

@@ -81,9 +81,6 @@ fi
 #   strih-snv  -- the production strih and the fleet NTP master (ntp_server_mode on, upstream NTP).
 #   stream / resolume / imag -- the other OBS boxes (imag is `retired` in obs-fleet.sh today, so it
 #                drops out automatically and returns with a one-word flip there).
-#   resolume-snv -- role `audio` since 22.12.2026 (dstack#633, dsync#243): its dsync is pinned to the Dante card
-#                (`system.interface` Dante70), where the same grandmaster answers as DANTESYNC_AUDIO_GM_HOST;
-#                video-clock.lan is only its LAN address and is refused there.
 #   mediabox-besiedka-snv -- issue 1598: the SNV display media box (vstack's vdisplay), its address the
 #                MEDIABOX_LAN_IP of scripts/mediabox-boxes/. A display can be switched off, so `reach`:
 #                read while its ssh answers, never a failed gate while it is off. Every box file there
@@ -109,7 +106,7 @@ fi
 #                locked to the audio grandmaster. A notebook comes and goes, so `reach`: read only
 #                while its ssh answers, never a page while it is away. Login alexnb with the fleet
 #                default password. Owner (23.10.2026): "zaradil ho medzi udrziavanu flotilu dantesyncov".
-#   resolume-pp -- a rig PC like resolume-snv, so camera-box installs dsync there (issue 1695, dstack's
+#   resolume-pp -- a rig PC, so mediabox installs dsync there (issue 1695, dstack's
 #                decision of 27.12.2026; from 15.11. until then dsync did, issue 1487). dsync grades it
 #                (DSYNC_GRADED_NODES). It travels, so `reach`.
 # The /24 nets dev1 scans for a dantesync node OUTSIDE this table (scripts/dantesync_fleet_scan.py,
@@ -119,7 +116,6 @@ DANTESYNC_FLEET_SCAN_NETS="${DANTESYNC_FLEET_SCAN_NETS:-10.77.9 10.77.8 10.77.7 
 DANTESYNC_FLEET="${DANTESYNC_FLEET:-dev1|local|linux|video|local|-|
 strih-snv|obs:strih-snv|linux|ntp-master|obsfleet|-|
 stream-snv|obs:stream-snv|linux|video|obsfleet|-|
-resolume-snv|obs:resolume-snv|windows|audio|obsfleet|-|
 imag|obs:imag|linux|video|obsfleet|-|
 mediabox-besiedka-snv|10.77.9.27|linux|video|reach|-|
 mediabox-moderatori-snv|10.77.7.28|linux|audio|reach|-|
@@ -141,7 +137,7 @@ DSYNC_GRADED_NODES="${DSYNC_GRADED_NODES-alex-nb resolume-pp}"
 # address fact, issue 1584: its static address since 10.12.2026).
 # (The former DSYNC_SELF_UPGRADED_NODES middle state -- dsync upgrades, camera-box grades -- is gone:
 # its last nodes, mbc and fohabl, went to dsync completely.)
-DSYNC_FLEET_HANDED_OVER="${DSYNC_FLEET_HANDED_OVER-iem-snv.lan companion-snv.lan 10.77.7.32 10.77.7.30}"
+DSYNC_FLEET_HANDED_OVER="${DSYNC_FLEET_HANDED_OVER-songs-snv.lan iem-snv.lan companion-snv.lan 10.77.7.32 10.77.7.30}"
 
 # The audio-VLAN PTP grandmaster: an Audinate device, locked to the same clock as the video
 # grandmaster video-clock.lan (#1367 comment 5832526338). The leader is stage-rack-snv, always on, since

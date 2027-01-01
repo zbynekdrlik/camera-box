@@ -551,8 +551,6 @@ fn builders_enable_avahi_daemon_for_ndi_discovery() {
 //       expands to fill the disk on first boot — no manual setup-device.sh run required.
 //   15. Both image builders write a ≥512M /var/cache tmpfs line to fstab — matching the
 //       setup-device.sh provisioning path that already carries this line (#295).
-//   16. The fleet disk-space guard threshold decision (scripts/lib/disk-guard-thresholds.sh)
-//       is behaviorally correct: ≥80% triggers an alert, <80% does not.
 
 /// The two image builders that were MISSING the grow-root + 512M /var/cache. The setup-device.sh
 /// path already carries these; these tests extend coverage to the builders.
@@ -640,64 +638,6 @@ fn image_builders_size_var_cache_512m() {
             "{script} must not keep a hand-typed /var/cache tmpfs line (issue 1400): {literal:?}"
         );
     }
-}
-
-/// 16. The fleet disk-space guard's pure threshold function must be behaviourally correct.
-///     cam_disk_alert_needed(used_pct, threshold): returns 0 (alert) when used_pct ≥ threshold;
-///     returns 1 (ok) when used_pct < threshold. This is the ONLY logic that decides "alert or
-///     not" — unit-testing it prevents a threshold regression that would silence real alerts
-///     (the exact gap that allowed cam4 to reach 92%-full with no notification, #369).
-#[test]
-fn disk_guard_threshold_decision_correct() {
-    let thresholds_sh = manifest_dir().join("scripts/lib/disk-guard-thresholds.sh");
-    assert!(
-        thresholds_sh.exists(),
-        "scripts/lib/disk-guard-thresholds.sh must exist — it holds the pure threshold \
-         decision for the fleet disk-space guard (#369)"
-    );
-    // Helper: run bash and return "YES" or "NO"
-    let check = |used_pct: u8, threshold: u8| -> String {
-        let cmd = format!(
-            ". {path} && cam_disk_alert_needed {used} {thr} && echo YES || echo NO",
-            path = thresholds_sh.display(),
-            used = used_pct,
-            thr = threshold,
-        );
-        let out = std::process::Command::new("bash")
-            .arg("-c")
-            .arg(&cmd)
-            .output()
-            .expect("bash available");
-        String::from_utf8_lossy(&out.stdout).trim().to_string()
-    };
-
-    // Boundary: exactly at threshold → alert.
-    assert_eq!(
-        check(80, 80),
-        "YES",
-        "cam_disk_alert_needed(80, 80) must return 0 (alert) — at 80% exactly the threshold fires"
-    );
-    // One below threshold → no alert.
-    assert_eq!(
-        check(79, 80),
-        "NO",
-        "cam_disk_alert_needed(79, 80) must return 1 (ok) — below threshold, no alert"
-    );
-    // Well over threshold → alert.
-    assert_eq!(check(92, 80), "YES",
-        "cam_disk_alert_needed(92, 80) must return 0 (alert) — cam4 was 92%-full and must have alerted");
-    // At 0% → no alert.
-    assert_eq!(
-        check(0, 80),
-        "NO",
-        "cam_disk_alert_needed(0, 80) must return 1 (ok) — empty disk never alerts"
-    );
-    // Full disk (100%) → alert.
-    assert_eq!(
-        check(100, 80),
-        "YES",
-        "cam_disk_alert_needed(100, 80) must return 0 (alert) — full /var/cache must alert"
-    );
 }
 
 // ---------------------------------------------------------------------------------------------

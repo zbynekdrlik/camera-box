@@ -18,8 +18,7 @@ paths:
 
 `zbynekdrlik/obs` owns the forked OBS (its release workflow + `docs/HANDOVER.md`). camera-box pins a
 release, installs it on the Linux OBS boxes (every obs-fleet `linux-genlock` row with a fact file:
-strih-snv, stream-snv, strih-pp, stream-pp) and on the Windows OBS boxes (resolume-snv, and
-resolume-pp + grading-pp when home), and grades them against the pin. An OBS change goes to the obs
+strih-snv, stream-snv, strih-pp, stream-pp) and on the Windows OBS boxes (resolume-pp + grading-pp when home), and grades them against the pin. An OBS change goes to the obs
 project; camera-box moves the pin. There is no copy of the sources and no OBS build here since issue
 1599: a `vendor/obs-studio|distroav|obs-vban|av-sync-dock/…` path in a rule or a test is that path in the
 obs repository at the pinned tag (`obs_src::path` in Rust tests, `obs_src.path` in pytest: cargo's checkout).
@@ -70,7 +69,7 @@ obs repository at the pinned tag (`obs_src::path` in Rust tests, `obs_src.path` 
   - STEP 0 of a pinned box names the cached, sha-proved zip `<tree>/obs-release/<tag>/obs-windows-x64-<tag>.zip`
     (`fleet_win_bundle_source`): scp it to `C:\stage-genlock-<commit>`, check its sha256 on the box, `Expand-Archive`
     it there (the zip's root is the stage layout). The unzipped tree the plan verified is a mktemp dir, gone on exit.
-    Then the deploy `.ps1` and the `launch-obs-genlock.sh --box resolume-snv --force` `.ps1` run by `-File`
+    Then the deploy `.ps1` and the `launch-obs-genlock.sh --box resolume-pp --force` `.ps1` run by `-File`
     (resolume-snv on v0.4.28, 13.11.2026: every DLL byte-verified, one obs64 in session 1, `:8899` LOCKED).
   - A pin WITHOUT the two fields REFUSES every Windows box by name (`fleet_win_split` rc 3: "the pin
     carries no Windows zip"), in plan and execute mode, before any box is touched; it never falls back

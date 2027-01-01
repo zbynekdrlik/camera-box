@@ -81,9 +81,8 @@ class Dev1:
     def __init__(self, tmp_path):
         self.t = tmp_path
         (tmp_path / "bin").mkdir()
-        for name, body in {"ping": "exit 0", "timeout": "exit 0",
-                           "python3": 'case "$2" in notify) printf "%s\\n" "$*" >> "$NOTIFIED";; '
-                                      f'*) exec {sys.executable} "$@";; esac'}.items():
+        self.alerts = []
+        for name, body in {"ping": "exit 0", "timeout": "exit 0"}.items():
             p = tmp_path / "bin" / name
             p.write_text(f"#!/usr/bin/env bash\n{body}\n")
             p.chmod(0o755)
@@ -91,10 +90,10 @@ class Dev1:
     def run(self, nic, *args, boxes="stream-snv|192.0.2.4", **extra):
         body = self.t / "body.json"
         body.write_text(json.dumps({"obs_version": "1", **({"lan_nic": nic} if nic else {})}))
-        env = {**os.environ, "PATH": f"{self.t}/bin:{os.environ['PATH']}", "NOTIFIED": str(self.t / "sent"),
+        env = {**os.environ, "PATH": f"{self.t}/bin:{os.environ['PATH']}",
                "NETWORK_REACH_BOXES": boxes, "NETWORK_REACH_REPORT_ONLY_BOXES": "",
                "NETWORK_REACH_REFERENCE_HOSTS": "192.0.2.9",
-               "NETWORK_REACH_ALERT_STATE_DIR": str(self.t), "AIRULESET_NOTIFY": "notify.py", **extra}
+               "NETWORK_REACH_ALERT_STATE_DIR": str(self.t), **extra}
         fetch = self.t / "fetch.sh"
         fetch.write_text(f"#!/bin/sh\ncat {body}\n")
         fetch.chmod(0o755)
@@ -102,11 +101,11 @@ class Dev1:
         r = subprocess.run(["bash", str(_SCRIPTS / "network-reach-alert-watchdog.sh"), *args],
                            capture_output=True, text=True, timeout=60, env=env)
         assert r.returncode == 0, r.stderr
+        self.alerts += [ln for ln in r.stderr.splitlines() if "ALERT: 🚨" in ln]
         return r.stderr
 
     def sent(self):
-        p = self.t / "sent"
-        return p.read_text().splitlines() if p.exists() else []
+        return self.alerts
 
 
 def test_a_card_that_left_the_bus_is_paged_once(tmp_path):

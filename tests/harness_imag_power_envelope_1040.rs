@@ -666,11 +666,6 @@ fn dev1_alert_watchdog_reuses_the_shared_condition_and_throttle() {
         body.contains("obs_watchdog_alert_throttle"),
         "the watchdog must reuse the shared alert throttle (#391/#882), not a second one"
     );
-    // Fires the alert from dev1 (imag-nb has no airuleset checkout / Discord creds).
-    assert!(
-        body.contains("airuleset.py") || body.contains("$NOTIFY"),
-        "the watchdog fires airuleset.py notify from dev1"
-    );
 }
 
 #[test]

@@ -26,7 +26,7 @@ The load-bearing invariants the contract pins to this code (keep them honest):
   == `genlock_grid::per_second_floor` over a day. A sender stamping `k · interval_100ns` from 1970 walks 1 µs/s at 30 fps (4 µs/s at 60 — a
   whole frame in ~0.4 days); check SongPlayer + the cg OBS against contract §4.
 - **A locked 1:1 camera stamps + paces its TRACKED slot** (issue 1367 slice D2,
-  `vstack:av/capture/src/capture_phase.rs`, `.claude/rules/capture-phase-tracker.md`): the floor of the slot middle
+  `vstack:av/capture/src/capture_phase.rs`, `.claude/rules-reference/capture-phase-tracker.md`): the floor of the slot middle
   from the smoothed capture phase, up to 500 us after the smoothed capture instant and still before
   the emit instant, and the gate decides on that same slot (contract §4 + §5 say so). Seeding and
   over-rate cameras keep the raw capture stamp + poll-time gate.

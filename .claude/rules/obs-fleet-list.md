@@ -9,7 +9,6 @@ paths:
   - "scripts/obs-liveness-watchdog.sh"
   - "scripts/genlock-lock-alert-watchdog.sh"
   - "scripts/dantesync-clock-alert-watchdog.sh"
-  - "scripts/rig-restore-watchdog.sh"
 ---
 
 # OBS_FLEET — the ONE declared list of managed broadcast-OBS boxes (#1296)
@@ -119,8 +118,8 @@ The full text of this rule is in `.claude/rules-reference/obs-fleet-list.md`, wh
 
 - `scripts/version-integrity-gate.sh` has `--win-state-report-only NAME=FILE`: an informational row that never
   enters the pass/fail roll-up. Pinned by `tests/version_integrity_gate.rs`.
-- **A box without an OBS (issue 1647):** `OBS_FLEET_NO_OBS` (today resolume-snv) keeps its row and its PC facets
-  (network-reach, ndi-sender, win-baseline) and leaves every OBS facet; `obs_fleet_home_port` reads it home by
+- **A box without an OBS (issue 1647):** `OBS_FLEET_NO_OBS` (today songs-snv) keeps its row and its PC facets
+  (songs-snv: only ndi-sender, its PC is not ours) and leaves every OBS facet; `obs_fleet_home_port` reads it home by
   dsync 8898. `obs_fleet_facet_members` still lists it, like a retired box.
 
 ## The `retired` home-check state (issue 1316) — a box that is GONE but whose ROLE returns
@@ -152,7 +151,6 @@ lives on ONE fact line and every consumer reads it:
 |---|---|---|
 | strih-snv / stream-snv LAN | `STRIH_IP` in `scripts/strih-boxes/<box>.env` | its `OBS_FLEET` row (the issue-1361 loader refuses a mismatch) |
 | strih-snv / stream-snv Dante leg | `STRIH_PROGRAM_VBAN_LEG_ADDR` (`dhcp:<subnet>` or `static:<addr>/24`, `obs-vban-receive.md`) | none |
-| resolume-snv LAN + Dante | its `win_net_layout_declared` block (`scripts/lib/win-net-layout.sh`; the NDI allow-list derives from the LAN value) | its `OBS_FLEET` row once it dials an address (today `resolume.lan`) |
 | companion-snv | `STRIH_COMPANION_HOST` in both SNV fact files | each other (one value per venue) |
 | mbc (Dante) | its entry in `DSYNC_FLEET_HANDED_OVER` (`scripts/lib/dantesync-fleet.sh`) | none |
 | dev1 | none: the lease host is resolved from `dev1.local` (`scripts/lib/obs-box-lease-host.sh`) | |

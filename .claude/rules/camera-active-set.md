@@ -27,6 +27,11 @@ opened elsewhere cut at the switch schedule's start, where the frames before the
 every window, and the strih burn counter jump of that cut was charged as one real drop in every
 run (`tests/python/test_sweep_starts_at_source_1413.py`). Everything below is the history before it.
 
+**cam3 gets no test picture (owner 1.1.2027, issue 1599).** It stands under the stage, where no HDMI from cam2's splitter
+reaches it. It stays in the set (an event camera, and the wall's computer), but in TEST nobody may expect the QR on
+it: a check of the test picture iterates `camera_test_set` (`CAMERA_NO_TEST_PICTURE` in camera-set.sh), never
+`CAMERA_ACTIVE_SET`. Its capture then reads `health: bad` while no camera is on, which is no fault.
+
 **Rig layouts (issue 1569, rig-layout.md):** the default is READ from strih-snv.env (`_camera_set_home_cameras`;
 the five python mirrors through `scripts/camera_active_default.py`), so there is no literal to keep in step any
 more: `separate` = `cam2 cam3 cam5`, `joint` = `cam1 ... cam7`. A test that pins the `separate` default carries

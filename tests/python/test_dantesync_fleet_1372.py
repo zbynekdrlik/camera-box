@@ -78,7 +78,7 @@ def test_the_fleet_carries_every_dantesync_node_including_the_audio_vlan(tmp_pat
     # camera camera_resolve knows is a row; issue 1569 had left them out and cam2 stayed on an old dsync.
     cams = ["cam1", "cam2", "cam3", "cam4", "cam5", "cam6", "cam7"]
     assert names == [*cams, "dev1", "strih-snv",
-                     "stream-snv", "resolume-snv",
+                     "stream-snv",
                      "mediabox-besiedka-snv",  # issue 1598: the display media box
                      "mediabox-moderatori-snv",  # issue 1620: a media box on the audio VLAN
                      "strih-pp", "stream-pp", "resolume-pp", "alex-nb"]  # issue 1487: mbc, fohabl are dsync's
@@ -90,7 +90,6 @@ def test_the_fleet_carries_every_dantesync_node_including_the_audio_vlan(tmp_pat
     assert "FOHABL" not in _LIB.read_text()
     # OBS-box addresses come from obs-fleet.sh (never a second literal); strih-snv is the NTP master
     assert rows["strih-snv"] == f"strih-snv|{STRIH}|linux|ntp-master|obsfleet|-|"
-    assert rows["resolume-snv"] == "resolume-snv|resolume.lan|windows|audio|obsfleet|-|"   # dstack#633: PTP over its Dante card
     assert rows["dev1"] == "dev1|local|linux|video|local|-|"
     # issue 1487: the SNV IEM PC and the SNV Companion box are dsync's now (dsync grades + upgrades
     # both), so they are no rows here any more; DSYNC_FLEET_HANDED_OVER keeps the scan quiet on them.
@@ -127,8 +126,7 @@ def test_cameras_come_from_the_camera_resolve_walk_not_a_literal_range(tmp_path)
 
 
 def test_a_retired_obs_box_drops_out_and_returns_with_its_home_check(tmp_path):
-    base = f"strih-snv|{STRIH}|linux-genlock|always\nstream-snv|{STREAM}|windows-genlock|always\n" \
-           "resolume-snv|resolume.lan|windows-genlock|traveling\n"
+    base = f"strih-snv|{STRIH}|linux-genlock|always\nstream-snv|{STREAM}|windows-genlock|always\n"
     retired = _bash(tmp_path, "dantesync_fleet_names", OBS_FLEET=base + "imag|10.77.9.182|linux-genlock|retired")
     back = _bash(tmp_path, "dantesync_fleet_names", OBS_FLEET=base + "imag|10.77.9.182|linux-genlock|always")
     assert "imag" not in retired.stdout.split()
@@ -188,15 +186,15 @@ def test_version_gate_arms(tmp_path):
         "mediabox-besiedka-snv=op@10.77.9.27", "mediabox-moderatori-snv=op@10.77.7.28",
         "strih-pp=op@strih-pp.remote.lan", "stream-pp=op@stream-pp.remote.lan"]
     # issue 1462: stream-snv is a Linux box since 22.10.2026
-    assert out["W"].split() == ["resolume-snv=op@resolume.lan", "resolume-pp=op@resolume-pp.remote.lan",
+    assert out["W"].split() == ["resolume-pp=op@resolume-pp.remote.lan",
                                 "alex-nb=alexnb@10.77.7.109"]
     assert out["D"] == "dev1"
 
 
 def test_present_drops_an_away_traveling_box(tmp_path):
-    # OBS_FLEET_HOME pins who is home (the obs-fleet test seam): resolume away
+    # OBS_FLEET_HOME pins who is home (the obs-fleet test seam): resolume-pp away
     r = _bash(tmp_path, 'dantesync_fleet_spec win op --present', OBS_FLEET_HOME="strih-snv stream-snv alex-nb")
-    assert "resolume-snv" not in r.stdout
+    assert "resolume-pp" not in r.stdout
     assert "alex-nb=alexnb@10.77.7.109" in r.stdout
     r = _bash(tmp_path, 'dantesync_fleet_spec linux op --present', OBS_FLEET_HOME="strih-snv stream-snv")
     assert f"stream-snv=op@{STREAM}" in r.stdout
@@ -239,7 +237,7 @@ def test_role_grandmaster(tmp_path, monkeypatch):
 
 
 def test_the_audio_nodes_accept_the_leader_and_the_card_that_led_before(tmp_path):
-    """23.12.2026: the leader moved from the FOH card to stage-rack-snv and resolume-snv + the moderators' box ran
+    """23.12.2026: the leader moved from the FOH card to stage-rack-snv and the graphics PC + the moderators' box ran
     free, because their list held one address. An audio node names both, a video node its one host."""
     r = _bash(tmp_path, 'echo "A=[$(dantesync_fleet_role_gm_accept audio)]"; echo "V=[$(dantesync_fleet_role_gm_accept video)]"')
     assert "A=[10.77.7.16 10.77.7.10]" in r.stdout and "V=[video-clock.lan]" in r.stdout, r.stdout + r.stderr
@@ -345,7 +343,7 @@ def _run_drift(tmp_path, stub, *args, **env):
     fleet_file = tmp_path / "rig-fleet.txt"
     if not fleet_file.exists():
         fleet_file.write_text("")
-    full = {"DANTESYNC_CONFIG_DRIFT_FETCH_CMD": str(stub), "OBS_FLEET_HOME": "strih-snv stream-snv resolume-snv",
+    full = {"DANTESYNC_CONFIG_DRIFT_FETCH_CMD": str(stub), "OBS_FLEET_HOME": "strih-snv stream-snv",
             "DANTESYNC_FLEET_CRED_FILE": str(tmp_path / "none.env")}
     full.update(env)
     return subprocess.run(["bash", str(_DRIFT_SH), "--fleet-file", str(fleet_file), *args],
@@ -354,13 +352,9 @@ def _run_drift(tmp_path, stub, *args, **env):
 
 def test_orchestrator_reports_the_live_audio_drift(tmp_path):
     # issue 1487: alex-nb is graded by dsync; an empty DSYNC_GRADED_NODES grades it here again, against the live
-    # mbc capture. resolume-snv is an audio row too (dstack#633): pinned to its Dante card, it matches.
-    dante = json.loads((_FIX / "stream-snv.json").read_text())
-    dante["system"].update({"gm_allowlist": ["10.77.7.16", "10.77.7.10"], "interface": "Dante70"})
-    (tmp_path / "resolume.json").write_text(json.dumps(dante))
-    stub = _fetch_stub(tmp_path, {"alex-nb": "mbc.json", "stream-snv": "stream-snv.json",
-                                  "resolume-snv": tmp_path / "resolume.json", "strih-snv": "strih-snv.json"})
-    r = _run_drift(tmp_path, stub, OBS_FLEET_HOME="strih-snv stream-snv resolume-snv alex-nb", DSYNC_GRADED_NODES="")
+    # mbc capture.
+    stub = _fetch_stub(tmp_path, {"alex-nb": "mbc.json", "stream-snv": "stream-snv.json", "strih-snv": "strih-snv.json"})
+    r = _run_drift(tmp_path, stub, OBS_FLEET_HOME="strih-snv stream-snv alex-nb", DSYNC_GRADED_NODES="")
     assert r.returncode == 20, r.stdout + r.stderr
     assert "node=alex-nb role=audio verdict=DRIFT" in r.stdout
     assert "system.gm_allowlist: missing" in r.stdout
@@ -368,14 +362,14 @@ def test_orchestrator_reports_the_live_audio_drift(tmp_path):
     assert "node=mbc" not in r.stdout and "node=fohabl" not in r.stdout
     from rig_layout_tree_1569 import committed_off
     last = [c for c in ("cam7", "cam6") if c not in committed_off()][0]  # issue 1569: a camera left out is no node
-    for name in ("cam1", last, "dev1", "strih-snv", "stream-snv", "resolume-snv"):
+    for name in ("cam1", last, "dev1", "strih-snv", "stream-snv"):
         assert f"node={name} " in r.stdout and f"node={name} role=" in r.stdout
     for name in committed_off():  # issue 1588: a home reach row, skipped while away (OBS_FLEET_HOME pins it)
         assert f"node={name} role=video verdict=SKIPPED (unreachable" in r.stdout, name
 
 
 def test_orchestrator_clean_fleet_exits_0(tmp_path):
-    stub = _fetch_stub(tmp_path, {"stream-snv": "stream-snv.json", "resolume-snv": "stream-snv.json", "strih-snv": "strih-snv.json",
+    stub = _fetch_stub(tmp_path, {"stream-snv": "stream-snv.json", "strih-snv": "strih-snv.json",
                                   "alex-nb": "cam1.json"})
     r = _run_drift(tmp_path, stub, "--only", "cam1 stream-snv strih-snv")
     assert r.returncode == 0, r.stdout + r.stderr
@@ -391,11 +385,12 @@ def test_orchestrator_unread_node_is_unknown_not_clean(tmp_path):
 
 
 def test_orchestrator_skips_an_away_traveling_box_and_excludes_an_acked_one(tmp_path):
-    stub = _fetch_stub(tmp_path, {"stream-snv": "stream-snv.json", "resolume-snv": "mbc.json"})
+    stub = _fetch_stub(tmp_path, {"stream-snv": "stream-snv.json", "alex-nb": "mbc.json"})
     (tmp_path / "rig-fleet.txt").write_text("cam3:battery swap\n")
-    r = _run_drift(tmp_path, stub, "--only", "cam3 stream-snv resolume-snv", OBS_FLEET_HOME="strih-snv stream-snv")
+    r = _run_drift(tmp_path, stub, "--only", "cam3 stream-snv alex-nb", OBS_FLEET_HOME="strih-snv stream-snv",
+                   DSYNC_GRADED_NODES="")
     assert r.returncode == 0, r.stdout + r.stderr
-    assert "node=resolume-snv role=audio verdict=SKIPPED" in r.stdout
+    assert "node=alex-nb role=audio verdict=SKIPPED" in r.stdout
     assert "node=cam3 role=video verdict=EXCLUDED (acked offline: battery swap)" in r.stdout
 
 

@@ -83,8 +83,8 @@ def test_fleet_class_for_host_catches_every_alias_of_the_linux_strih(host):
 
 
 @pytest.mark.parametrize("host,want", [("resolume-pp.remote.lan", "windows-genlock"),
-                                       ("resolume.lan", "windows-genlock"),
-                                       ("RESOLUME.lan", "windows-genlock")])
+                                       ("songs-snv.lan", "windows-genlock"),
+                                       ("SONGS-SNV.lan", "windows-genlock")])
 def test_fleet_class_for_host_keeps_the_windows_boxes(host, want):
     r = _fleet(f'obs_fleet_class_for_host "{host}"')
     assert r.stdout == want, f"{host!r}: {r!r}"
@@ -104,7 +104,7 @@ def test_unknown_names_still_pass_and_ip_literals_are_never_resolved(tmp_path):
 
 @pytest.mark.parametrize("host,want", [
     (STRIH, "linux"), ("strih-snv.lan", "linux"), ("STRIH-SNV", "linux"),
-    ("strih.lan", "linux"), (STREAM, "linux"), ("resolume.lan", "windows"),
+    ("strih.lan", "linux"), (STREAM, "linux"), ("songs-snv.lan", "windows"),
     ("192.0.2.10", "windows"), ("", "windows"),
 ])
 def test_strih_platform_delegates_to_the_fleet_list(host, want):
@@ -154,16 +154,16 @@ def test_python_fleet_reader_matches_the_bash_table(monkeypatch):
     import obs_fleet_table as t
     monkeypatch.delenv("OBS_FLEET", raising=False)
     names = [row[0] for row in t.fleet_rows()]
-    r = _fleet('for n in strih-snv stream-snv imag resolume-snv; do obs_fleet_host "$n"; echo; done')
+    r = _fleet('for n in strih-snv stream-snv imag songs-snv; do obs_fleet_host "$n"; echo; done')
     assert names[:1] == ["strih-snv"] and "stream-snv" in names, names
-    assert [t.fleet_host(n) for n in ("strih-snv", "stream-snv", "imag", "resolume-snv")] == \
+    assert [t.fleet_host(n) for n in ("strih-snv", "stream-snv", "imag", "songs-snv")] == \
         r.stdout.splitlines(), "the python reader must read the SAME table as obs-fleet.sh"
 
     def stub(host):
         return STRIH if host == "strih.lan" else ""
 
     for host in ["strih-snv.lan", "STRIH-SNV", "strih.lan", STRIH, STREAM,
-                 "resolume.lan", "foo.example", "10.1.2.3", ""]:
+                 "songs-snv.lan", "foo.example", "10.1.2.3", ""]:
         bash = _fleet(f'obs_fleet_class_for_host "{host}"').stdout or None
         assert t.fleet_class_for_host(host, resolve=stub) == bash, (
             f"python/bash disagree on {host!r}")

@@ -25,7 +25,7 @@ ZIP = f"obs-windows-x64-{TAG}.zip"
 
 @pytest.fixture(autouse=True)
 def _the_windows_path_of_a_box_with_an_obs(monkeypatch):
-    """issue 1647: resolume-snv's own OBS is retired; these tests drive the Windows path every box with
+    """issue 1647: resolume-pp's own OBS is retired; these tests drive the Windows path every box with
     an OBS (resolume-pp, grading-pp) still takes, so they switch that fact off."""
     monkeypatch.setenv("OBS_FLEET_NO_OBS", "")
 
@@ -269,7 +269,7 @@ def test_plan_stages_the_pinned_zip_for_resolume_with_no_anchor_run(tmp_path):
     env = _release(tmp_path)
     r, tree = _bundle(tmp_path, env)
     assert r.returncode == 0, r.stderr
-    r = _deploy(tmp_path, env, "--plan", "--stage", str(tree), "--boxes", "resolume-snv")
+    r = _deploy(tmp_path, env, "--plan", "--stage", str(tree), "--boxes", "resolume-pp")
     assert r.returncode == 0, r.stdout + r.stderr
     out = r.stdout
     assert f"Write-MarkerAtomic (Join-Path $obsDir 'GENLOCK_BUILD_SHA.txt')  '{COMMIT}'" in out
@@ -287,7 +287,7 @@ def test_plan_with_a_stage_of_another_release_records_no_stats_pair(tmp_path):
     m = json.loads((tree / "BUNDLE_MANIFEST.json").read_text())
     m["release"]["obs_commit"] = "fff9999"
     (tree / "BUNDLE_MANIFEST.json").write_text(json.dumps(m))
-    r = _deploy(tmp_path, env, "--plan", "--stage", str(tree), "--boxes", "resolume-snv")
+    r = _deploy(tmp_path, env, "--plan", "--stage", str(tree), "--boxes", "resolume-pp")
     assert r.returncode == 0, r.stdout + r.stderr
     assert "@('4', 'output_stats=1')" not in r.stdout
     assert "stats ABI unknown at plan time" in r.stdout
@@ -295,11 +295,11 @@ def test_plan_with_a_stage_of_another_release_records_no_stats_pair(tmp_path):
 
 def test_a_fast_deploy_of_a_pinned_windows_box_is_refused(tmp_path):
     env = _release(tmp_path)
-    r = _deploy(tmp_path, env, "--plan", "--fast", "--stage", str(tmp_path), "--boxes", "resolume-snv")
+    r = _deploy(tmp_path, env, "--plan", "--fast", "--stage", str(tmp_path), "--boxes", "resolume-pp")
     assert r.returncode == 2, r.stdout + r.stderr
     assert "--fast" in r.stderr and "pinned obs release" in r.stderr, r.stderr
     r = _deploy(tmp_path, env, "--plan", "--fast", "--run-id", "R", "--sha", "ab12cd3", "--stage", str(tmp_path),
-                "--boxes", "imag,resolume-snv")
+                "--boxes", "imag,resolume-pp")
     assert r.returncode == 2 and "separately" in r.stderr, r.stdout + r.stderr
 
 
@@ -309,18 +309,18 @@ def test_a_mixed_imag_and_resolume_plan_gives_each_box_its_own_sha_and_pair(tmp_
     r, tree = _bundle(tmp_path, env)
     assert r.returncode == 0, r.stderr
     r = _deploy(tmp_path, env, "--plan", "--run-id", "R", "--sha", "ab12cd3", "--stage", str(tree),
-                "--boxes", "imag,resolume-snv")
+                "--boxes", "imag,resolume-pp")
     assert r.returncode == 0, r.stdout + r.stderr
     out = r.stdout
-    imag = out[out.index("box=imag"):out.index("box=resolume-snv")]
-    win = out[out.index("box=resolume-snv"):out.index("# fleet-deploy log line")]
+    imag = out[out.index("box=imag"):out.index("box=resolume-pp")]
+    win = out[out.index("box=resolume-pp"):out.index("# fleet-deploy log line")]
     log = out[out.index("# fleet-deploy log line"):]
-    assert "\tR\tab12cd3\timag\tfull" in log and f"\tobs-{TAG}\t{COMMIT}\tresolume-snv\tfull" in log, log
+    assert "\tR\tab12cd3\timag\tfull" in log and f"\tobs-{TAG}\t{COMMIT}\tresolume-pp\tfull" in log, log
     assert "genlock_write_markers \"$MARKER_DIR\" 'ab12cd3' 'ab12cd3' '' ''" in imag, imag
     assert "4:1" not in imag and COMMIT not in imag
     assert f"'GENLOCK_BUILD_SHA.txt')  '{COMMIT}'" in win and f"C:\\stage-genlock-{COMMIT}" in win
     assert "@('4', 'output_stats=1')" in win and ZIP in win and "ab12cd3" not in win
-    note = f"Windows boxes resolume-snv take the pinned obs release {TAG} ({COMMIT})"
+    note = f"Windows boxes resolume-pp take the pinned obs release {TAG} ({COMMIT})"
     assert note in out, "the plan says the Windows box ignores the anchor run"
 
 
@@ -355,7 +355,7 @@ def test_execute_warns_when_the_verified_manifest_records_no_stats_pair(tmp_path
             l = "OBS_RELEASE_WINDOWS_MANIFEST_SHA256=" + _sha(srv / "WINDOWS_MANIFEST.json")
         lines.append(l)
     pin.write_text("\n".join(lines) + "\n")
-    r = _deploy(tmp_path, env, "--boxes", "resolume-snv")
+    r = _deploy(tmp_path, env, "--boxes", "resolume-pp")
     assert r.returncode == 0, r.stdout + r.stderr
     assert "records no stats ABI pair" in r.stderr, r.stderr
     assert "stats ABI unknown at plan time" in r.stdout
@@ -363,7 +363,7 @@ def test_execute_warns_when_the_verified_manifest_records_no_stats_pair(tmp_path
 
 def test_execute_stages_the_verified_pinned_zip_and_never_asks_for_a_windows_genlock_run(tmp_path):
     env = _release(tmp_path)
-    r = _deploy(tmp_path, env, "--boxes", "resolume-snv")
+    r = _deploy(tmp_path, env, "--boxes", "resolume-pp")
     assert r.returncode == 0, r.stdout + r.stderr
     gh_log = (tmp_path / "gh.log").read_text() if (tmp_path / "gh.log").exists() else ""
     assert "windows-genlock" not in gh_log and "run download" not in gh_log, gh_log
@@ -371,14 +371,14 @@ def test_execute_stages_the_verified_pinned_zip_and_never_asks_for_a_windows_gen
     assert "@('4', 'output_stats=1')" in r.stdout
     log = (tmp_path / "home" / ".camera-box" / "genlock-fleet-deploy.log").read_text()
     fields = log.strip().split("\t")
-    assert fields[1:5] == [f"obs-{TAG}", COMMIT, "resolume-snv", "full"], log
+    assert fields[1:5] == [f"obs-{TAG}", COMMIT, "resolume-pp", "full"], log
 
 
 def test_execute_step0_names_the_cached_pinned_zip_never_the_removed_unzip_dir(tmp_path):
     """The unzipped tree lives in a mktemp dir the planner removes on exit: STEP 0 must name the
     cached, sha-proved zip (and its sha256 + Expand-Archive) that still exists when the operator acts."""
     env = _release(tmp_path)
-    r = _deploy(tmp_path, env, "--boxes", "resolume-snv")
+    r = _deploy(tmp_path, env, "--boxes", "resolume-pp")
     assert r.returncode == 0, r.stdout + r.stderr
     step0 = next(line for line in r.stdout.splitlines() if line.startswith("# STEP 0"))
     block = r.stdout[r.stdout.index(step0):r.stdout.index(step0) + 600]
@@ -393,7 +393,7 @@ def test_execute_step0_names_the_cached_pinned_zip_never_the_removed_unzip_dir(t
 def test_step0_names_the_box_stage_as_the_expand_target(tmp_path):
     """Review of the STEP 0 fix: the zip is expanded on the BOX, into C:\\stage-genlock-<commit>."""
     env = _release(tmp_path)
-    r = _deploy(tmp_path, env, "--boxes", "resolume-snv")
+    r = _deploy(tmp_path, env, "--boxes", "resolume-pp")
     assert r.returncode == 0, r.stdout + r.stderr
     step0 = next(line for line in r.stdout.splitlines() if line.startswith("# STEP 0"))
     block = r.stdout[r.stdout.index(step0):r.stdout.index(step0) + 700]
@@ -406,7 +406,7 @@ def test_plan_without_a_cached_zip_says_to_fetch_it_first(tmp_path):
     r, tree = _bundle(tmp_path, env)
     assert r.returncode == 0, r.stderr
     env = dict(env, OBS_RELEASE_CACHE=str(tmp_path / "empty-cache"))
-    r = _deploy(tmp_path, env, "--plan", "--stage", str(tree), "--boxes", "resolume-snv")
+    r = _deploy(tmp_path, env, "--plan", "--stage", str(tree), "--boxes", "resolume-pp")
     assert r.returncode == 0, r.stdout + r.stderr
     step0 = next(line for line in r.stdout.splitlines() if line.startswith("# STEP 0"))
     assert "is not cached yet" in step0 and "without --plan" in step0, step0
@@ -414,7 +414,7 @@ def test_plan_without_a_cached_zip_says_to_fetch_it_first(tmp_path):
 
 def test_execute_refuses_a_pinned_zip_that_does_not_verify_and_prints_no_program(tmp_path):
     env = _release(tmp_path, side="2" * 64)
-    r = _deploy(tmp_path, env, "--boxes", "resolume-snv")
+    r = _deploy(tmp_path, env, "--boxes", "resolume-pp")
     assert r.returncode == 3, r.stdout + r.stderr
     assert "build_windows" not in r.stdout and "Write-MarkerAtomic" not in r.stdout
     gh_log = (tmp_path / "gh.log").read_text() if (tmp_path / "gh.log").exists() else ""
@@ -427,12 +427,12 @@ def test_a_pin_without_the_windows_zip_refuses_every_windows_box_by_name(tmp_pat
     env = _release(tmp_path)
     pin = Path(env["OBS_RELEASE_PIN_FILE"])
     pin.write_text("".join(l + "\n" for l in pin.read_text().splitlines() if "WINDOWS" not in l))
-    for args in (("--boxes", "resolume-snv"),
-                 ("--run-id", "R", "--boxes", "imag,resolume-snv"),
-                 ("--plan", "--run-id", "R", "--sha", "ab12cd3", "--stage", str(tmp_path), "--boxes", "resolume-snv")):
+    for args in (("--boxes", "resolume-pp"),
+                 ("--run-id", "R", "--boxes", "imag,resolume-pp"),
+                 ("--plan", "--run-id", "R", "--sha", "ab12cd3", "--stage", str(tmp_path), "--boxes", "resolume-pp")):
         r = _deploy(tmp_path, env, *args)
         assert r.returncode == 3, (args, r.stdout + r.stderr)
-        assert "the pin carries no Windows zip" in r.stderr and "resolume-snv" in r.stderr, r.stderr
+        assert "the pin carries no Windows zip" in r.stderr and "resolume-pp" in r.stderr, r.stderr
         assert "Write-MarkerAtomic" not in r.stdout, r.stdout
     gh_log = (tmp_path / "gh.log").read_text() if (tmp_path / "gh.log").exists() else ""
     assert "windows-genlock" not in gh_log, gh_log

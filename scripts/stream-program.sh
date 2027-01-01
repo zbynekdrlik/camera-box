@@ -10,12 +10,14 @@
 # The broadcast is interrupted from the stop of one until the other sends. rc 0 = done and read back, 1 = not done
 # (what runs is said), 4 = OBS runs and its broadcast did not begin. The on/off of OBS on :8899 runs `stream-program obs` for people without a login (issue 1759).
 # OBS is switched through obs-rig, which keeps its "off" over a reboot (issue 1561).
-# Seams (tests): STREAM_PROGRAM_OBS_URL, STREAM_PROGRAM_URL, STREAM_PROGRAM_LIB, STREAM_PROGRAM_WAIT_S, STREAM_PROGRAM_STEADY_S; systemctl and
+# Restreamer of this box is told which of the two it is (issue 1779).
+# Seams (tests): STREAM_PROGRAM_OBS_URL, STREAM_PROGRAM_URL, STREAM_PROGRAM_RESTREAMER_URL, STREAM_PROGRAM_LIB, STREAM_PROGRAM_WAIT_S, STREAM_PROGRAM_STEADY_S; systemctl and
 # curl on PATH.
 set -euo pipefail
 
 OBS_URL="${STREAM_PROGRAM_OBS_URL:-http://127.0.0.1:8897}"
 URL="${STREAM_PROGRAM_URL:-http://127.0.0.1:8785}"
+RESTREAMER_URL="${STREAM_PROGRAM_RESTREAMER_URL:-http://127.0.0.1:8910}"
 WAIT_S="${STREAM_PROGRAM_WAIT_S:-40}"
 STEADY_S="${STREAM_PROGRAM_STEADY_S:-3}"
 LIB="${STREAM_PROGRAM_LIB:-/opt/camera-box}"   # obs_phase2.py, the obs-websocket client
@@ -104,12 +106,24 @@ obs_again() {
   wait_for "OBS broadcasts" obs_broadcasts || say "OBS runs WITHOUT the broadcast: press Start Streaming in OBS" >&2
 }
 
+# tell_restreamer obs|streamer -> Restreamer asks this program from now on. With the wrong one it takes the end of a
+# broadcast for an outage. The broadcast itself does not depend on it, so a failure is only said.
+tell_restreamer() {
+  local has
+  curl -fsS -m 5 -o /dev/null -X PATCH -H 'Content-Type: application/json' -d "{\"broadcast\":{\"app\":\"$1\"}}" \
+    "$RESTREAMER_URL/api/v1/config" 2>/dev/null || true
+  has="$(curl -fsS -m 5 "$RESTREAMER_URL/api/v1/config" 2>/dev/null \
+    | python3 -c 'import json, sys; print(json.load(sys.stdin)["broadcast"]["app"])' 2>/dev/null)" || has="no answer"
+  [ "$has" = "$1" ] || say "Restreamer did not take that $1 makes the broadcast (it says: $has); set it on its page" >&2
+}
+
 to_obs() {
   if ! user stop "$TARGET" || ! user disable --quiet "$TARGET" || ! wait_for "streamer has ended" streamer_gone; then
     say "streamer could not be ended; OBS is left as it is ($(word "$OBS"))" >&2; return 1
   fi
   obs_switch on || { say "obs-rig did not switch OBS on" >&2; return 1; }
-  wait_for "OBS runs" runs "$OBS"
+  wait_for "OBS runs" runs "$OBS" || return 1
+  tell_restreamer obs
 }
 
 to_streamer() {
@@ -121,6 +135,7 @@ to_streamer() {
   obs_switch off || { say "obs-rig did not switch OBS off; nothing else was changed" >&2; obs_again; return 1; }
   if wait_for "OBS has ended" gone "$OBS" && user enable --quiet "$TARGET" && user start "$TARGET" \
       && wait_for "streamer runs and answers" up; then
+    tell_restreamer streamer
     return 0
   fi
   say "streamer did not come up: back to OBS" >&2

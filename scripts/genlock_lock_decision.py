@@ -14,8 +14,8 @@ This module is the pure kernel of the dev1 watchdog that reads that facet from e
 when to page. No I/O, no ssh, no OBS, no MCP -- exhaustively unit-testable (pytest), the
 strih-nic-selfheal #1199 / ndi-halving #1203 python-mirror precedent, so the decision RED->GREENs
 LOCALLY under Tier-0 (#557 kills cargo). The orchestrator scripts/genlock-lock-alert-watchdog.sh
-curls the JSON, calls `analyze` here, and drives obs-watchdog-decision.sh's confirm/throttle +
-airuleset notify (--dedup-key genlock-lock-$box, #1206).
+curls the JSON, calls `analyze` here, and drives obs-watchdog-decision.sh's confirm/throttle;
+the result is printed.
 
 `decide()` is a byte-faithful Python MIRROR of vstack:rig/core/src/genlock_lock_state/decision.rs's `decide` (the Rust
 authority, itself C-vs-Rust parity-gated against GenlockLockState.hpp). The watchdog trusts the
@@ -299,7 +299,7 @@ def analyze(bundle_json_text, box_reachable):
 
 def _enrich_recent_event_reason(reason, facet):
     """#1299 Part 3: for a `recent_event` reason, append the top offending input's name so the
-    watchdog log line + Discord body read `recent_event:<name>` (an actionable page). The widget
+    watchdog log line reads `recent_event:<name>` (an actionable page). The widget
     carries the offender in the v3 `recent_event_inputs` list; when it is absent/empty (a v1/v2 line,
     or no offender) the bare `recent_event` token is returned unchanged — never `recent_event:` with
     an empty name. Any other reason is returned verbatim (a stray offender list never corrupts it)."""
@@ -319,7 +319,7 @@ def _enrich_recent_event_reason(reason, facet):
 
 def _enrich_audio_unexpected_reason(reason, facet):
     """#1303: for an `audio_unexpected` reason, append the offending input's name so the watchdog
-    log line + Discord body read `audio_unexpected:<name>` (an actionable page — WHICH source is
+    log line reads `audio_unexpected:<name>` (an actionable page — WHICH source is
     bleeding audio into a Dante-fed mix). The widget carries the offender in the v4
     `audio_unexpected_inputs` list; when it is absent/empty (a v1/v2/v3 line, or no offender) the
     bare `audio_unexpected` token is returned unchanged — never `audio_unexpected:` with an empty
@@ -340,7 +340,7 @@ def _enrich_audio_unexpected_reason(reason, facet):
 
 def _enrich_media_clock_reason(reason, facet):
     """Issue 1372 part D: for a `media_clock` reason, append the sub-kind so the watchdog log line +
-    Discord body read `media_clock:drift` or `media_clock:undisciplined` (the fix differs: a drifting
+    the alert reads `media_clock:drift` or `media_clock:undisciplined` (the fix differs: a drifting
     mixer vs a Windows clock that fell back to raw QPC). A pre-v7 line / a malformed facet returns the
     bare token; any other reason is returned verbatim."""
     if reason != R_MEDIA_CLOCK:

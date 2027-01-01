@@ -4,7 +4,7 @@ paths:
 ---
 
 **Issue 1367 slice D2 — on a stamp-driven stream** (`phase_lock=stamp` on the `#707 emit-1s`
-line, `.claude/rules/capture-phase-tracker.md`) the gate decides on the frame's tracked stamp slot,
+line, `.claude/rules-reference/capture-phase-tracker.md`) the gate decides on the frame's tracked stamp slot,
 not the poll wall clock. There a `#707 SKIPPED` line counts only missing slots nothing filled:
 a stamp jump of more than 8 slots past the last emitted one (a real CLOCK_REALTIME step, e.g. one
 42-slot line for 700 ms, or a device hole), the rest of a 5..8-slot gap beyond the 4 starvation

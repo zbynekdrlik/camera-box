@@ -1,26 +1,17 @@
-"""#1331 -- unit tests for the PURE dev2-measurer helpers (scripts/lib/avsync-measure.sh) + the
-retirement planner added to scripts/avsync-watchdog-install.sh + the dev2 installer's config
+"""#1331 -- unit tests for the PURE dev2-measurer helpers (scripts/lib/avsync-measure.sh) + the dev2 installer's config
 (scripts/avsync-dev2-install.sh, report-only sourcing).
 
 Same `run_sourced` bash-sourcing convention as tests/rig_mode.rs / test_cam2_painter_wall_clock_1312.py.
 The measurer moved OFF the stream box onto dev2, but the heartbeat CONTRACT + the ffmpeg encode
-params are byte-identical to avsync-watchdog.ps1 -- these tests pin that.
+params are the ones the stream box used -- these tests pin that.
 """
 
 import pathlib
 import subprocess
-# issue 1584: stream-snv's address is read from its fact (the SNV renumber), never typed here.
-from snv_facts_1584 import STREAM_SNV  # noqa: E402
 
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
 _HOME = str(pathlib.Path.home())
-# issue 1474: the stream box is the Linux stream-snv on the real fleet and the Windows planner
-# refuses it by class; the Windows program is pinned on a fleet whose stream box is Windows.
-WIN_STREAM_FLEET = ("strih-snv|10.77.9.202|linux-genlock|always\n"
-                    f"stream-snv|{STREAM_SNV}|windows-genlock|always\n"
-                    "resolume-snv|resolume.lan|windows-genlock|traveling")
 _MEASURE_LIB = _ROOT / "scripts" / "lib" / "avsync-measure.sh"
-_WATCHDOG_INSTALL = _ROOT / "scripts" / "avsync-watchdog-install.sh"
 _DEV2_INSTALL = _ROOT / "scripts" / "avsync-dev2-install.sh"
 
 
@@ -173,30 +164,6 @@ def test_heartbeat_record_is_epoch_tab_status():
     assert out == "1700000000\tmeasured: db=-5.4 x"
 
 
-# ── retirement planner in avsync-watchdog-install.sh ─────────────────────────
-
-
-def test_disable_stream_tasks_cmds_lists_all_three():
-    out = _source(_WATCHDOG_INSTALL, "avsync_disable_stream_tasks_cmds")
-    lines = [l for l in out.splitlines() if l.strip()]
-    assert len(lines) == 3
-    for task in ("avsync-watchdog", "avsync-keepalive", "avsync-vlc-monitor"):
-        assert any(f"/TN {task} /DISABLE" in l for l in lines), f"missing DISABLE for {task}"
-    # never DELETE -- the tasks can be re-enabled if the dev2 measurer is unavailable.
-    assert "/Delete" not in out
-
-
-def test_retire_mode_prints_disable_plan():
-    proc = subprocess.run(
-        ["bash", str(_WATCHDOG_INSTALL), "--retire"],
-        env={"PATH": "/usr/bin:/bin", "HOME": _HOME, "OBS_FLEET": WIN_STREAM_FLEET},
-        capture_output=True, text=True,
-    )
-    assert proc.returncode == 0, proc.stderr
-    assert "schtasks /Change /TN avsync-watchdog /DISABLE" in proc.stdout
-    assert "dev2" in proc.stdout
-
-
 # ── dev2 installer config (report-only sourcing) ─────────────────────────────
 
 
@@ -225,38 +192,7 @@ def test_dev2_install_pip_deps_are_the_two_syncnet_only_ones():
     assert deps == {"scenedetect", "python_speech_features"}, deps
 
 
-# ── #1331 review 🔴: the dev2 measurer must NOT emit Discord (delivery is the dev1 watchdogs' job) ─
 _MEASURER = _ROOT / "scripts" / "avsync-measure-dev2.sh"
-
-
-def test_measurer_neutralizes_av_sync_measure_discord_delivery():
-    # av_sync_measure.py's DEFAULT delivery (deliver_alert -> airuleset.py notify, on |offset| >=
-    # threshold) would make dev2 PING DISCORD ITSELF -- a duplicate of the dev1 watchdog alert.
-    # The measurer must point AIRULESET_NOTIFY at a neutralizing (empty) script, defaulting to
-    # /dev/null, and must NEVER pass --webhook (the raw-webhook path).
-    src = _MEASURER.read_text()
-    assert 'MEASURE_NOTIFY_BIN="${AVSYNC_MEASURE_NOTIFY_BIN:-/dev/null}"' in src, \
-        "MEASURE_NOTIFY_BIN must default to a neutralizing /dev/null"
-    assert 'AIRULESET_NOTIFY="$MEASURE_NOTIFY_BIN"' in src, \
-        "the av_sync_measure.py call must run with AIRULESET_NOTIFY pointed at the neutralizing bin"
-    assert "--webhook" not in src, "the dev2 measurer must never pass --webhook (raw Discord POST)"
-
-
-def test_measurer_notify_bin_default_is_dev_null():
-    # Prove the DEFAULT resolves to /dev/null (a genuine no-op), not the real airuleset.py.
-    out = _source(_MEASURER, 'printf "%s" "$MEASURE_NOTIFY_BIN"')
-    assert out == "/dev/null"
-
-
-def test_neutralized_notify_path_is_a_real_noop():
-    # `python3 /dev/null notify --body X --dedup-key Y` must exit 0 and print nothing -- the exact
-    # invocation av_sync_measure.py's notify_airuleset builds when AIRULESET_NOTIFY=/dev/null.
-    proc = subprocess.run(
-        ["python3", "/dev/null", "notify", "--body", "x", "--dedup-key", "k"],
-        env={"PATH": "/usr/bin:/bin", "HOME": _HOME}, capture_output=True, text=True,
-    )
-    assert proc.returncode == 0
-    assert proc.stdout == "" and proc.stderr == ""
 
 
 # ── #1331 verified-A/V report: the per-day durable log (builders + the dev2 append) ──────────────

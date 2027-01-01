@@ -34,27 +34,20 @@ production-critical dev1 watchdog class (umbrella **#1308**).
   to dBFS (clamped floor), print `meter_present=` + `peak_db=`. **No recording, no disk, no rig
   mutation.** Exit code = box-reachable (0 = WS connected). Mirrors obs_phase2's op-1/op-5 handshake.
 - `scripts/measurement-audio-alert-watchdog.sh` — I/O + orchestration only, reusing (never
-  re-implementing): `obs-watchdog-decision.sh` (2-pass `obs_watchdog_confirm` + the ONE #1308
-  `watchdog_notify_key` time-bucket helper), `obs-fleet.sh` (`obs_fleet_host stream`),
+  re-implementing): `obs-watchdog-decision.sh` (2-pass `obs_watchdog_confirm`), `obs-fleet.sh` (`obs_fleet_host stream`),
   `rig-mode-state.sh` (`rig_mode_from_painter_snapshot` — the #1290 EVENT gate),
   `audio-presence-preflight.sh` (the threshold).
 
-## The production page for missing program audio (issue 1495, owner 8.11.2026)
+## The check for missing program audio in a production (issue 1495, owner 8.11.2026)
 
-On 8.11.2026 stream-snv lost program audio for 58 min (the USB VBAN NIC vanished). This watchdog read
-`peak_db=-100.0` from 08:41, but its `measurement-audio-stream-*` keys are suppressed by the owner's
-notify policy, and in EVENT mode the TEST arm does not look at all. Owner ruling: only a
-production-stopping outage reaches his phone, through airuleset's `page:` class (one per check per
-10 min).
+On 8.11.2026 stream-snv lost program audio for 58 min (the USB VBAN NIC vanished), and in EVENT mode the TEST arm
+does not look at all. The check prints only (issue 1778); dcontroller tells people.
 - **The production arm runs in EVERY rig mode, before the EVENT gate.** The meter probe now also prints
   `stream_active=` (`GetStreamStatus.outputActive`, our own op-7 response read past the meter events;
   no answer = empty = not streaming). `measurement_audio_decision.py production` → `page=PAGE` iff the
   box answered, it streams, `mbc` is in the meter and its peak is under
   `PROGRAM_DIGITAL_SILENCE_DB` (-90 dB: the meter floor is -100, a live program never sits that low for
-  a 2 s window). Confirmed over 2 passes (state key `program`), then
-  `--dedup-key page:stream-snv-program-audio:<watchdog_notify_key bucket>` (airuleset ignores the
-  suffix after the check name and keeps its own 10-min window). Recovery = one machine-channel line.
-- Never route a diagnostic onto `page:`: it is the one class the owner always receives.
+  a 2 s window). Confirmed over 2 passes (state key `program`). Recovery = one printed line.
 - Tests: `tests/python/test_program_audio_page_1495.py` (the pure decision + the watchdog's EVENT arm
   through the fetch seam and a stub `sshpass` printing a no-painter cam2 snapshot).
 
@@ -114,11 +107,6 @@ dev1 (`tests/python/test_measurement_marker_1553.py`).
   re-ping), even though the check is only meaningful in TEST. `rig_mode_probe` is ONE cam2 ssh,
   `timeout` INSIDE `sshpass` (so a driver test's `sshpass()` function stub stays hermetic — never
   `timeout sshpass …`, `.claude/rules/win-ssh-vs-mcp.md`/#1290).
-- **Production-critical TIME-BUCKETED re-ping** (owner ruling #1308): the `--dedup-key` is
-  `measurement-audio-stream-<floor(now/REPING_INTERVAL_S)>` via the shared `watchdog_notify_key` on the
-  notify line (the #1206 sweep `test_production_critical_watchdogs_actually_bucket_their_inline_key`
-  requires the helper literally there). Allowlisted in `test_notify_dedup_key_sweep_1206.py`; recovery
-  stays ONE machine-channel log line (#1206).
 - **The decodability probe exists (issue 1324):** the `[4b3/8]` step decodes the mbc QPSK marker
   from a short probe recording (`marker-decodability-preflight.sh` + `qpsk_probe_decision.rs`). It is
   the only pollution test; this between-run watchdog stays a level check (SILENT vs PRESENT).
@@ -131,8 +119,7 @@ dev1 (`tests/python/test_measurement_marker_1553.py`).
 
 ## Verification (worktree lane)
 
-`python3 -m pytest tests/python/test_measurement_audio_decision_1310.py` (the pure decision + CLI) +
-`tests/python/test_notify_dedup_key_sweep_1206.py` (the allowlist + bucketed-key sweep); `bash -n` +
+`python3 -m pytest tests/python/test_measurement_audio_decision_1310.py` (the pure decision + CLI); `bash -n` +
 `shellcheck -S warning scripts/measurement-audio-alert-watchdog.sh`; `cargo fmt --all --check`. A
 worktree-isolated lane may be blocked from a `bash -c '…source…'` / PATH-stub dry-run (#1265) — the
 SUPERVISOR runs the sourced-lib dry-run driver + the `tests/harness_audio_presence_preflight.rs`
