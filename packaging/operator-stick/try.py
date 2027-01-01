@@ -20,8 +20,8 @@ STICK, DISK, VARS = OUT / "stick.img", OUT / "own-disk.img", OUT / "vars.fd"
 PAGE = b"""<!doctype html><title>operator</title><body style="background:#264;color:#fff;font:40px sans-serif">
 <p id=t>operator page</p><script>
 const before = localStorage.getItem('kept'); localStorage.setItem('kept', 'yes');
-fetch('/seen', {method: 'POST', body: JSON.stringify({before, w: innerWidth, h: innerHeight, dpr: devicePixelRatio,
-  sw: screen.width, sh: screen.height, agent: navigator.userAgent})});
+setTimeout(() => fetch('/seen', {method: 'POST', body: JSON.stringify({before, w: innerWidth, h: innerHeight, dpr: devicePixelRatio,
+  sw: screen.width, sh: screen.height, agent: navigator.userAgent})}), 3000);  // the window manager fills the screen first
 </script>"""
 seen = []
 
@@ -129,6 +129,10 @@ def main():
     settings = OUT / "settings.txt"
     settings.write_text("URL=http://10.0.2.2:8000/\nKEYBOARD=sk,us\nSCALE=auto\n")
     run("mcopy", "-o", "-i", f"{STICK}@@1M", settings, "::operator/settings.txt")
+    grub = OUT / "grub.cfg"  # the journal on the serial port, for the log of a start that fails
+    grub.write_text((pathlib.Path(__file__).parent / "grub.cfg").read_text().replace(
+        "boot=stick", "boot=stick console=ttyS0 systemd.journald.forward_to_console=1"))
+    run("mcopy", "-o", "-i", f"{STICK}@@1M", grub, "::EFI/ubuntu/grub.cfg")
     # The computer's own disk: a system partition and a swap, both of which an ordinary Linux would like to use.
     with open(DISK, "wb") as f:
         f.truncate(1 << 30)

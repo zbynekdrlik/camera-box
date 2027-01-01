@@ -7,9 +7,10 @@ M=/run/operator-data; HOME_DIR=/home/newlevel; SUM=/run/operator-keep.sum; PACK=
 mkdir -p "$M"
 exec 9>/run/operator-keep.lock; flock 9
 sum() {
-  (cd "$HOME_DIR/chrome" 2>/dev/null && find Default -type f \
+  ([ -d "$HOME_DIR/chrome/Default" ] || exit 0; cd "$HOME_DIR/chrome"; find Default -type f \
     \( -path 'Default/Local Storage/*' -o -path 'Default/IndexedDB/*' -o -path 'Default/Cookies' -o -path 'Default/Network/Cookies' \
-       -o -name 'Login Data' \) -print0 | sort -z | xargs -0r sha256sum; sha256sum /etc/ssh/ssh_host_*) | sha256sum
+       -o -name 'Login Data' \) -print0 | sort -z | xargs -0r sha256sum) 2>/dev/null | sha256sum
+  cat /etc/ssh/ssh_host_*_key.pub 2>/dev/null | sha256sum || true
 }
 case "${1:-}" in
   load)
@@ -20,7 +21,7 @@ case "${1:-}" in
     # The lock names the computer and the process of the last start.
     rm -f "$HOME_DIR"/chrome/Singleton*
     sum > "$SUM"
-    ssh-keygen -A
+    [ -s /etc/ssh/ssh_host_ed25519_key ] || { ssh-keygen -A; echo "new keys, to be kept" > "$SUM"; }
     ;;
   save)
     new="$(sum)"
