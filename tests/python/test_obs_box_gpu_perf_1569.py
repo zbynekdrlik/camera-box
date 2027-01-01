@@ -448,9 +448,10 @@ def test_the_unit_never_retries_exit_2_and_bounds_other_restarts():
 # --- the user-side PowerMizer script (run by strih-obs-start.sh) -------------------------------------------
 
 def _user(w, extra=None):
-    nvs = w["tmp"] / "nvs.txt"
-    before = nvs.read_text()
+    nvs, vrr = w["tmp"] / "nvs.txt", w["tmp"] / "vrr.txt"
+    before, vrr_before = nvs.read_text(), vrr.read_text()
     assert _install(w).returncode == 0
+    vrr.write_text(vrr_before)
     nvs.write_text(before)   # the install applied PowerMizer to the live X session: start the script from the world's value
     full = {k: v for k, v in os.environ.items() if k not in LEAKY}
     full["PATH"] = "%s:%s" % (w["bin"], full["PATH"])
