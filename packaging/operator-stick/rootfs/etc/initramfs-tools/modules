@@ -1,0 +1,9 @@
+# What the stick needs to find itself and to lay memory over the read-only system.
+usb_storage
+uas
+vfat
+nls_cp437
+nls_iso8859_1
+squashfs
+overlay
+loop

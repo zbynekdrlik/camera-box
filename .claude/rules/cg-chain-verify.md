@@ -46,7 +46,7 @@ parity fixture values whose text order differs from their number order.
 ## Shallow-latched inputs (issue 1302) — a TOOL-ONLY rule on top of the replica
 
 **The problem it fixes.** A shallow N==1 input is held at a latched depth D by design (issue 1367,
-`.claude/rules/genlock-n1-pin-derived-depth.md`). Its audit line carries `shallow_depth=` D. The
+`.claude/rules-reference/genlock-n1-pin-derived-depth.md`). Its audit line carries `shallow_depth=` D. The
 strih-snv `CG-obs` sits at a 3 ms pin. Its `ts_head_skew_ms` (`wall_now - head stamp`) therefore
 reads about D × interval: 100 ms at D=3 on the 30 fps canvas. The absolute 20 ms bar FAILed every
 window of a correctly latched input.

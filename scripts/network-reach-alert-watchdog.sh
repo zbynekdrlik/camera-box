@@ -8,14 +8,13 @@
 #
 # WHY (#1001, live 2026-08-06 07:57-10:51 ~50 min + recurrence 2026-08-13): strih's optical NIC died
 # and the box fell fully off the network -- no DHCP, ARP INCOMPLETE, OBS-WS + ssh + win-strih MCP all
-# dead -- while stream's `NDI 2ME PGM` silently held the last frozen frame the whole time. NO Discord
+# dead -- while stream's `NDI 2ME PGM` silently held the last frozen frame the whole time. NO
 # alert fired. Every existing watchdog probes a box it assumes is UP: obs-liveness (#391) polls OBS-WS
 # GetStats (no WS on a dead box -> its own "no probe output = nothing to decide" short-circuit),
 # obs-session (#979) "by design does NOT alert on unreachability", imag-obs/imag-power/optical-chain
 # ssh INTO the box first. So a dead NIC / powered-off box / unplugged cable is nobody's job. The
 # reachability question can only be answered by a prober that is UP while the target is DOWN -- dev1,
-# which sits on the same rig LAN and already hosts every dev1-side alert timer + the airuleset
-# checkout + Discord credentials (the SAME topology as imag-obs-alert-watchdog.sh #882 /
+# which sits on the same rig LAN (the SAME topology as imag-obs-alert-watchdog.sh #882 /
 # imag-power-envelope-alert-watchdog.sh #1040 / optical-chain-alert-watchdog.sh #860).
 #
 # A DEV1 systemd --user timer probes strih + stream (their fleet rows) from dev1 with a
@@ -66,34 +65,12 @@ case "${1:-}" in
 esac
 
 # -- config (all env-overridable) ---------------------------------------------------------------
-# The boxes to watch, as "name|ip" pairs (space-separated). strih/stream are permanent PAGING boxes;
-# resolume (#811) is a TRAVELING CG box (RESOLUME-SNV) monitored here as a REPORT-ONLY node (see
-# below) so it is watched without false-paging while powered off/away between events. Default
-# DERIVED from the ONE declared fleet list (scripts/lib/obs-fleet.sh, #1296): strih, stream AND
-# resolume. The fleet list carries resolume's HOST as the HOSTNAME `resolume.lan` (not a pinned IP):
-# it currently resolves to one event-LAN DHCP address (DHCP -- may drift, and collides with `bridge`, an
-# ACTIVE box, in targets.md) -- harmless for a report-only node: a wrong/colliding IP may LOG a
-# FALSE reachable (e.g. bridge answering at .201 while resolume is off) or a false unreachable, but
-# NEVER pages while report-only. Always confirm box identity with `getent hosts resolume.lan` + its
-# OBS profile (rig-state-inspection.md §2) before ever relying on it as a paging node.
+# The boxes to watch, as "name|ip" pairs (space-separated), from the one fleet list.
 BOXES="${NETWORK_REACH_BOXES:-$(obs_fleet_boxes network-reach)}"
 # Report-only boxes (space-separated NAMES): probed + classified + logged + per-box state-tracked
 # exactly like any other, but they NEVER page (no alert, no recovery ping) -- for a TRAVELING box
-# whose absence is the NORMAL state (resolume, #811). net_reach_box_is_report_only (lib) is the pure test.
-# #1296: resolume is PROMOTED from report-only to a PAGING node automatically, ONLY while
-# obs_fleet_is_home resolume holds (it resolves AND its OBS-WS :4455 answers -- the honest "home +
-# serving" signal; RESOLUME-SNV carries no dantesync so the ticket's :8898 example is inert). When
-# away, it STAYS report-only exactly as before #1296, so its normal absence never pages. The
-# obs_fleet_is_home probe is computed ONLY when NETWORK_REACH_REPORT_ONLY_BOXES is UNSET, so an
-# explicit env override (tests, or a supervisor forcing a state) wins byte-compatibly AND keeps the
-# offline tests offline (no live probe).
-if [ -z "${NETWORK_REACH_REPORT_ONLY_BOXES+set}" ]; then
-  _nr_report_only_default="resolume-snv"
-  if obs_fleet_is_home resolume-snv; then _nr_report_only_default=""; fi
-  REPORT_ONLY_BOXES="$_nr_report_only_default"
-else
-  REPORT_ONLY_BOXES="$NETWORK_REACH_REPORT_ONLY_BOXES"
-fi
+# whose absence is the NORMAL state (#811; none today). net_reach_box_is_report_only (lib) is the pure test.
+REPORT_ONLY_BOXES="${NETWORK_REACH_REPORT_ONLY_BOXES:-}"
 OBS_WS_PORT="${NETWORK_REACH_OBS_WS_PORT:-4455}"       # OBS WebSocket, live on both OBS boxes
 BUNDLE_PORT="${NETWORK_REACH_BUNDLE_PORT:-8899}"       # bundle-state HTTP, on strih/stream only (#650)
 # Reference rig nodes that share the rig's network fate (cam1 cam2 imag-nb) -- the dev1-side-outage
@@ -115,7 +92,6 @@ TCP_TIMEOUT="${NETWORK_REACH_TCP_TIMEOUT:-4}"          # per TCP connect (s)
 CONFIRM_THRESHOLD="${NETWORK_REACH_ALERT_CONFIRM_THRESHOLD:-2}"
 ALERT_THROTTLE_PASSES="${NETWORK_REACH_ALERT_THROTTLE_PASSES:-12}"   # ~1h at the 5-min cadence
 
-NOTIFY="${AIRULESET_NOTIFY:-$HOME/devel/airuleset/airuleset.py}"
 REPO_SLUG="${NETWORK_REACH_ALERT_REPO:-zbynekdrlik/mediabox}"
 
 STATE_DIR="${NETWORK_REACH_ALERT_STATE_DIR:-${XDG_RUNTIME_DIR:-/tmp}}"
@@ -182,7 +158,7 @@ handle_box() {
         if [ "$DRY_RUN" -eq 1 ]; then
           log "[dry-run] WOULD send recovery: $box reachable again"
         else
-          log "RECOVERY: $box reachable again -- machine-channel only (#1206: recovery is not a phone ping)"
+          log "RECOVERY: $box reachable again -- machine-channel only"
         fi
         write_state_field "alerted_${box}" 0
       fi
@@ -219,7 +195,7 @@ handle_box() {
     local p_s="DOWN" w_s="DOWN"
     [ "$ping_ok" = "1" ] && p_s="up"
     [ "$ws_ok" = "1" ] && w_s="up"
-    log "[report-only] $box CONFIRMED unreachable (ping $p_s, OBS-WS:$OBS_WS_PORT $w_s; :$BUNDLE_PORT not probed for a report-only box) -- traveling box (#811), NOT paging. Verify manually via ops SKILL resolume-snv."
+    log "[report-only] $box CONFIRMED unreachable (ping $p_s, OBS-WS:$OBS_WS_PORT $w_s; :$BUNDLE_PORT not probed for a report-only box) -- traveling box (#811), NOT paging."
     return 0
   fi
 
@@ -243,11 +219,7 @@ handle_box() {
     return 0
   fi
   if [ "${alert_now:-0}" = "1" ]; then
-    log "ALERT: firing Discord notification for $box unreachable"
-    python3 "$NOTIFY" notify --body \
-      "🚨 nedostupný box ($REPO_SLUG): **$box** ($ip) je NEDOSTUPNÝ z dev1. ${detail}. Potvrdené počas ${CONFIRM_THRESHOLD} po sebe idúcich kontrol. Pravdepodobne mŕtvy NIC / vypnutý box / odpojený kábel — OBS-WS aj ssh aj MCP sú tmavé. Potrebný fyzický zásah — skontroluj box fyzicky (napájanie, sieťový kábel)." \
-      --dedup-key "$(watchdog_notify_key "network-reach-$box" "$(date +%s)")" \
-      >/dev/null 2>&1 || log "ALERT: airuleset.py notify failed (non-fatal)"
+    log "ALERT: 🚨 nedostupný box ($REPO_SLUG): **$box** ($ip) je NEDOSTUPNÝ z dev1. ${detail}. Potvrdené počas ${CONFIRM_THRESHOLD} po sebe idúcich kontrol. Pravdepodobne mŕtvy NIC / vypnutý box / odpojený kábel — OBS-WS aj ssh aj MCP sú tmavé. Potrebný fyzický zásah — skontroluj box fyzicky (napájanie, sieťový kábel)."
   else
     log "ALERT: suppressed by throttle (pass ${prior_passes}/${ALERT_THROTTLE_PASSES})"
   fi
@@ -272,10 +244,7 @@ check_nic() {
     log "$box: $event drop not paged (report_only=$report_only dry_run=$DRY_RUN)"
     return 0
   fi
-  python3 "$NOTIFY" notify --body \
-    "🚨 výpadok siete ($REPO_SLUG): **$box** ($ip): $what, od poslednej kontroly pred ~5 min. Karta: ${cur#* }. Počas výpadku nešiel obraz ani zvuk. Skontroluj kábel, port a adaptér." \
-    --dedup-key "$(watchdog_notify_key "network-nic-$box" "$(date +%s)")" \
-    >/dev/null 2>&1 || log "ALERT: airuleset.py notify failed (non-fatal)"
+  log "ALERT: 🚨 výpadok siete ($REPO_SLUG): **$box** ($ip): $what, od poslednej kontroly pred ~5 min. Karta: ${cur#* }. Počas výpadku nešiel obraz ani zvuk. Skontroluj kábel, port a adaptér."
 }
 
 main() {
@@ -292,7 +261,7 @@ main() {
     ronly+=("$ro")
     local p w b
     p="$(probe_ping "$ip")"; w="$(probe_tcp "$ip" "$OBS_WS_PORT")"
-    # A report-only box (resolume) has no bundle-state :8899 server -- skip that probe (it would only
+    # A report-only box has no bundle-state :8899 server -- skip that probe (it would only
     # ever read a meaningless "down"); classify it on ping OR :4455 only (#811).
     if [ "$ro" = "1" ]; then b=0; else b="$(probe_tcp "$ip" "$BUNDLE_PORT")"; fi
     pings+=("$p"); wss+=("$w"); bundles+=("$b")

@@ -183,7 +183,7 @@ full E2E, on a Linux stream box exactly as on Windows.
   runs the Linux path (the delete proven by the probe file being gone).
 
 - **Between E2E runs (issue 1474 item 3):** the obs-session watchdog's facet is strih-snv +
-  stream-snv + resolume-snv and it picks the probe by class: a linux-genlock box gets the `[0/8]`
+  stream-snv and it picks the probe by class: a linux-genlock box gets the `[0/8]`
   Linux check (`strih-obs.service` over plain ssh + the bounded obs-websocket round-trip, split into
   `strih_linux_visibility_probe` / `strih_linux_visibility_ws_ok`), never PowerShell. A dead
   obs-websocket stays obs-liveness's page (one outage, one page); this watchdog pages only OBS
@@ -191,8 +191,7 @@ full E2E, on a Linux stream box exactly as on Windows.
   strih-obs.service` recovery (`.claude/rules/obs-fleet-list.md`). The
   `win-baseline` facet keeps only its windows-genlock rows, so stream-snv is out of the Windows
   baseline (`tests/python/test_obs_session_linux_1474.py`).
-- **The Windows planners (issue 1474 item 4):** `launch-obs-genlock.sh`, `obs-self-heal-install.sh`
-  and `avsync-watchdog-install.sh` refuse a linux-genlock box through `obs_fleet_refuse_linux_target`
+- **The Windows planners (issue 1474 item 4):** `launch-obs-genlock.sh` refuses a linux-genlock box through `obs_fleet_refuse_linux_target`
   (exit 2), `fleet_box_mcp` names no win-* MCP for a linux-genlock row, and the fleet deploy's execute
   arm prints no Windows paste-program for a box that took the setup-strih arm. Their suites run the
   Windows programs on a Windows-stream `OBS_FLEET` override

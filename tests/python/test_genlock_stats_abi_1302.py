@@ -45,11 +45,11 @@ FLEET = SCRIPTS / "deploy-genlock-fleet.sh"
 SETUP_IMAG = SCRIPTS / "setup-imag.sh"
 SETUP_STRIH = SCRIPTS / "setup-strih.sh"
 OBS_H = obs_src.path("vendor/obs-studio/libobs/obs.h")
-BOXES = ["stream-snv", "resolume-snv"]
+BOXES = ["stream-snv", "resolume-pp"]
 
 @pytest.fixture(autouse=True)
 def _the_windows_path_of_a_box_with_an_obs(monkeypatch):
-    """issue 1647: resolume-snv's own OBS is retired; these tests drive the Windows path every box with
+    """issue 1647: resolume-pp's own OBS is retired; these tests drive the Windows path every box with
     an OBS (resolume-pp, grading-pp) still takes, so they switch that fact off."""
     monkeypatch.setenv("OBS_FLEET_NO_OBS", "")
 
@@ -358,7 +358,7 @@ def test_plan_full_with_an_unreadable_abi_removes_the_marker_1302(tmp_path):
 
 
 @pytest.mark.parametrize("mode", ["full", "fast"])
-@pytest.mark.parametrize("boxes", ["resolume-snv", "imag,resolume-snv"])
+@pytest.mark.parametrize("boxes", ["resolume-pp", "imag,resolume-pp"])
 def test_plan_of_a_windows_box_without_the_pinned_zip_is_refused_never_a_vendor_build_1505(tmp_path, mode, boxes):
     """issue 1505: the vendor obs.h path no longer reaches a Windows box -- the pin without its zip refuses it."""
     r = _plan(tmp_path, mode, _head_sha(), boxes)
@@ -498,7 +498,7 @@ def test_the_clear_before_the_copy_is_fail_closed_1302(tmp_path, state, rc):
         assert marker.exists()
 
 
-@pytest.mark.parametrize("boxes,want", [("stream-snv", "0"), ("resolume-snv", "1"), ("imag,resolume-snv", "1"),
+@pytest.mark.parametrize("boxes,want", [("stream-snv", "0"), ("resolume-pp", "1"), ("imag,resolume-pp", "1"),
                                         ("strih-snv,stream-snv", "0"), ("strih-snv", "0"), ("imag", "0"),
                                         ("strih-snv,imag", "0"), ("", "0"), ("strih", "0")])
 def test_the_per_box_table_names_the_windows_boxes_1302(boxes, want):

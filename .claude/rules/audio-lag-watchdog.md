@@ -108,14 +108,6 @@ already DETECTS a dead OBS, so no fault is missed (at most a duplicate alert). A
 log-mtime supplement (same box clock, no foreign-clock comparison) would close the duplicate cleanly
 later; it is deliberately out of this ticket's "while the log kept advancing" scope.
 
-## #1206 notify discipline + ships DISABLED
-
-ALERT carries a STABLE `--dedup-key "audio-lag-$box"` (no per-pass component — a growing lag EDITS
-the one card instead of re-pinging); recovery is `log`-only / machine-channel, never a ✅ phone ping.
-`tests/python/test_notify_dedup_key_sweep_1206.py` auto-discovers this script and enforces both.
-Units are committed but NOT enabled — install/verify/enable per
-`systemd/audio-lag-alert-watchdog.README.md` (the supervisor's step).
-
 ## Verify
 
 `python3 -m pytest tests/python/test_audio_lag_*.py` (the #1226 facet/decision/CLI + the #1231

@@ -434,8 +434,7 @@ jobs:
           '{"wedged":true}' | ./dist-win/obs-self-heal-gate.exe
           $selfHealExit = $LASTEXITCODE
           if ($selfHealExit -ne 2) { throw "obs-self-heal-gate.exe: expected exit 2 on a payload missing required fields, got $selfHealExit" }
-          # #411: the exact JSON shape scripts/obs-self-heal-install.sh's PowerShell sends
-          # (tests/obs_self_heal_install.rs holds these lines): a healthy pass, then a confirmed wedge.
+          # #411: the JSON shape of a caller's pass: a healthy pass, then a confirmed wedge.
           $healthy = '{"confirm_count":0,"last_attempt_epoch_s":null,"recovery_in_progress":false,"wedged":false,"now_epoch_s":1700000000,"threshold":null,"min_interval_s":null,"stale_lock_s":null}'
           $out = $healthy | ./dist-win/obs-self-heal-gate.exe
           $code = $LASTEXITCODE

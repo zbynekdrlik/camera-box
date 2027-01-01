@@ -203,7 +203,7 @@ def _stub_bin(tmp_path, versions):
 
 
 _HOSTS = (["10.77.9.6%d" % n for n in (2, 3, 5)] + ["10.76.9.6%d" % n for n in (1, 4, 6, 7)]
-          + [STRIH, STREAM, "resolume.lan",
+          + [STRIH, STREAM,
              "strih-pp.remote.lan", "stream-pp.remote.lan", "resolume-pp.remote.lan"])
 
 
@@ -214,14 +214,14 @@ def _gate(tmp_path, versions, home):
     env = _env(PATH=f"{b}:/usr/bin:/bin", OBS_FLEET_HOME=home, DANTESYNC_FLEET_CRED_FILE=str(tmp_path / "none.env"),
                DANTESYNC_VERSION_GATE_SSH_PASS="pw", DANTESYNC_TRAY_EXPECTED_SHA="a" * 64,
                DANTESYNC_NEWEST_RELEASE=_PIN, DANTESYNC_FLEET_SCAN_CMD="/bin/true")
-    for n in ("STREAM", "RESOLUME", "IEM_SNV", "RESOLUME_PP"):
+    for n in ("STREAM", "IEM_SNV", "RESOLUME_PP"):
         env[f"DANTESYNC_TRAY_SHA_{n}"] = "a" * 64
     return subprocess.run(["bash", str(_GATE), "--pin", _PIN, "--fleet-file", str(fleet), "--fleet"],
                           capture_output=True, text=True, env=env)
 
 
 def test_version_gate_reads_a_reachable_pp_camera_at_its_pp_address(tmp_path):
-    r = _gate(tmp_path, {h: _PIN for h in _HOSTS}, "strih-snv stream-snv resolume-snv cam7")
+    r = _gate(tmp_path, {h: _PIN for h in _HOSTS}, "strih-snv stream-snv cam7")
     assert r.returncode == 0, r.stdout + r.stderr
     assert "  cam7 " in r.stdout and "  cam7 SKIPPED" not in r.stdout, r.stdout
     for name in ("cam1", "cam4", "cam6"):
@@ -231,20 +231,20 @@ def test_version_gate_reads_a_reachable_pp_camera_at_its_pp_address(tmp_path):
     dials = (tmp_path / "dials.log").read_text().split()
     assert "root@10.76.9.67" in dials
     assert not any(d.endswith(("@10.77.9.61", "@10.77.9.64", "@10.77.9.66", "@10.77.9.67")) for d in dials)
-    # cam2 cam3 cam5 cam7 + dev1 + 3 SNV OBS boxes (issue 1487: no iem/companion, no mbc/fohabl)
-    assert "GATE PASS — 8 box(es)" in r.stdout
+    # cam2 cam3 cam5 cam7 + dev1 + 2 SNV OBS boxes (issue 1487: no iem/companion, no mbc/fohabl)
+    assert "GATE PASS — 7 box(es)" in r.stdout
 
 
 def test_version_gate_drifts_on_a_stale_pp_camera(tmp_path):
     v = {h: _PIN for h in _HOSTS}
     v["10.76.9.67"] = "1.8.10"
-    r = _gate(tmp_path, v, "strih-snv stream-snv resolume-snv cam7")
+    r = _gate(tmp_path, v, "strih-snv stream-snv cam7")
     assert r.returncode == 20, r.stdout + r.stderr
     assert "cam7" in r.stdout and "1.8.10" in r.stdout
 
 
 def test_version_gate_never_fails_on_the_pp_cameras_while_they_are_away(tmp_path):
-    r = _gate(tmp_path, {h: _PIN for h in _HOSTS}, "strih-snv stream-snv resolume-snv")
+    r = _gate(tmp_path, {h: _PIN for h in _HOSTS}, "strih-snv stream-snv")
     assert r.returncode == 0, r.stdout + r.stderr
     for name in PP_CAMS:
         assert f"  {name} SKIPPED (unreachable" in r.stdout, r.stdout
@@ -260,7 +260,7 @@ def _source_upgrade(tmp_path, body, **env):
 def test_upgrade_verifies_a_pp_camera_against_the_pp_grandmaster_and_skips_it_while_away(tmp_path):
     r = _source_upgrade(tmp_path, 'echo "P=[$(dantesync_gate_env_for cam7)]"; echo "S=[$(dantesync_gate_env_for cam3)]";'
                                   ' for n in cam1 cam7 cam3; do dantesync_skip_away_traveling "$n" && echo "$n=skip" || echo "$n=roll"; done',
-                        OBS_FLEET_HOME="strih-snv stream-snv resolume-snv cam7 strih-pp")
+                        OBS_FLEET_HOME="strih-snv stream-snv cam7 strih-pp")
     assert f"P=[RIG_GRANDMASTER_IP={PP_GM_IP}]" in r.stdout and "S=[]" in r.stdout, r.stdout + r.stderr
     assert "cam1=skip" in r.stdout and "cam7=roll" in r.stdout and "cam3=roll" in r.stdout
 
@@ -270,7 +270,7 @@ def test_a_pp_camera_waits_for_its_time_server_before_a_dsync_roll(tmp_path):
     verify failed after 12 min and the old binary went back, every 90 min of the night."""
     r = _source_upgrade(tmp_path, 'for n in cam7 stream-pp strih-pp cam3; do why="$(dantesync_skip_why "$n")" '
                                   '&& echo "$n=skip:$why" || echo "$n=roll"; done',
-                        OBS_FLEET_HOME="strih-snv stream-snv resolume-snv cam7 stream-pp")
+                        OBS_FLEET_HOME="strih-snv stream-snv cam7 stream-pp")
     assert "cam7=skip:its time server strih-pp is off" in r.stdout, r.stdout + r.stderr
     assert "stream-pp=skip:its time server strih-pp is off" in r.stdout, r.stdout
     assert "strih-pp=skip:traveling box away or unreachable" in r.stdout and "cam3=roll" in r.stdout, r.stdout
@@ -326,5 +326,5 @@ def test_watchdog_grades_a_pp_camera_at_its_pp_address_against_the_pp_grandmaste
 def test_watchdog_pages_a_pp_camera_on_the_snv_grandmaster_with_the_pp_remedy(tmp_path):
     err = _watchdog(tmp_path, {"10.76.9.67": "10.77.9.230"}, "cam7", DANTE_CLOCK_CAM_NODES="")
     assert "cam7 (10.76.9.67): reachable=1 verdict=NO_CLOCK reason=wrong_gm" in err, err
-    assert "WOULD alert" in err and "dante-clock-cam7-" in err
+    assert any("WOULD alert" in line and "cam7" in line for line in err.splitlines()), err
     assert f"grandmaster miesta pp ({PP_GM_IP})" in err, err

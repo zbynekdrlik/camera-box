@@ -60,7 +60,7 @@ def test_the_handed_over_nodes_are_no_rows_and_the_graded_one_stays(tmp_path):
 def test_the_defaults_of_the_dsync_lists(tmp_path):
     r = _bash(tmp_path, 'printf "%s|%s|%s" "${DSYNC_SELF_UPGRADED_NODES-unset}" "$DSYNC_GRADED_NODES" '
                         '"$DSYNC_FLEET_HANDED_OVER"')
-    assert r.stdout == ("unset|alex-nb resolume-pp|iem-snv.lan companion-snv.lan 10.77.7.32 10.77.7.30"), r.stderr
+    assert r.stdout == ("unset|alex-nb resolume-pp|songs-snv.lan iem-snv.lan companion-snv.lan 10.77.7.32 10.77.7.30"), r.stderr
 
 
 def test_the_self_upgraded_mechanism_is_gone_with_its_consumers(tmp_path):
@@ -178,11 +178,11 @@ def _stub_bin(tmp_path, versions):
     return b
 
 
-_HOSTS = ["10.77.9.6%d" % n for n in (2, 3, 5)] + ["10.77.9.202", STREAM_SNV, "resolume.lan",
+_HOSTS = ["10.77.9.6%d" % n for n in (2, 3, 5)] + ["10.77.9.202", STREAM_SNV,
                                                    "10.77.7.32", "10.77.7.30", "strih-pp.remote.lan",
                                                    "resolume-pp.remote.lan", "10.77.7.109"]
 _DSYNC_OWNED = ("10.77.7.32", "10.77.7.30")
-_HOME = "strih-snv stream-snv resolume-snv strih-pp resolume-pp alex-nb"  # strih-pp: resolume-pp's time server
+_HOME = "strih-snv stream-snv strih-pp resolume-pp alex-nb"  # strih-pp: resolume-pp's time server
 
 
 def test_the_upgrader_still_rolls_alex_nb_and_never_the_nodes_dsync_owns(tmp_path):
@@ -213,7 +213,7 @@ def test_the_version_gate_still_pins_alex_nb_and_never_the_nodes_dsync_owns(tmp_
     env = _env(PATH=f"{b}:/usr/bin:/bin", OBS_FLEET_HOME=_HOME, DANTESYNC_FLEET_CRED_FILE=str(tmp_path / "none.env"),
                DANTESYNC_VERSION_GATE_SSH_PASS="pw", DANTESYNC_TRAY_EXPECTED_SHA="a" * 64,
                DANTESYNC_NEWEST_RELEASE=_PIN, DANTESYNC_FLEET_SCAN_CMD="/bin/true")
-    for n in ("RESOLUME_SNV", "RESOLUME_PP", "ALEX_NB"):
+    for n in ("RESOLUME_PP", "ALEX_NB"):
         env[f"DANTESYNC_TRAY_SHA_{n}"] = "a" * 64
     r = subprocess.run(["bash", str(_GATE), "--pin", _PIN, "--fleet-file", str(fleet), "--fleet"],
                        capture_output=True, text=True, env=env)

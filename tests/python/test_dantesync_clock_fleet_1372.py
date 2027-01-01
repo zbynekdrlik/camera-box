@@ -55,7 +55,7 @@ def test_roster_defaults_come_from_the_dantesync_fleet():
     # issue 1413: the CAM arm is the HOME venue's cameras (strih-snv.env STRIH_CAMERAS); the Poprad
     # cameras are `reach` rows, watched once through the REACH arm (test_dantesync_fleet_pp_cams_1413.py).
     assert _source_var("DANTE_CLOCK_CAM_NODES") == "cam2 cam3 cam5"
-    assert _source_var("DANTE_CLOCK_OBS_NODES") == "strih-snv stream-snv resolume-snv"
+    assert _source_var("DANTE_CLOCK_OBS_NODES") == "strih-snv stream-snv"
     # issue 1487: iem-snv + companion-snv, then mbc + fohabl (15.11.2026) are dsync's -- no fixed node left
     assert _source_var("DANTE_CLOCK_FIXED_NODES") == ""
     assert _source_var("DANTE_CLOCK_FIXED_NODES", DANTESYNC_FLEET=_AUDIO_TABLE) == "audiopc1 audiopc2"
@@ -131,7 +131,7 @@ def test_an_audio_node_on_the_wrong_grandmaster_pages_with_the_audio_remedy(tmp_
     err = _run_dry(tmp_path, {"10.77.7.31": _status(VIDEO_GM), "10.77.7.32": _status(AUDIO_GM)},
                    DANTESYNC_FLEET=_AUDIO_TABLE)
     assert "audiopc1 (10.77.7.31): reachable=1 verdict=NO_CLOCK reason=wrong_gm" in err, err
-    assert "WOULD alert" in err and "dante-clock-audiopc1-" in err
+    assert any("WOULD alert" in line and "audiopc1" in line for line in err.splitlines()), err
     assert "audio grandmaster na audio VLAN (10.77.7.16 10.77.7.10" in err
     assert "audiopc2 (10.77.7.32): reachable=1 verdict=OK" in err
 

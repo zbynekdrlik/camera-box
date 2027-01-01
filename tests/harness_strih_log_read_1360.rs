@@ -2,8 +2,7 @@
 //! shared by the helpers that read the strih OBS log: `qr-align.sh` (the #1161 floor-aware
 //! arrival audit), `genlock-settle.sh` (`[4j/8settle]`), `mv-reverify-escalate.sh` →
 //! `frozen-cam-received.sh` (`[4c/8]` received= liveness), `ndi-cadence-heal.sh` (the cleanup
-//! cadence verify), and the MV-fps pair (`mv-fps-preflight.sh` + `mv-fps-alert-watchdog.sh`, the
-//! reader side of `mv-fps-health.sh`).
+//! cadence verify).
 //!
 //! Root cause: each helper grew its own Windows-only reader (PowerShell `Get-Content`/`gc` of the
 //! newest `$env:APPDATA\obs-studio\logs\*.txt`) before the M4 cut-over moved the strih role to
@@ -22,7 +21,7 @@ use std::path::PathBuf;
 use std::process::Command;
 #[path = "support/snv_facts.rs"]
 mod snv_facts;
-use snv_facts::{snv, strih_snv};
+use snv_facts::strih_snv;
 
 fn manifest_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -126,21 +125,6 @@ const LIB: &str = r#". "$R/scripts/lib/strih-log-read.sh""#;
 // ---------------------------------------------------------------------------------------------
 // (a) the shared lib itself
 // ---------------------------------------------------------------------------------------------
-
-#[test]
-fn strih_log_os_resolves_linux_for_strih_lx_and_win_otherwise_1360() {
-    let strih = strih_snv();
-    let o = run_case(&format!(
-        "{LIB}\na=\"$(strih_log_os {strih})\"\nb=\"$(strih_log_os 10.77.9.99)\"\n\
-         c=\"$(STRIH_PLATFORM=linux strih_log_os 10.0.0.1)\"\necho \"OS:$a,$b,$c\""
-    ));
-    assert_done(&o, "strih_log_os");
-    assert!(
-        has_line(&o.stdout, "OS:linux,win,linux"),
-        "strih_log_os must map strih_platform onto the os-token vocabulary (linux|win): {}",
-        o.stdout
-    );
-}
 
 #[test]
 fn since_line_mark_with_a_leading_zero_is_decimal_1360() {
@@ -283,35 +267,5 @@ fn tail_count_is_numeric_clamped_before_the_remote_command_1360() {
             && o.stdout.contains(r#"wc -l < "$F""#),
         "the Linux reads target the newest ~/.config/obs-studio/logs/*.txt, quoted: {}",
         o.stdout
-    );
-}
-
-#[test]
-fn mv_fps_watchdog_strih_token_resolves_the_platform_1360() {
-    let o = run_case(&snv(
-        "set --\n. \"$R/scripts/mv-fps-alert-watchdog.sh\"\necho \"BOXES=$MV_FPS_BOXES\"\n\
-         echo 'P<<'\nprobe_mv_log @STRIH_SNV@ strih\necho '>>P'",
-    ));
-    assert_done(&o, "mv-fps watchdog");
-    assert!(
-        o.stdout.contains(&snv("BOXES=strih|@STRIH_SNV@|strih")),
-        "the watchdog default must name strih with the platform-resolved `strih` os token: {}",
-        o.stdout
-    );
-    assert!(
-        o.stdout.contains("MVFPS_LOGID:2026-09-23 09-23-36.txt")
-            && o.stdout.contains("rendered_fps=29.97"),
-        "the watchdog must read the strih-snv log (identity line + tail) on a Linux strih: {}",
-        o.stdout
-    );
-    assert!(
-        o.log.contains("-o UserKnownHostsFile=/dev/null"),
-        "the watchdog's strih-snv read must not trust a stale known_hosts key (password auth): {}",
-        o.log
-    );
-    assert!(
-        !o.log.contains("EncodedCommand"),
-        "a Linux strih must never be read the PowerShell way: {}",
-        o.log
     );
 }

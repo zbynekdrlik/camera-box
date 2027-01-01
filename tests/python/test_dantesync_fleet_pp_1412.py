@@ -50,7 +50,7 @@ _spec.loader.exec_module(df)
 PP_GM = re.search(r"^STRIH_DANTE_GM=(.+)$", _STRIH_PP_ENV.read_text(), re.MULTILINE).group(1)
 # issue 1553: the address dev1 grades PP against (dev1 resolves video-clock.lan to the SNV clock)
 PP_GM_IP = re.search(r"^STRIH_DANTE_GM_ADDR=(.+)$", _STRIH_PP_ENV.read_text(), re.MULTILINE).group(1)
-PP_HOME = "strih-snv stream-snv resolume-snv strih-pp stream-pp resolume-pp"
+PP_HOME = "strih-snv stream-snv strih-pp stream-pp resolume-pp"
 _CLEAN_PREFIXES = ("DANTESYNC_", "OBS_FLEET", "RIG_GRANDMASTER", "CAMBOX_OFFLINE_ACK", "WIN_SSH_USER",
                    "DANTE_CLOCK_")
 
@@ -114,7 +114,7 @@ def test_the_pp_rows_reach_the_python_twin_byte_identically(tmp_path, monkeypatc
 def test_strih_pp_and_stream_pp_read_their_address_from_obs_fleet(tmp_path):
     """No second literal: a renamed obs-fleet host moves the dantesync row with it."""
     obs = (f"strih-snv|{STRIH}|linux-genlock|always\nstream-snv|{STREAM}|windows-genlock|always\n"
-           "imag|10.77.9.182|linux-genlock|retired\nresolume-snv|resolume.lan|windows-genlock|traveling\n"
+           "imag|10.77.9.182|linux-genlock|retired\n"
            "strih-pp|strih-pp.example|linux-genlock|traveling\nstream-pp|10.1.2.3|linux-genlock|traveling")
     r = _bash(tmp_path, 'echo "S=$(dantesync_fleet_field strih-pp addr)"; echo "T=$(dantesync_fleet_field stream-pp addr)"',
               OBS_FLEET=obs)
@@ -244,7 +244,7 @@ def test_present_drops_an_unreachable_pp_node_from_every_arm(tmp_path):
             'echo "W=$(dantesync_fleet_spec win op --present)"\n'
             'echo "AL=$(dantesync_fleet_spec linux op)"\n'
             'echo "AW=$(dantesync_fleet_spec win op)"\n')
-    r = _bash(tmp_path, body, OBS_FLEET_HOME="strih-snv stream-snv resolume-snv stream-pp")
+    r = _bash(tmp_path, body, OBS_FLEET_HOME="strih-snv stream-snv stream-pp")
     out = dict(ln.split("=", 1) for ln in r.stdout.splitlines())
     assert "stream-pp=op@stream-pp.remote.lan" in out["L"].split()
     assert "strih-pp=op@strih-pp.remote.lan" not in out["L"].split()
@@ -262,7 +262,7 @@ def test_the_pp_nodes_are_never_fixed_or_obsfleet_nodes(tmp_path):
                         ' echo "R=$(dantesync_fleet_names homegate=reach)"; echo "M=$(dantesync_fleet_master_names)"')
     out = dict(ln.split("=", 1) for ln in r.stdout.splitlines())
     assert out["F"] == ""  # issue 1487: iem-snv + companion-snv, and since 15.11.2026 mbc + fohabl, are dsync's
-    assert out["O"] == "strih-snv stream-snv resolume-snv"
+    assert out["O"] == "strih-snv stream-snv"
     # issue 1413: the Poprad camboxes are `reach` rows too (test_dantesync_fleet_pp_cams_1413.py)
     assert out["R"] == "cam1 cam4 cam6 cam7 mediabox-besiedka-snv mediabox-moderatori-snv strih-pp stream-pp resolume-pp alex-nb"  # issue 1695
     assert out["M"] == "strih-snv strih-pp"
@@ -287,7 +287,7 @@ def _stub_bin(tmp_path, versions):
 
 
 _PIN = re.search(r'DANTESYNC_VERSION_PIN="\$\{DANTESYNC_VERSION_PIN:-([0-9.]+)\}"', _GATE.read_text()).group(1)
-_HOSTS = ["10.77.9.6%d" % n for n in range(1, 8)] + [STRIH, STREAM, "resolume.lan",
+_HOSTS = ["10.77.9.6%d" % n for n in range(1, 8)] + [STRIH, STREAM,
                                                    "strih-pp.remote.lan", "stream-pp.remote.lan", "resolume-pp.remote.lan"]
 
 
@@ -300,7 +300,7 @@ def _gate(tmp_path, versions, home):
     env = _env(PATH=f"{b}:/usr/bin:/bin", OBS_FLEET_HOME=home, DANTESYNC_FLEET_CRED_FILE=str(tmp_path / "none.env"),
                DANTESYNC_VERSION_GATE_SSH_PASS="pw", DANTESYNC_TRAY_EXPECTED_SHA="a" * 64,
                DANTESYNC_NEWEST_RELEASE=_PIN, DANTESYNC_FLEET_SCAN_CMD="/bin/true")
-    for n in ("STREAM", "RESOLUME", "IEM_SNV", "RESOLUME_PP"):
+    for n in ("STREAM", "IEM_SNV", "RESOLUME_PP"):
         env[f"DANTESYNC_TRAY_SHA_{n}"] = "a" * 64
     return subprocess.run(["bash", str(_GATE), "--pin", _PIN, "--fleet-file", str(fleet), "--fleet"],
                           capture_output=True, text=True, env=env)
@@ -312,10 +312,10 @@ def test_version_gate_fleet_reads_the_pp_boxes_while_they_are_reachable(tmp_path
     assert r.returncode == 0, r.stdout + r.stderr
     for name in ("strih-pp", "stream-pp", "resolume-pp"):
         assert f"  {name} " in r.stdout, (name, r.stdout)
-    # issue 1413: 3 SNV cameras + dev1 + 5 SNV boxes + the 3 PP boxes (issue 1695); the PP cameras are
+    # issue 1413: 3 SNV cameras + dev1 + 2 SNV boxes + the 3 PP boxes (issue 1695); the PP cameras are
     # away here (PP_HOME names only the PP boxes). issue 1487: iem-snv, companion-snv, mbc and fohabl
     # are dsync's.
-    assert "GATE PASS — 10 box(es)" in r.stdout
+    assert "GATE PASS — 9 box(es)" in r.stdout
     dials = (tmp_path / "dials.log").read_text().split()
     assert {"newlevel@strih-pp.remote.lan", "newlevel@stream-pp.remote.lan"} <= set(dials)
     assert "newlevel@resolume-pp.remote.lan" in dials
@@ -331,9 +331,9 @@ def test_version_gate_fleet_a_stale_pp_box_drifts(tmp_path):
 
 @pytest.mark.separate_layout
 def test_version_gate_fleet_skips_unreachable_pp_boxes_and_still_passes(tmp_path):
-    r = _gate(tmp_path, {h: _PIN for h in _HOSTS}, "strih-snv stream-snv resolume-snv")
+    r = _gate(tmp_path, {h: _PIN for h in _HOSTS}, "strih-snv stream-snv")
     assert r.returncode == 0, r.stdout + r.stderr
-    assert "GATE PASS — 7 box(es)" in r.stdout  # issue 1487: iem-snv, companion-snv, mbc, fohabl left the table
+    assert "GATE PASS — 6 box(es)" in r.stdout  # issue 1487: iem-snv, companion-snv, mbc, fohabl left the table
     for name in ("strih-pp", "stream-pp", "resolume-pp"):
         assert f"  {name} SKIPPED (unreachable" in r.stdout, r.stdout
     assert "-pp.lan" not in (tmp_path / "dials.log").read_text()
@@ -366,7 +366,7 @@ def test_upgrade_verifies_every_venue_master_master_aware(tmp_path):
 
 def test_upgrade_skips_an_unreachable_pp_node_and_rolls_a_reachable_one(tmp_path):
     body = ('for n in strih-pp stream-pp; do dantesync_skip_away_traveling "$n" && echo "$n=skip" || echo "$n=roll"; done')
-    away = _source_upgrade(tmp_path, body, OBS_FLEET_HOME="strih-snv stream-snv resolume-snv")
+    away = _source_upgrade(tmp_path, body, OBS_FLEET_HOME="strih-snv stream-snv")
     assert "strih-pp=skip" in away.stdout and "stream-pp=skip" in away.stdout, away.stdout + away.stderr
     home = _source_upgrade(tmp_path, body, OBS_FLEET_HOME=PP_HOME)
     assert "strih-pp=roll" in home.stdout and "stream-pp=roll" in home.stdout, home.stdout + home.stderr
@@ -447,7 +447,7 @@ def test_watchdog_grades_alex_nb_again_once_dsync_no_longer_does(tmp_path):
 def test_watchdog_pages_a_pp_node_locked_to_a_foreign_grandmaster_with_the_pp_remedy(tmp_path):
     err = _watchdog(tmp_path, {"strih-pp.remote.lan": PP_GM_IP, "stream-pp.remote.lan": "10.77.9.230"}, PP_HOME)
     assert "stream-pp (stream-pp.remote.lan): reachable=1 verdict=NO_CLOCK reason=wrong_gm" in err, err
-    assert "WOULD alert" in err and "dante-clock-stream-pp-" in err
+    assert any("WOULD alert" in line and "stream-pp" in line for line in err.splitlines()), err
     assert f"grandmaster miesta pp ({PP_GM_IP})" in err, err
 
 

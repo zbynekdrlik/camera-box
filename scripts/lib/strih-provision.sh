@@ -1958,6 +1958,9 @@ AUTOSTART_EOF
   # restreamer issue 393 (owner 13.10.2026): the X display for every --user unit started below (the
   # restreamer's GUI window on a stream box, the session apps), never inherited by luck.
   printf '%s\n' 'systemctl --user import-environment DISPLAY XAUTHORITY || true'
+  # issue 1441 (1.1.2027): PowerMizer is lost with the X server, and a box where vswitcher or streamer runs
+  # never starts OBS, whose launcher was the only one to set it. In the background: it never holds the session.
+  printf '%s\n' 'timeout 30 /usr/local/bin/obs-box-gpu-perf 2>&1 | logger -t obs-box-gpu-perf &'
   # one start per unit: a not-yet-installed bundle-state server must never block the OBS start.
   printf '%s\n' 'systemctl --user start strih-obs.service || true' \
     'systemctl --user start strih-bundle-state-server.service || true'

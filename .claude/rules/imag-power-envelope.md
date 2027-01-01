@@ -247,9 +247,8 @@ BOTH surviving the #1076 dedup fix, because #1076 only addressed the UNMEASURED 
 **Testing the page-vs-log-only decision offline (extends the #1076 `. "$WD"` sourcing pattern):**
 `harness_imag_power_dedup_preserve_1076.rs`'s `drive()` (DRY_RUN=1, reads the state file) proves
 the hysteresis STATE transitions; to prove the actual PAGE was fired-or-not, source the watchdog
-with DRY_RUN=0 and stub `AIRULESET_NOTIFY` at a tiny recorder script (`python3 <stub> notify
---body ...` appends its argv to a `REC_FILE`), then assert the recorder is empty (log-only) or
-contains `notify` (paged) — see `tests/harness_imag_power_render_gate_1116.rs`'s `drive_notify()`.
+with DRY_RUN=0 and count the printed `ALERT:` lines, see `tests/harness_imag_power_render_gate_1116.rs`'s
+`drive_alert()`.
 
 ## The ACCEPTANCE gate (verify-imag) is guard-state-aware; the STRICT gate (drift-guard) is not — reclassify in verify ONLY (#1188)
 

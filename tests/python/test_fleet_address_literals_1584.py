@@ -11,7 +11,6 @@ The facts (the only places an address of the table below may be written):
 
 - strih-snv / stream-snv: `STRIH_IP` in `scripts/strih-boxes/<box>.env`, mirrored by the box's
   `OBS_FLEET` row in `scripts/lib/obs-fleet.sh` (the issue-1361 loader refuses a row that differs);
-- resolume-snv: its `win_net_layout_declared` block (`scripts/lib/win-net-layout.sh`);
 - companion-snv: `STRIH_COMPANION_HOST` in the SNV fact files;
 - mbc's Dante address: its entry in `DSYNC_FLEET_HANDED_OVER` (`scripts/lib/dantesync-fleet.sh`);
 - dev1: nowhere (the lease host is resolved from `dev1.local`);
@@ -64,7 +63,6 @@ FACT_LINES = {
     "scripts/strih-boxes/strih-snv.env": re.compile(r"^(STRIH_IP|STRIH_COMPANION_HOST|STRIH_PROGRAM_VBAN_LEG_ADDR|STRIH_PROGRAM_VBAN_SENDER)="),
     "scripts/strih-boxes/stream-snv.env": re.compile(r"^(STRIH_IP|STRIH_COMPANION_HOST|STRIH_PROGRAM_VBAN_LEG_ADDR|STRIH_PROGRAM_VBAN_SENDER)="),
     "scripts/lib/obs-fleet.sh": re.compile(r"^(OBS_FLEET=\"\$\{OBS_FLEET:-)?[a-z0-9-]+\|[0-9.]+\|(linux|windows)-genlock\|(always|traveling|retired)\}?\"?$"),
-    "scripts/lib/win-net-layout.sh": re.compile(r"^\s*WNL_(LAN|DANTE)_IP=\"[0-9./]+\"$"),
     "scripts/lib/dantesync-fleet.sh": re.compile(r"^DSYNC_FLEET_HANDED_OVER=\"\$\{DSYNC_FLEET_HANDED_OVER-"),
     # the Wake-on-LAN table: box, address, MAC (its address column moves with the box's window)
     "scripts/wol-targets.txt": re.compile(r"^[a-z-]+\s+[0-9.]+\s+[0-9A-F:]+$"),
@@ -211,8 +209,8 @@ def test_the_snv_facts_are_inside_the_renumber_table_1584():
 
 
 def test_every_snv_ip_row_mirrors_its_box_fact_1584():
-    """The two mirrors of one box address move together: the OBS_FLEET IP row == STRIH_IP, the
-    venue's companion host is one value, and an IP row of resolume-snv == its declared LAN address."""
+    """The two mirrors of one box address move together: the OBS_FLEET IP row == STRIH_IP, and the
+    venue's companion host is one value."""
     fleet = read_text("scripts/lib/obs-fleet.sh")
     rows = dict(re.findall(r"^(?:OBS_FLEET=\"\$\{OBS_FLEET:-)?([a-z0-9-]+)\|([^|\n]+)\|", fleet, re.MULTILINE))
     for box in ("strih-snv", "stream-snv"):
@@ -221,10 +219,6 @@ def test_every_snv_ip_row_mirrors_its_box_fact_1584():
     hosts = {_fact(read_text(f"scripts/strih-boxes/{b}.env"), "STRIH_COMPANION_HOST")
              for b in ("strih-snv", "stream-snv")}
     assert len(hosts) == 1, f"the SNV boxes name different Companion controllers: {sorted(hosts)}"
-    host = rows.get("resolume-snv", "")
-    if re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+", host):
-        lan = re.search(r'WNL_LAN_IP="([0-9.]+)/', read_text("scripts/lib/win-net-layout.sh"))
-        assert lan and lan.group(1) == host, f"resolume-snv row {host} != its WNL_LAN_IP"
 
 
 def test_the_wol_rows_mirror_the_box_facts_1584():

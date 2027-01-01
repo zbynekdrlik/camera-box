@@ -2,7 +2,6 @@
 paths:
   - "scripts/lib/strih-log-read.sh"
   - "scripts/lib/strih-platform.sh"
-  - "scripts/mv-fps-alert-watchdog.sh"
   - "scripts/rig-health-audit.py"
   - "tests/harness_strih_log_read_1360.rs"
   - "tests/python/test_rig_health_audit_strih_lx_1360.py"
@@ -23,8 +22,6 @@ measured arrival floor). **Never add a new inline strih-log read — call `scrip
   — the time-scoped pair (mark the length, let lines accrue, fetch ONLY the lines after the mark; the
   `[4g/8]` Correction-2 discipline). A non-numeric mark returns EMPTY without an ssh — never a
   whole-log (regime-mixed) fetch.
-- `strih_log_os <host>` → `linux|win` — for a consumer that owns its own two-platform reader keyed on
-  an `os` token (the MV-fps pair); give that consumer the `strih` token and resolve it through this.
 - `strih_log_remote_cmd <linux|windows> <count|since|tail|headtail> [arg]` — the PURE builder
   (unit-testable). `headtail N` = first 600 + last N lines (the rig-health-audit read: the launch-time
   audio-buffering burst is in the head); no bash consumer calls it, it is the ONE pinned source of the

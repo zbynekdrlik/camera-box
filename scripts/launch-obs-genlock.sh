@@ -24,16 +24,15 @@
 # app and reading its on-screen log state is exactly what the win-* MCP is FOR, not a workaround):
 # this script is the PURE, testable PLANNER.
 # Given the box + obs install dir, it PRINTS the exact PowerShell program to paste into the box's
-# `win-stream-snv` / `win-resolume` MCP `Shell`. It runs NO PowerShell itself and needs no Windows
+# `win-resolume-pp` / `win-grading-pp` MCP `Shell`. It runs NO PowerShell itself and needs no Windows
 # access — the Rust unit tests (tests/launch_obs_genlock.rs) source it and assert the emitted program
 # is well-formed (clears sentinels, cwd=bin\64bit, log-verifies render tick ENABLED + DistroAV, fails
 # loud, carries NO OBS_GENLOCK_*/OBS_BURN_* env). The emitted program is idempotent + self-verifying.
 #
 # Usage (planner mode — prints the PowerShell launch+verify program + the MCP plan):
-#   scripts/launch-obs-genlock.sh --box stream           # uses the stream defaults
-#   scripts/launch-obs-genlock.sh --box resolume         # RESOLUME-SNV cg OBS (win-resolume, AHK v2 safe-loop) -- issue 1295
-#   scripts/launch-obs-genlock.sh --box stream --force   # force-kill a wedged obs64 first (obs-ops recovery)
-#   scripts/launch-obs-genlock.sh --box stream \
+#   scripts/launch-obs-genlock.sh --box resolume-pp           # the cg OBS of the Poprad graphics PC
+#   scripts/launch-obs-genlock.sh --box resolume-pp --force   # force-kill a wedged obs64 first (obs-ops recovery)
+#   scripts/launch-obs-genlock.sh --box resolume-pp \
 #       --obs-dir 'C:\Program Files\obs-studio'          # override the OBS install dir
 # The Windows STRIH PC is RETIRED (M4 cut-over 20.9.2026, issue 1317): the strih is strih-snv, a Linux
 # box launched by its strih-obs.service systemd user unit -- this Windows planner refuses it by name.
@@ -87,18 +86,17 @@ PSTITLE
 # mandatory cwd). FORCE="1" inserts a documented force-kill of a wedged obs64 first (obs-ops recovery
 # — this is a DEV rig, "kludne ho killni"); FORCE="0" aborts if obs64 is already running (relaunch
 # deliberately, never double-launch). HAS_AHK="1" emits the #786 AHK stop-first/restart-last bracket
-# around the redraw loop (resolume runs NL_STARTUP.ahk, issue 1295); the DEFAULT "0" (issue 1317
+# around the redraw loop (a box with a managed watcher, none today); the DEFAULT "0" (issue 1317
 # part 4 -- the retired Windows strih was the only other AHK box) is a box with NO AutoHotkey64
-# auto-respawn watcher (stream), so its program never carries a real AutoHotkey64 command (the #411
-# self-heal stream guard pins this). HAS_AHK="guard" (issue 1372, owner ruling "ale ahk nespustaj" --
-# what the CLI now passes for resolume) is a box whose OWNER runs the watcher: the program stops
+# auto-respawn watcher (stream), so its program never carries a real AutoHotkey64 command. HAS_AHK="guard" (issue 1372, owner ruling "ale ahk nespustaj" --
+# what the CLI passes for resolume-pp) is a box whose OWNER runs the watcher: the program stops
 # AutoHotkey64 only if it is running (before every obs64 kill), NEVER starts or restarts it, and the
 # AutoHotkey64 count is report-only (scripts/lib/ahk-watchdog.sh ahk_guard_*_ps). AHK_SCRIPT ($4,
 # REQUIRED when HAS_AHK=1 -- no default, a missing path fails closed with rc 2) / AHK_PREFER ($5,
 # 'exe' default | 'lnk') are the PER-BOX relaunch identity (issue 1295) passed to
 # scripts/lib/ahk-watchdog.sh; a guard box needs neither. TITLE_PROFILE ($6, optional, issue 1372)
 # adds a title identity check: the obs64 window title must carry `build <9-char short sha of
-# GENLOCK_BUILD_SHA.txt> - <label>: <profile>` (label localized; resolume: `cg`); empty = no check. Pure string builder
+# GENLOCK_BUILD_SHA.txt> - <label>: <profile>` (label localized; resolume-pp: `cg`); empty = no check. Pure string builder
 # so a unit test can assert the program is well-formed without a Windows host. Heredoc body is a
 # literal PowerShell here-string — bash-level interpolation is ONLY $OBS_DIR / the FORCE branch /
 # the AHK bracket; everything else (PowerShell $vars) is literal.
@@ -107,8 +105,7 @@ build_launch_program() {
   # shared scripts/lib/ahk-watchdog.sh primitive. issue 1317 part 4: the RETIRED Windows strih's
   # defaults (has_ahk=1 + D:\_APPS) are gone -- a bare call is a NO-AHK box (has_ahk=0), and has_ahk=1
   # with no AHK_SCRIPT fails closed (the primitive refuses, rc 2). Every box-facing caller (this
-  # script's main, obs-self-heal-install.sh) passes the box's own identity from
-  # scripts/lib/genlock-fleet-boxes.sh -- resolume its v2 .ahk path + 'lnk', a no-AHK box nothing.
+  # script's main) passes the box's own mode from scripts/lib/genlock-fleet-boxes.sh.
   local obs_dir="$1" force="$2" has_ahk="${3:-0}" ahk_script="${4:-}" ahk_prefer="${5:-exe}"
   local title_profile="${6:-}"
 
@@ -183,7 +180,7 @@ PSAHK
   # #978/#958 -- the SESSION-VISIBILITY GATE fragments. An obs64 launched via ssh+Invoke-CimMethod
   # lands in Windows SessionId=0 (invisible on the console) yet passes every OTHER check in this
   # program (log render tick, audio buffering) -- issue 958's real incident sat like this for
-  # ~3.5h. has_ahk=1 (strih/resolume) also gates AutoHotkey64's session (a session-0 AHK re-spawns
+  # ~3.5h. has_ahk=1 also gates AutoHotkey64's session (a session-0 AHK re-spawns
   # obs64 into session 0 forever); has_ahk=0 (stream, no AHK watcher) gets a documented no-op.
   #
   # Deliberately does NOT call scripts/lib/obs-session-visibility.sh's obs_session_visibility_*
@@ -547,11 +544,10 @@ Toggling the measurement burn does NOT relaunch OBS — it is a per-source genlo
 OBS WebSocket: scripts/obs_burn_filter.py add|remove (driven by rig-mode.sh test|event).
 
 Usage:
-  scripts/launch-obs-genlock.sh --box stream|resolume|resolume-pp|grading-pp [--force] [--obs-dir 'C:\Program Files\obs-studio']
+  scripts/launch-obs-genlock.sh --box resolume-pp|grading-pp [--force] [--obs-dir 'C:\Program Files\obs-studio']
   scripts/launch-obs-genlock.sh --help
 
-  --box     stream (win-stream-snv) or resolume (win-resolume, resolume.lan — the
-            traveling cg OBS box, issue 1295), or a PP Windows box (issue 1505): resolume-pp
+  --box     a PP Windows box (issue 1505): resolume-pp
             (win-resolume-pp, the PP cg OBS) or grading-pp (win-grading-pp, the PP grading
             notebook) — selects the MCP. The Windows strih PC is RETIRED (issue 1317): strih-snv
             is a Linux box launched by its strih-obs.service user unit.
@@ -580,15 +576,9 @@ main() {
 
   # issue 1317 part 3: the box facts come from the ONE per-box table (scripts/lib/genlock-fleet-boxes.sh)
   # + the fleet list -- never a literal Windows strih at .202. AHK mode (fleet_box_ahk_mode, issue
-  # 1372): resolume's NL_STARTUP.ahk AutoHotkey v2 watcher (issue 1295) is the OWNER's, so its program
-  # is `guard` -- a running watcher is stopped before every obs64 kill, NEVER restarted, and the count
-  # is report-only; OBS is launched directly via the box's own shortcut. stream has none (`0`, no real
-  # AutoHotkey64 command -- the #411 self-heal guard pins this). The title profile
-  # (fleet_box_obs_profile) adds the `build <sha> - <label>: cg` title check on resolume (label localized).
-  # resolume's host is the HOSTNAME resolume.lan, NEVER a pinned IP -- it DHCP-drifts and currently
-  # collides with `bridge` at .201 (targets.md), so the emitted STEP-3/3b WS ops resolve it live via
-  # `--host resolume.lan`; confirm the box identity before trusting it. A Linux box (strih-snv) is
-  # refused: it has no win-* MCP and is launched by its strih-obs.service systemd user unit.
+  # 1372): `guard` = a running watcher is stopped before every obs64 kill, and only what ran is started again.
+  # The title profile (fleet_box_obs_profile) adds the `build <sha> - <label>: cg` title check (label localized).
+  # A Linux box is refused: it is launched by its strih-obs.service systemd user unit.
   local mcp box_ip ahk_mode title_profile=""
   case "$box" in
     strih)
@@ -600,7 +590,7 @@ main() {
   obs_fleet_refuse_linux_target "$box" launch-obs-genlock.sh || exit 2
   obs_fleet_refuse_no_obs "$box" launch-obs-genlock.sh || exit 2   # issue 1647
   if ! mcp="$(fleet_box_mcp "$box")" || ! box_ip="$(fleet_box_ip "$box")"; then
-    echo "ERROR: --box must be a Windows genlock box: 'stream', 'resolume', 'resolume-pp' or 'grading-pp' (got '${box}')" >&2; usage >&2; exit 2
+    echo "ERROR: --box must be a Windows genlock box: 'resolume-pp' or 'grading-pp' (got '${box}')" >&2; usage >&2; exit 2
   fi
   ahk_mode="$(fleet_box_ahk_mode "$box")"
   title_profile="$(fleet_box_obs_profile "$box")" || title_profile=""
@@ -625,25 +615,8 @@ main() {
   esac
 
   echo "# ===== #257 genlock OBS (re)launch plan — box=${box} (${mcp}, ${box_ip}) ====="
-  # resolume (issue 1295): the STEP-3/3b dev1-side WS ops below are keyed on the HOSTNAME
-  # resolume.lan, which currently resolves to the SAME IP `bridge` lists in
-  # targets.md (event-LAN DHCP collision). STEP 3 is a WRITE (burn sweep-off), so before running
-  # the dev1-side WS ops confirm the resolved address is REALLY RESOLUME-SNV (getent + its cg OBS
-  # profile / OBS-WS identity, rig-state-inspection.md §2) and substitute the confirmed live
-  # address for `resolume.lan` if in doubt -- mirrors the deploy plan's STEP -1 identity-confirm.
-  if [ "$(obs_fleet_canonical_name "$box")" = "resolume-snv" ]; then
-    cat <<'RESCAVEAT'
-# STEP -1 (resolume ONLY -- box IDENTITY confirm, issue 1295): resolume.lan is a TRAVELING DHCP box
-#         currently resolving to the SAME IP `bridge` lists (targets.md). The dev1-side
-#         STEP 3 below is a WRITE (burn sweep-off) -- before ANY STEP-3/3b WS op, confirm the live
-#         address is RESOLUME-SNV (getent hosts resolume.lan + its cg OBS profile over the
-#         win-resolume MCP, rig-state-inspection.md §2), and use that confirmed address in place of
-#         `resolume.lan` in the --host args if the lease has drifted.
-RESCAVEAT
-  else
-    # issue 1505: a traveling PP Windows box (resolume-pp, grading-pp) gets the generic identity line.
-    fleet_box_identity_confirm_note "$box"
-  fi
+  # issue 1505: a traveling PP Windows box gets the identity line (STEP 3 below is a WRITE).
+  fleet_box_identity_confirm_note "$box"
   cat <<PLAN
 # Run the program below via the ${mcp} MCP Shell — a GUI relaunch + on-screen log verification is
 # exactly what the win-* MCP is for (#701: plain scp/ssh DOES work against strih/stream with the

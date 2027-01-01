@@ -61,7 +61,6 @@ def _env(tmp_path, extra, fakes=None):
     e = {k: v for k, v in os.environ.items() if not k.startswith(_SCRUB_PREFIXES)}
     e["PATH"] = "%s:%s" % (b, os.environ["PATH"])
     e["DIAL_LOG"] = str(tmp_path / "dial.log")
-    e["AIRULESET_NOTIFY"] = "/dev/null"
     e.update(extra)
     return e
 
@@ -125,16 +124,6 @@ def test_obs_liveness_names_a_missing_row_and_its_override(tmp_path):
     # refusal used to read as a "probe/binary failure")
     assert "no box with an address" in r.stderr and "probe/binary failure" not in r.stderr, r.stderr
     assert not [ln for ln in _dialed(tmp_path).splitlines() if ln.startswith("probe ")], _dialed(tmp_path)
-
-
-def test_mv_fps_skips_a_box_without_an_address_by_name(tmp_path):
-    r = _run(tmp_path, ["bash", SCRIPTS / "mv-fps-alert-watchdog.sh", "--dry-run"],
-             {"OBS_FLEET": ONLY_STREAM, "MV_FPS_PROBE_CMD": str(_probe(tmp_path)),
-              "PROBE_LOG": str(tmp_path / "probe.log"), "MV_FPS_ALERT_STATE_FILE": str(tmp_path / "s"),
-              "MV_FPS_NETREACH_STATE_FILE": str(tmp_path / "netreach")})
-    assert r.returncode == 0, r.stderr
-    assert not (tmp_path / "probe.log").exists(), "an OBS log was read off no host"
-    assert _named(r.stderr, "strih-snv", "MV_FPS_BOXES") and "SKIP" in r.stderr, r.stderr
 
 
 # --- an OBS-WS leg of a verdict reads UNKNOWN, never dials no host -------------------------------------------------

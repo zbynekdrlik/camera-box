@@ -106,6 +106,19 @@ def test_the_xfce_session_start_differs_only_by_the_tint2_line():
         assert want in x
 
 
+@pytest.mark.parametrize("desktop", ["openbox", "xfce"])
+@pytest.mark.parametrize("box", ["strih-snv", "strih-pp", "stream-snv", "stream-pp"])
+def test_the_desktop_sets_the_graphics_card_to_full_performance_without_obs_1441(box, desktop):
+    """1.1.2027: strih-pp read GPUPowerMizerMode=2 after its start, because only the OBS launcher set it and
+    vswitcher runs there in place of OBS. It is set before any program starts and never holds the session."""
+    lines = _bash(f"strih_session_start_text {desktop}", box=box).stdout.splitlines()
+    sets = [i for i, line in enumerate(lines) if "/usr/local/bin/obs-box-gpu-perf" in line]
+    assert len(sets) == 1, lines
+    assert lines[sets[0]].startswith("timeout 30 ") and lines[sets[0]].endswith("&")
+    first_start = next(i for i, line in enumerate(lines) if line.startswith("systemctl --user start "))
+    assert sets[0] < first_start
+
+
 def test_a_session_start_for_an_unknown_desktop_prints_nothing_and_fails():
     r = _bash("strih_session_start_text gnome")
     assert r.returncode != 0 and r.stdout == "" and "openbox or xfce" in r.stderr

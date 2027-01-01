@@ -16,13 +16,9 @@ SOURCED = re.compile(r"^\s*(?:\.|source)\s+[^#\n]*?((?:lib/)?[\w.-]+\.sh)\b", re
 
 # file -> (ssh calls, why the login stays)
 ALLOWED = {
-    "cam-disk-guard.sh": (1, "a repair: frees a camera's disk; never an OBS box"),
     "imag-obs-alert-watchdog.sh": (3, "the imag notebook, away; its state and the OBS restart"),
     "imag-power-envelope-alert-watchdog.sh": (3, "the imag notebook, away; its power readings"),
-    "mv-fps-alert-watchdog.sh": (2, "off on the Linux rig; still to move to :8899 before it is turned on"),
-    "rig-restore-watchdog.sh": (1, "a repair: puts a camera back after a dead E2E run"),
     "lib/obs-fleet.sh": (1, "a box's identity where its address changed; the standing readers do not call it"),
-    "lib/strih-log-read.sh": (1, "the E2E's log read; the standing readers take :8899"),
 }
 
 
@@ -58,7 +54,7 @@ def _calls():
 def test_the_walk_sees_the_standing_jobs():
     names = {p.relative_to(SCRIPTS).as_posix() for p in _standing_files()}
     assert {"fleet-parity-alert-watchdog.sh", "lib/watchdog-common.sh"} <= names
-    assert len(names) > 25, len(names)   # 29 since issue 1778 took the Discord jobs away
+    assert len(names) > 15, len(names)   # 19 since issue 1778 took the jobs away that only sent
 
 
 def test_no_standing_job_gains_an_ssh_call():

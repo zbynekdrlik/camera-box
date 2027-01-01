@@ -204,9 +204,11 @@ def test_the_cambox_launcher_with_an_onboard_port_says_nothing(tmp_path):
 
 
 def test_the_obs_box_launcher_passes_no_no_dante(tmp_path):
-    """dstack ruled pause off on the OBS boxes (atlantic, ixgbe, r8152): no NIC is --no-dante there."""
+    """dstack ruled pause off on the OBS boxes (atlantic, ixgbe, r8152): no NIC is --no-dante there. And --all, issue
+    1441: udev runs the launcher while the card is still down, where the setter without --all skips it. strih-snv's
+    ring then stayed 2048 until the first installation, which reset the running link for 8 s."""
     r, argv, d = _run_launcher(tmp_path, "obs-box", {"enp7s0": "wired", "enp56s0": "wired"})
-    assert argv == ["-I", str(d / "nic-standard-apply.py"), "--standard", str(d / "nic-standard.json")], argv
+    assert argv == ["-I", str(d / "nic-standard-apply.py"), "--standard", str(d / "nic-standard.json"), "--all"], argv
 
 
 def test_hook_cmd_runs_the_launcher_for_the_whole_box_and_never_fails_its_caller():

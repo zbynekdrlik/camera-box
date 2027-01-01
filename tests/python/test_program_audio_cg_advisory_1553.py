@@ -639,7 +639,7 @@ def test_the_guard_passes_and_names_the_advisory(tmp_path):
     _run(tmp_path / "adv", _FakeArm(_with(_state(_reading(SP, -30.0), _reading(CGOBS)), _applies())), seconds=6.0)
     rc, line = _guard(_served_file(tmp_path, tmp_path / "adv", "adv.json"))
     assert rc == 0 and "verdict=MEASUREMENT" in line
-    assert f" {TEXT} -- strict would be FOREIGN: cg-audio: 'RESOLUME-SNV (SP-program)'" in line
+    assert f" {TEXT} -- strict would be FOREIGN: cg-audio: 'SONGS-SNV (SP-program)'" in line
 
     _run(tmp_path / "quiet", _FakeArm(_with(_state(), _applies())), seconds=6.0)
     rc, line = _guard(_served_file(tmp_path, tmp_path / "quiet", "quiet.json"))

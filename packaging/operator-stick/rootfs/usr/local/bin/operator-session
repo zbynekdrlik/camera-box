@@ -1,0 +1,21 @@
+#!/bin/bash
+# The picture of the stick: one Chrome, full screen, with the page from settings.txt on the stick's first partition.
+set -euo pipefail
+setting() { sed -n "s/^$1=//p" /run/stick/operator/settings.txt | tr -d '\r' | tail -1; }
+URL="$(setting URL)"; KEYBOARD="$(setting KEYBOARD)"; SCALE="$(setting SCALE)"
+xset s off -dpms
+xsetroot -solid '#101418'
+setxkbmap -model pc105 -layout "${KEYBOARD:-sk,us}" -variant qwerty, -option grp:alt_shift_toggle || setxkbmap us
+openbox &
+if [ -z "$SCALE" ] || [ "$SCALE" = auto ]; then
+  # 1800 lines or more means a 4K or 5K screen, where a page at its own size is too small to read.
+  lines="$(xrandr --current | sed -n 's/^.* connected.* \([0-9]\+\)x\([0-9]\+\)+.*$/\2/p' | sort -n | tail -1)"
+  SCALE=1; [ "${lines:-0}" -lt 1800 ] || SCALE=2
+fi
+for _ in $(seq 1 60); do curl -ksS -m 3 -o /dev/null "$URL" 2>/dev/null && break; sleep 1; done
+while :; do
+  google-chrome-stable --user-data-dir="$HOME/chrome" --kiosk --no-first-run --no-default-browser-check \
+    --force-device-scale-factor="$SCALE" --disable-session-crashed-bubble --hide-crash-restore-bubble --password-store=basic \
+    --enable-auto-reload --autoplay-policy=no-user-gesture-required --remote-debugging-port=9222 "$URL" || true
+  sleep 1
+done

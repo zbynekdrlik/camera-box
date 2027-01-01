@@ -29,7 +29,7 @@ fn win_stream_fleet() -> String {
     snv_facts::snv(
         "strih-snv|10.77.9.202|linux-genlock|always\n\
 stream-snv|@STREAM_SNV@|windows-genlock|always\n\
-resolume-snv|resolume.lan|windows-genlock|traveling",
+resolume-pp|resolume-pp.remote.lan|windows-genlock|traveling",
     )
 }
 
@@ -466,11 +466,11 @@ fn force_inserts_kill_and_noforce_refuses_double_launch() {
 /// The CLI selects the correct win-* MCP per box and emits the program in the plan.
 #[test]
 fn cli_box_selects_correct_mcp_and_emits_program() {
-    let (code, out, _err) = run_script(&["--box", "resolume"]);
-    assert_eq!(code, 0, "--box resolume must print the plan (exit 0)");
+    let (code, out, _err) = run_script(&["--box", "resolume-pp"]);
+    assert_eq!(code, 0, "--box resolume-pp must print the plan (exit 0)");
     assert!(
-        out.contains("win-resolume") && out.contains("resolume.lan"),
-        "resolume -> win-resolume plan"
+        out.contains("win-resolume-pp") && out.contains("resolume-pp.remote.lan"),
+        "resolume-pp -> win-resolume-pp plan"
     );
     assert!(
         out.contains("render tick ENABLED"),
@@ -490,28 +490,21 @@ fn cli_box_selects_correct_mcp_and_emits_program() {
     );
 }
 
-/// #1295 + issue 1372: RESOLUME-SNV (the traveling cg OBS box) is a valid --box: win-resolume MCP,
-/// hostname resolume.lan (never a pinned IP). Its NL_STARTUP.ahk AutoHotkey v2 watcher is the
-/// OWNER's (ROZHODNUTE issuecomment-5839273463, "ale ahk nespustaj"): the program stops AutoHotkey64
+/// #1295 + issue 1372: resolume-pp (the traveling cg OBS box) is a valid --box: win-resolume-pp MCP,
+/// its hostname (never a pinned IP). An AutoHotkey watcher there is the OWNER's (ROZHODNUTE issuecomment-5839273463, "ale ahk nespustaj"): the program stops AutoHotkey64
 /// ONLY if it is running (so it cannot respawn a second obs64), NEVER starts or restarts it, and the
 /// #978 AutoHotkey64 count is REPORT-ONLY. OBS is launched directly (the box's own shortcut, the
 /// #786 guarded launcher when present) and verified: one live obs64 + the build/profile title.
 #[test]
-fn cli_box_resolume_selects_win_resolume_ahk_guard_1372() {
-    let (code, out, _err) = run_script(&["--box", "resolume"]);
-    assert_eq!(code, 0, "--box resolume must print the plan (exit 0)");
+fn cli_box_resolume_pp_selects_win_resolume_pp_ahk_guard_1372() {
+    let (code, out, _err) = run_script(&["--box", "resolume-pp"]);
+    assert_eq!(code, 0, "--box resolume-pp must print the plan (exit 0)");
     assert!(
-        out.contains("win-resolume") && out.contains("resolume.lan"),
-        "resolume -> win-resolume plan at the resolume.lan hostname:\n{out}"
-    );
-    // no pinned IP in the resolume plan's HOST/CONNECTION positions (the identity-confirm caveat
-    // MAY name 10.77.9.201 in prose -- that is the collision it warns about, not a pin)
-    assert!(
-        !out.contains("--host 10.77.9.201") && !out.contains("http://10.77.9.201") && !out.contains("ws://10.77.9.201"),
-        "resolume plan must use the hostname in every --host/URL position, never a pinned IP:\n{out}"
+        out.contains("win-resolume-pp") && out.contains("resolume-pp.remote.lan"),
+        "resolume-pp -> win-resolume-pp plan at its hostname:\n{out}"
     );
     assert!(
-        out.contains("--host resolume.lan"),
+        out.contains("--host resolume-pp.remote.lan"),
         "resolume plan addresses the box by hostname in its --host args:\n{out}"
     );
     // the owner's watcher is stopped if running, so it cannot fight the relaunch ...
@@ -569,12 +562,11 @@ fn cli_box_resolume_selects_win_resolume_ahk_guard_1372() {
     );
     // STEP 3b wires the report-only latency verify for the resolume box
     assert!(
-        out.contains("latency_pins_verify.py --box resolume --host resolume.lan"),
+        out.contains("latency_pins_verify.py --box resolume --host resolume-pp.remote.lan"),
         "resolume plan wires the report-only latency verify-read-back at its own host:\n{out}"
     );
     // #1295 review (YELLOW): the resolume launch plan carries the box-IDENTITY confirm caveat
-    // before its STEP-3 dev1-side WS ops (resolume.lan collides with `bridge` at .201, and STEP 3
-    // is a burn-sweep WRITE) -- mirroring the deploy plan's STEP -1.
+    // before its STEP-3 dev1-side WS ops (its address is DHCP, and STEP 3 is a burn-sweep WRITE) -- mirroring the deploy plan's STEP -1.
     assert!(
         out.contains("box IDENTITY confirm"),
         "resolume launch plan must carry the identity-confirm caveat before the STEP-3 WS write:\n{out}"
@@ -714,16 +706,16 @@ fn title_profile_is_a_single_quoted_literal_1372() {
     );
 }
 
-/// #1295 review (YELLOW): the identity-confirm caveat is resolume-ONLY -- the stream launch plan
-/// (fixed IP, no bridge collision) must NOT carry it.
+/// #1295 review (YELLOW): the identity-confirm caveat is for a traveling box ONLY -- the stream launch
+/// plan (fixed IP) must NOT carry it.
 #[test]
-fn non_resolume_launch_plan_has_no_identity_confirm_1295() {
+fn a_fixed_boxs_launch_plan_has_no_identity_confirm_1295() {
     {
         let box_name = "stream";
         let (_c, out, _e) = run_script(&["--box", box_name]);
         assert!(
             !out.contains("box IDENTITY confirm"),
-            "{box_name} launch plan must NOT carry the resolume-only identity-confirm caveat:\n{out}"
+            "{box_name} launch plan must NOT carry a traveling box's identity-confirm caveat:\n{out}"
         );
     }
 }
@@ -820,7 +812,10 @@ fn script_is_source_safe() {
 #[test]
 fn plan_emits_verify_at_start_burn_sweep_off_1057() {
     let stream = snv_facts::stream_snv();
-    for (box_arg, ip) in [("resolume", "resolume.lan"), ("stream", stream.as_str())] {
+    for (box_arg, ip) in [
+        ("resolume-pp", "resolume-pp.remote.lan"),
+        ("stream", stream.as_str()),
+    ] {
         let (code, out, _err) = run_script(&["--box", box_arg]);
         assert_eq!(code, 0, "--box {box_arg} must print the plan (exit 0)");
         assert!(
@@ -861,7 +856,10 @@ fn plan_emits_verify_at_start_burn_sweep_off_1057() {
 #[test]
 fn plan_emits_verify_at_start_latency_pins_1061() {
     let stream = snv_facts::stream_snv();
-    for (box_arg, ip) in [("resolume", "resolume.lan"), ("stream", stream.as_str())] {
+    for (box_arg, ip) in [
+        ("resolume-pp", "resolume-pp.remote.lan"),
+        ("stream", stream.as_str()),
+    ] {
         let (code, out, _err) = run_script(&["--box", box_arg]);
         assert_eq!(code, 0, "--box {box_arg} must print the plan (exit 0)");
         assert!(
@@ -874,8 +872,8 @@ fn plan_emits_verify_at_start_latency_pins_1061() {
             .find(|l| l.contains("latency_pins_verify.py"))
             .unwrap_or("");
         assert!(
-            lat_line.contains(&format!("--box {box_arg}")),
-            "#1061: the {box_arg} latency-verify step must pass --box {box_arg}. line=\n{lat_line}"
+            lat_line.contains(&format!("--box {} ", box_arg.split('-').next().unwrap())),
+            "#1061: the {box_arg} latency-verify step must pass its role. line=\n{lat_line}"
         );
         assert!(
             lat_line.contains(&format!("--host {ip}")),
@@ -1095,22 +1093,6 @@ fn ahk_stopped_declared_once_and_restart_emitted_once_1272() {
         1,
         "#1272: the AHK relaunch-confirmation line must be emitted exactly ONCE (one restart point \
          covering both the plain force-kill launch and any #786 redraw), not duplicated. Program:\n{p}"
-    );
-}
-
-/// #775 (item 2a) — the #411 self-heal recovery relaunch must inherit the SAME .lnk-primary launch
-/// program, never re-derive its own. It does so by reusing `launch-obs-genlock.sh`'s
-/// `build_launch_program` verbatim — pin that reuse so a self-heal refactor can't fork the launch
-/// path (and thereby a bare-exe respawn) behind the wrapper's back.
-#[test]
-fn self_heal_reuses_wrapper_launch_program_775() {
-    let self_heal =
-        std::fs::read_to_string(manifest_dir().join("scripts/obs-self-heal-install.sh"))
-            .expect("read obs-self-heal-install.sh");
-    assert!(
-        self_heal.contains("build_launch_program"),
-        "#775: obs-self-heal-install.sh must reuse launch-obs-genlock.sh's build_launch_program \
-         (so its recovery relaunch inherits the .lnk-primary contract), never re-derive its own launch."
     );
 }
 

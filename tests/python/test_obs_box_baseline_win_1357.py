@@ -1,6 +1,6 @@
 """issue 1357 -- the ONE Windows OBS-box baseline (scripts/lib/obs-box-baseline-win.sh).
 
-Live cause (26.9.2026): RESOLUME-SNV ran the Windows `Balanced` power plan while every other
+Live cause (26.9.2026): resolume-pp ran the Windows `Balanced` power plan while every other
 audio/video Windows box ran a max-performance plan; the host stalls made the FOH VB-Matrix underrun
 on both resolume VBAN senders, and nothing graded the difference. This suite pins:
 
@@ -33,10 +33,10 @@ LIB = SCRIPTS / "lib" / "obs-box-baseline-win.sh"
 FIX = pathlib.Path(__file__).resolve().parent / "fixtures" / "win_baseline_1357"
 ITEMS = ["power_scheme", "sleep_ac", "hibernate_ac", "usb_selective_suspend", "wer_dontshowui"]
 # issue 1474: stream-snv is linux-genlock on the real fleet, so the `win-baseline` facet there is
-# resolume-snv alone. The two-box check mechanics run on a fleet whose stream box is Windows.
+# resolume-pp alone. The two-box check mechanics run on a fleet whose stream box is Windows.
 WIN_STREAM_FLEET = ("strih-snv|10.77.9.202|linux-genlock|always\n"
                     f"stream-snv|{STREAM_SNV}|windows-genlock|always\n"
-                    "resolume-snv|resolume.lan|windows-genlock|traveling")
+                    "resolume-pp|resolume-pp.remote.lan|windows-genlock|traveling")
 
 # powercfg / reg verbs that WRITE state. Only `/setactive` is allowed, and only in the deploy block.
 MUTATING = re.compile(
@@ -252,7 +252,7 @@ def _deploy_program(box):
     return r.stdout
 
 
-@pytest.mark.parametrize("box", ["stream-snv", "resolume-snv"])
+@pytest.mark.parametrize("box", ["stream-snv", "resolume-pp"])
 def test_deploy_program_sets_the_power_plan_before_any_obs_stop(box):
     p = _deploy_program(box)
     set_at = p.index("powercfg /setactive")
@@ -281,11 +281,11 @@ def _gate(tmp_path, extra):
 
 def test_gate_win_baseline_facet_is_report_only(tmp_path):
     base = _gate(tmp_path, [])
-    drift = _gate(tmp_path, ["--win-baseline", f"resolume-snv={FIX / 'resolume_balanced_all_drift.txt'}"])
+    drift = _gate(tmp_path, ["--win-baseline", f"resolume-pp={FIX / 'resolume_balanced_all_drift.txt'}"])
     ok = _gate(tmp_path, ["--win-baseline", f"stream-snv={FIX / 'dup_high_performance_all_ok.txt'}"])
     unread = _gate(tmp_path, ["--win-baseline", f"stream-snv={tmp_path / 'absent.txt'}"])
     live = _gate(tmp_path, ["--win-baseline", f"stream-snv={FIX / 'stream_live_2026-09-27.txt'}",
-                            "--win-baseline", "resolume-snv"])
+                            "--win-baseline", "resolume-pp"])
     assert drift.returncode == base.returncode == ok.returncode == unread.returncode == live.returncode, (
         base.returncode, drift.returncode, ok.returncode, unread.returncode, live.returncode)
     # the roll-up (the GATE FAILED / INCOMPLETE lines and their box counts) must be byte-identical:
@@ -293,8 +293,8 @@ def test_gate_win_baseline_facet_is_report_only(tmp_path):
     for run in (drift, ok, unread, live):
         assert run.stderr == base.stderr, (base.stderr, run.stderr)
     assert re.search(r"stream-snv\s+win_baseline wer_dontshowui\s+DRIFT", live.stdout), live.stdout
-    assert re.search(r"resolume-snv\s+win_baseline power_scheme\s+UNKNOWN", live.stdout), live.stdout
-    assert re.search(r"resolume-snv\s+win_baseline power_scheme\s+DRIFT .*Balanced", drift.stdout), drift.stdout
+    assert re.search(r"resolume-pp\s+win_baseline power_scheme\s+UNKNOWN", live.stdout), live.stdout
+    assert re.search(r"resolume-pp\s+win_baseline power_scheme\s+DRIFT .*Balanced", drift.stdout), drift.stdout
     assert "report-only" in drift.stdout
     assert re.search(r"stream-snv\s+win_baseline power_scheme\s+OK", ok.stdout), ok.stdout
     assert re.search(r"stream-snv\s+win_baseline power_scheme\s+UNKNOWN", unread.stdout), unread.stdout
@@ -315,35 +315,30 @@ def _seam(tmp_path, mapping):
 
 def test_check_reads_each_box_and_names_the_drift(tmp_path):
     seam = _seam(tmp_path, {"stream-snv": FIX / "dup_high_performance_all_ok.txt",
-                            "resolume-snv": FIX / "resolume_balanced_all_drift.txt"})
+                            "resolume-pp": FIX / "resolume_balanced_all_drift.txt"})
     r = subprocess.run(["bash", str(SCRIPTS / "win-baseline-check.sh")], capture_output=True, text=True,
                        env={**os.environ, "WIN_BASELINE_FETCH_CMD": seam, "OBS_FLEET": WIN_STREAM_FLEET,
-                            "OBS_FLEET_HOME": "stream-snv resolume-snv"},
+                            "OBS_FLEET_HOME": "stream-snv resolume-pp"},
                        timeout=60)
     assert r.returncode == 20, r.stdout + r.stderr
     assert re.search(r"^box=stream-snv win_baseline=OK$", r.stdout, re.M), r.stdout
-    # issue 1495: RESOLUME-SNV declares a network layout; this pre-1495 fixture has no net_layout
-    # section, so that item is unread (UNKNOWN), never OK.
-    assert re.search(r"^box=resolume-snv win_baseline=DRIFT "
-                     r"drift=power_scheme,sleep_ac,hibernate_ac,usb_selective_suspend,wer_dontshowui "
-                     r"unknown=net_layout$",
+    assert re.search(r"^box=resolume-pp win_baseline=DRIFT "
+                     r"drift=power_scheme,sleep_ac,hibernate_ac,usb_selective_suspend,wer_dontshowui$",
                      r.stdout, re.M), r.stdout
-    assert re.search(r"box=resolume-snv item=power_scheme verdict=DRIFT detail=.*Balanced", r.stdout), r.stdout
+    assert re.search(r"box=resolume-pp item=power_scheme verdict=DRIFT detail=.*Balanced", r.stdout), r.stdout
 
 
 def test_check_over_the_live_captures_names_the_wer_drift(tmp_path):
     seam = _seam(tmp_path, {"stream-snv": FIX / "stream_live_2026-09-27.txt",
-                            "resolume-snv": FIX / "resolume_gather_program_live_2026-09-27.txt"})
+                            "resolume-pp": FIX / "resolume_gather_program_live_2026-09-27.txt"})
     r = subprocess.run(["bash", str(SCRIPTS / "win-baseline-check.sh")], capture_output=True, text=True,
                        env={**os.environ, "WIN_BASELINE_FETCH_CMD": seam, "OBS_FLEET": WIN_STREAM_FLEET,
-                            "OBS_FLEET_HOME": "stream-snv resolume-snv"},
+                            "OBS_FLEET_HOME": "stream-snv resolume-pp"},
                        timeout=60)
     assert r.returncode == 20, r.stdout + r.stderr
-    # issue 1495: the 27.9 resolume capture predates the net_layout section -> that item is unread.
-    tails = {"stream-snv": "", "resolume-snv": " unknown=net_layout"}
-    for box in ("stream-snv", "resolume-snv"):
+    for box in ("stream-snv", "resolume-pp"):
         assert f"box={box} item=wer_dontshowui verdict=DRIFT" in r.stdout, r.stdout
-        assert re.search(rf"^box={box} win_baseline=DRIFT drift=wer_dontshowui{tails[box]}$", r.stdout, re.M), r.stdout
+        assert re.search(rf"^box={box} win_baseline=DRIFT drift=wer_dontshowui$", r.stdout, re.M), r.stdout
     assert "unbound variable" not in r.stderr, r.stderr
 
 
@@ -354,7 +349,7 @@ def test_check_skips_a_traveling_box_that_is_away(tmp_path):
                             "OBS_FLEET_HOME": "stream-snv"},
                        timeout=60)
     assert r.returncode == 0, r.stdout + r.stderr
-    assert "box=resolume-snv win_baseline=SKIPPED" in r.stdout
+    assert "box=resolume-pp win_baseline=SKIPPED" in r.stdout
 
 
 def test_check_failed_fetch_is_unknown(tmp_path):
@@ -390,24 +385,24 @@ def test_obs_fleet_win_baseline_facet_is_the_windows_obs_boxes():
     # issue 1474: only the windows-genlock rows -- the Linux stream-snv is out on the real fleet.
     real = _bash(f'. "{SCRIPTS}/lib/obs-fleet.sh"; obs_fleet_facet_members win-baseline', {"OBS_FLEET": ""})
     assert real.returncode == 0, real.stderr
-    assert real.stdout.split() == ["resolume-snv"], real.stdout
+    assert real.stdout.split() == ["resolume-pp"], real.stdout
     win = _bash(f'. "{SCRIPTS}/lib/obs-fleet.sh"; obs_fleet_facet_members win-baseline',
                 {"OBS_FLEET": WIN_STREAM_FLEET})
     assert win.returncode == 0, win.stderr
-    assert win.stdout.split() == ["stream-snv", "resolume-snv"], win.stdout
+    assert win.stdout.split() == ["stream-snv", "resolume-pp"], win.stdout
 
 
 def test_check_on_the_real_fleet_reads_resolume_only(tmp_path):
     # issue 1474: the check never reads the Linux stream-snv for a Windows baseline.
     seam = _seam(tmp_path, {"stream-snv": FIX / "dup_high_performance_all_ok.txt",
-                            "resolume-snv": FIX / "resolume_gather_program_live_2026-09-27.txt"})
+                            "resolume-pp": FIX / "resolume_gather_program_live_2026-09-27.txt"})
     env = {k: v for k, v in os.environ.items() if k != "OBS_FLEET"}
     r = subprocess.run(["bash", str(SCRIPTS / "win-baseline-check.sh")], capture_output=True, text=True,
-                       env={**env, "WIN_BASELINE_FETCH_CMD": seam, "OBS_FLEET_HOME": "resolume-snv"},
+                       env={**env, "WIN_BASELINE_FETCH_CMD": seam, "OBS_FLEET_HOME": "resolume-pp"},
                        timeout=60)
     assert r.returncode == 20, r.stdout + r.stderr   # the live resolume capture drifts on wer_dontshowui
     assert "box=stream-snv" not in r.stdout, r.stdout
-    assert re.search(r"^box=resolume-snv win_baseline=", r.stdout, re.M), r.stdout
+    assert re.search(r"^box=resolume-pp win_baseline=", r.stdout, re.M), r.stdout
 
 
 def _audit():
@@ -420,14 +415,14 @@ def _audit():
 def test_rig_health_win_baseline_row_is_note_and_names_drift():
     mod = _audit()
     assert mod.WIN_BASELINE_REPORT_VERDICT == "NOTE"
-    out = ("box=resolume-snv item=power_scheme verdict=DRIFT detail=Balanced (381b4222-f694-41f0-9685-ff5bb260df2e) is not max-performance class\n"
-           "box=resolume-snv item=sleep_ac verdict=OK detail=never\n"
-           "box=resolume-snv win_baseline=DRIFT drift=power_scheme\n"
+    out = ("box=resolume-pp item=power_scheme verdict=DRIFT detail=Balanced (381b4222-f694-41f0-9685-ff5bb260df2e) is not max-performance class\n"
+           "box=resolume-pp item=sleep_ac verdict=OK detail=never\n"
+           "box=resolume-pp win_baseline=DRIFT drift=power_scheme\n"
            "box=stream-snv win_baseline=OK\n"
            "box=imag win_baseline=SKIPPED (away)\n")
     rows = mod.win_baseline_rows_from_output(out)
-    assert rows["resolume-snv"].startswith("win_baseline=DRIFT")
-    assert "power_scheme=DRIFT" in rows["resolume-snv"] and "Balanced" in rows["resolume-snv"]
+    assert rows["resolume-pp"].startswith("win_baseline=DRIFT")
+    assert "power_scheme=DRIFT" in rows["resolume-pp"] and "Balanced" in rows["resolume-pp"]
     assert rows["stream-snv"].startswith("win_baseline=OK")
     assert "report-only" in rows["stream-snv"]
     assert "imag" not in rows  # a skipped (away) box is omitted, never a stale row

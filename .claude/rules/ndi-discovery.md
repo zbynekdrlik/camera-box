@@ -68,7 +68,7 @@ to measure.
   8/8 cold rounds.
 
 **How it is enforced (all in `scripts/lib/ndi-discovery.sh`):**
-- **The receiver list** (strih-snv, stream, resolume, laptops): `ndi_discovery_sender_ips` lists only
+- **The receiver list** (strih-snv, stream-snv, laptops): `ndi_discovery_sender_ips` lists only
   the obs-fleet `ndi-sender` hosts.
   - The `camera_resolve` walk (`ndi_discovery_camera_ips` / `ndi_discovery_cambox_ips`) stays as
     the FORBIDDEN set.
@@ -141,7 +141,7 @@ verifiers FAIL on one.
 
 `scripts/lib/ndi-discovery.sh` `ndi_discovery_sender_ips` is the ONE generator. It lists, in fleet
 order, each IP once, every member of the obs-fleet `ndi-sender` facet (`scripts/lib/obs-fleet.sh`:
-strih-snv, stream, resolume). `retired` rows are excluded by `obs_fleet_boxes`. It never lists a
+strih-snv, stream-snv, songs-snv). `retired` rows are excluded by `obs_fleet_boxes`. It never lists a
 cambox (above), and no cambox carries its output.
 
 The FORBIDDEN set walks every camera `camera_resolve` knows (`scripts/camera-set.sh`): `cam1`,
@@ -155,25 +155,15 @@ The FORBIDDEN set walks every camera `camera_resolve` knows (`scripts/camera-set
 The two modes:
 - **`pinned`**: every IPv4 fleet host (today `10.77.9.202,10.77.9.204`). It is deterministic, and it
   is what verify-strih REQUIRES, what the checked-in file carries and what the `.ps1` default carries.
-- **`resolve`** (setup-strih's default): additionally every HOSTNAME fleet host (resolume.lan, a
+- **`resolve`** (setup-strih's default): additionally every HOSTNAME fleet host (songs-snv.lan, a
   traveling DHCP box) resolved to IPv4 with a bounded `getent ahostsv4`.
   - An unresolvable or non-IPv4 answer is skipped and named on stderr. Those sources stay
     mDNS-only, as before.
   - A traveling box's lease is never REQUIRED, so a verify never flaps on it.
 
-**The traveling resolume gap (known, accepted by the design's provisioning-time model).** Resolume's
-IP is resolved ONCE, when the receiver is provisioned:
-- If resolume was away at that moment, the receiver has no entry for it until its next provisioner run.
-- If resolume's DHCP lease moved afterwards, the entry is stale.
-- In both cases its sources fall back to mDNS, exactly as before this change. They are never hidden.
-- verify-strih item 34 prints a NOTE (never a FAIL) when resolume resolves NOW to an IP the strih-snv
-  OBS config lacks. Re-running setup-strih.sh step 4b fixes it; every strih-snv genlock deploy does.
-- The durable cures are both outside this lane (returned to the supervisor as a follow-up candidate
-  to file):
-  - (a) a DHCP reservation for RESOLUME-SNV, after which its row becomes a pinned IPv4 in `OBS_FLEET`
-    and the verifiers require it;
-  - (b) regenerate the list at OBS start (an `ExecStartPre=` in `strih-obs.service` running an
-    installed copy of this lib).
+**The gap of a host that is a name (songs-snv, accepted).** Its IP is resolved ONCE, when the receiver is provisioned. Away
+or moved afterwards, its sources fall back to mDNS; verify-strih item 34 prints a NOTE, and setup-strih.sh step 4b
+fixes it.
 
 **One list for every venue (the design's Shared-benefit line).** The receiver list is a FLEET fact,
 not a per-strih-box fact: `scripts/strih-boxes/<box>.env` (issue 1361) holds a strih's OWN identity
@@ -204,7 +194,7 @@ The CLI, for boxes this repo does not provision and for the issue-1389 runbook:
 | cambox vcapture.service (receives `STRIH-SNV (interkom)` for the cameraman preview; root, `ProtectHome=yes`) | NONE: mDNS only. The issue-1342 `/etc/ndi/ndi-config.v1.json` + `vcapture.service.d/ndi-discovery.conf` are removed | setup-device STEP 7 strips them; on a live box `--cambox-apply` | verify-device `(an)`: no `networks.ips` |
 | strih-snv OBS + bkshading-service (User=newlevel) | `~newlevel/.ndi/ndi-config.v1.json` | setup-strih step 4b | verify-strih item 34 |
 | strih-snv intercom-hub (`ProtectHome=true`) | `/etc/ndi/ndi-config.v1.json` + `intercom-hub.service.d/ndi-discovery.conf` | setup-strih step 4b (the config) + step 13 (the drop-in, with the hub; none on the stream role, issue 1439) | verify-strih item 34 |
-| Windows stream / resolume / any Windows laptop | `%ProgramData%\NDI\ndi-config.v1.json` | `scripts/ndi-discovery-laptop.ps1` (supervisor / owner) | the script's own read-back |
+| any Windows PC | `%ProgramData%\NDI\ndi-config.v1.json` | `scripts/ndi-discovery-laptop.ps1` (supervisor / owner) | the script's own read-back |
 | Linux laptop / dev1 probes | `~/.ndi/ndi-config.v1.json` | copy `scripts/ndi-discovery/ndi-config.v1.json` | -- |
 
 - Nothing is gated. Receiver config cannot hide a sender, so it ships on the next provisioner run.
@@ -286,8 +276,8 @@ Receiver config only, no gate. Run it when no E2E / soak holds the rig lease
 (`curl -s http://127.0.0.1:8890/rig-lease.json` on dev1) -- the no-cambox-touch-while-lease rule.
 
 **1. Write the new state on every receiver.** Any order, no restart yet. On dev1:
-`bash scripts/lib/ndi-discovery.sh --ips` prints the OBS-box list including resolume's current IP
-(`resolume.lan` resolved at write time).
+`bash scripts/lib/ndi-discovery.sh --ips` prints the OBS-box list including songs-snv's current IP
+(`songs-snv.lan` resolved at write time).
 - **strih-snv** (OBS + bkshading-service read `~newlevel/.ndi`, intercom-hub reads `/etc/ndi`):
   `sudo ./scripts/setup-strih.sh --box strih-snv` (step 4b). The next genlock deploy runs it anyway.
   - Grade: `sudo ./scripts/verify-strih.sh --box strih-snv`, item 34 = 3 PASS, no `cambox` FAIL.
@@ -298,7 +288,7 @@ Receiver config only, no gate. Run it when no E2E / soak holds the rig lease
     → `OK: remove done -- this cambox carries no networks.ips now (mDNS only)` (or `... already`);
   - `rm -f "$apply"` afterwards.
   - Never setup-device.sh on a live box for this, never a reboot (the never-remote-reboot-a-cambox rule).
-- **stream + resolume** (Windows, via the win-* MCP; never ssh for a GUI step):
+- **A Windows box** (via the win-* MCP; never ssh for a GUI step):
   - copy `scripts/ndi-discovery-laptop.ps1` to the box;
   - in an elevated session run `powershell -ExecutionPolicy Bypass -File <path>\ndi-discovery-laptop.ps1
     -Ips "<the dev1 --ips list>"`;
@@ -312,11 +302,7 @@ Receiver config only, no gate. Run it when no E2E / soak holds the rig lease
 - **strih-snv:** `systemctl --user restart strih-obs.service` (as newlevel), then
   `sudo systemctl restart bkshading-service intercom-hub`.
 - **stream:** restart OBS the usual way (`.claude/skills/obs-ops`).
-- **resolume:**
-  - the cg OBS relaunch (that OBS is retired since 22.12.2026, `.claude/rules/resolume-cg-obs.md`);
-  - SongPlayer through its own session;
-  - Resolume Arena (the owner's CG app, its own bundled NDI 6.1.1) holds a finder too. If the step-3
-    read-back names Arena, ask the owner to restart it; never restart Arena or its AHK loop yourself.
+- **songs-snv** (SongPlayer, Arena): through songplayer's session.
 - **cam1 … cam7:** `systemctl restart vcapture` on each, one box at a time (the deploy's restart,
   never a reboot).
   - The camera-box that starts now reads no config (the drop-in is gone), so it opens no discovery
@@ -335,7 +321,7 @@ Receiver config only, no gate. Run it when no E2E / soak holds the rig lease
   - A remaining connection names its peer IP: that box or process still runs the old list.
   - `./scripts/verify-device.sh <CAMn>` `(an)` passes: `no networks.ips on this cambox -- mDNS only`.
 - **strih-snv:** `ss -Htnp state established '( dport = :5960 )'` shows no peer from `--cambox-ips`.
-- **stream / resolume** (win-* MCP Shell):
+- **A Windows box** (win-* MCP Shell):
   - `$c = '<--cambox-ips output>' -split ','; Get-NetTCPConnection -State Established -RemotePort 5960 |
     Where-Object { $c -contains ($_.RemoteAddress -replace '^::ffff:', '') } |
     Select-Object RemoteAddress, OwningProcess, @{n='Name';e={(Get-Process -Id $_.OwningProcess).ProcessName}}`

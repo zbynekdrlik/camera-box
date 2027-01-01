@@ -10,7 +10,7 @@ import pytest
 SCRIPTS = Path(__file__).resolve().parents[2] / "scripts"
 BODY = """. "$SCRIPTS_DIR/obs-liveness-watchdog.sh"
 obs_fleet_boxes() { echo "strih-snv|1.1.1.1"; }
-STRIH_HOST=1.1.1.1; CONFIRM_THRESHOLD=2; STATE_FILE="$T/state"; NOTIFY="$T/notify.py"; DRY_RUN=0
+STRIH_HOST=1.1.1.1; CONFIRM_THRESHOLD=2; STATE_FILE="$T/state"; DRY_RUN=0
 curl() { case "$*" in *1.1.1.1:8899*) echo '{"state": "off"}' ;; *1.1.1.1:8780*) [ -n "$DOC" ] || return 7; echo "$DOC" ;; *) return 7 ;; esac; }
 main
 """
@@ -18,15 +18,15 @@ main
 
 @pytest.fixture
 def one_pass(tmp_path):
-    (tmp_path / "notify.py").write_text(
-        "import sys\nopen(%r, 'a').write(sys.argv[sys.argv.index('--body') + 1] + '\\n')\n" % str(tmp_path / "pages"))
+    seen = []
 
     def run(doc):
         r = subprocess.run(["bash", "-c", BODY], capture_output=True, text=True, timeout=60,
                            env={**os.environ, "SCRIPTS_DIR": str(SCRIPTS), "T": str(tmp_path),
                                 "DOC": json.dumps(doc) if isinstance(doc, dict) else doc})
-        pages = tmp_path / "pages"
-        return r.stdout + r.stderr, pages.read_text() if pages.exists() else ""
+        log = r.stdout + r.stderr
+        seen.extend(ln + "\n" for ln in log.splitlines() if "ALERT: 🚨" in ln)
+        return log, "".join(seen)
     return run
 
 

@@ -1,6 +1,6 @@
 """Issue 1627 (owner 19.12.2026): what camera-box's tooling stops, it starts again.
 
-The resolume cg OBS relaunch (`launch-obs-genlock.sh --box resolume`) stops the owner's AutoHotkey
+The resolume cg OBS relaunch (`launch-obs-genlock.sh --box resolume-pp`) stops the owner's AutoHotkey
 watcher (it would respawn a second obs64) and, under the issue-1372 guard, never started it again:
 on 19.12.2026 05:23 it left the watcher that respawns Resolume Arena and the cg OBS off until the
 owner was told to start it himself. The guard keeps the issue-1372 half (a watcher that was OFF is
@@ -33,7 +33,7 @@ _AHK_ARGS = r'"C:\Users\Resolume\Documents\_NLMEDIA resolume\_APPS\NL_STARTUP.ah
 
 @pytest.fixture(autouse=True)
 def _the_windows_path_of_a_box_with_an_obs(monkeypatch):
-    """issue 1647: resolume-snv's own OBS is retired; these tests drive the Windows path every box with
+    """issue 1647: songs-snv has no OBS; these tests drive the Windows path every box with
     an OBS (resolume-pp, grading-pp) still takes, so they switch that fact off."""
     monkeypatch.setenv("OBS_FLEET_NO_OBS", "")
 
@@ -214,7 +214,7 @@ def _cli(*args):
 
 class LaunchWiring1627(unittest.TestCase):
     def test_the_resolume_relaunch_restores_after_the_launch_and_before_the_session_gate(self):
-        p = _cli("--box", "resolume", "--force")
+        p = _cli("--box", "resolume-pp", "--force")
         # the shared restore fragment also sits before the early exits (best-effort copies), so the
         # one verified restore point is the LAST occurrence -- and only it carries the exit 9 fail line
         restore = p.rfind("#1627: AutoHotkey64 watcher started again")
@@ -234,7 +234,7 @@ class LaunchWiring1627(unittest.TestCase):
 
     def test_the_resolume_deploy_records_and_names_the_relaunch_as_the_restore(self):
         script = ('set -euo pipefail\n. "$1"\n'
-                  'build_windows_deploy_program resolume-snv full "C:\\stage-genlock-RUN" '
+                  'build_windows_deploy_program resolume-pp full "C:\\stage-genlock-RUN" '
                   '"C:\\Program Files\\obs-studio" guard "C:\\obs-backup" 3 SHA789 DSHA789\n')
         r = subprocess.run(["bash", "-c", script, "harness", str(_DEPLOY)],
                            capture_output=True, text=True, timeout=60)

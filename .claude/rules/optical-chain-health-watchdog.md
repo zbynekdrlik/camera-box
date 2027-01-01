@@ -19,7 +19,7 @@ cleanups left the painter dead, next gate reported the optical hop UNAVAILABLE, 
 Do NOT invent a new alert mechanism. The fleet's dev1-side alert watchdogs all share one shape
 (`imag-power-envelope-alert-watchdog.sh` #1040, `imag-obs-alert-watchdog.sh` #882,
 `obs-liveness-watchdog.sh` #391): a systemd `--user` timer runs a `set -uo pipefail` (NOT `-e`)
-script that measures over ssh/OBS-WS, runs a PURE decision lib, and pages via `airuleset.py notify`.
+script that measures over ssh/OBS-WS, runs a PURE decision lib, and prints the alert.
 Shared pieces you MUST reuse, never re-implement:
 - `scripts/lib/obs-watchdog-decision.sh`: `obs_watchdog_confirm <prev> <is_incident> <threshold>`
   (page only after N consecutive incident passes — guards against a transient) + 
@@ -94,20 +94,10 @@ route to `clear_throttle` like a healthy pass, with a distinct suppression log l
 **When to add E2E-window suppression to ANOTHER dev1 watchdog (the #1117 gap-b audit rule):** ONLY
 where the E2E harness DELIBERATELY creates the exact condition the watchdog pages on. optical-chain
 (painter stopped by design) qualifies; splitter-port already reports its `systemctl stop vcapture`
-E2E-stop as report-only `NO_CAPTURE`. cadence / mv-fps / network-reach /
+E2E-stop as report-only `NO_CAPTURE`. cadence / network-reach /
 bundle-state / obs-liveness / imag-obs / imag-power-envelope page on conditions the E2E does NOT
 deliberately create — suppressing them during a run would MASK a real fault in the exact window it
 matters, so they get NO suppression.
-
-**Owner-facing PAGE text doctrine (`notify --body` only; internal log lines stay English):** plain
-Slovak, outcome-first (what it means for the rig), with EXPLICIT ownership — agent-recoverable →
-"Rieši Claude automaticky, ty nemusíš nič robiť"; a genuinely physical fault (HDMI splitter cable,
-dead NIC / box off, cooling) → an honest "Potrebný fyzický zásah — …" human step; report-only /
-operator-domain → "len INFO …". Never a false "Claude rieši" for something Claude can't auto-fix. The
-owner must never wonder "co mam akoze ja s tym robit". Guarded by
-`tests/harness_optical_chain_watchdog_1117.rs` (static anchors on the Slovak markers + the dropped
-English "Confirmed over …" phrase). The airuleset#546 machine-channel ROUTING of agent-recoverable
-pages is an `airuleset.py notify` feature (out of camera-box scope) — here only the page TEXT changed.
 
 ## Router entry (moved from CLAUDE.md, issue 1552)
 

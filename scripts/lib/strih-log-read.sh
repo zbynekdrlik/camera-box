@@ -9,9 +9,7 @@
 # log, shared by every helper that reads it: qr-align.sh (the floor-aware arrival audit),
 # genlock-settle.sh ([4j/8settle]), mv-reverify-escalate.sh (the received= tap, also read by
 # frozen-cam-received.sh's [4c/8] gate), ndi-cadence-heal.sh (the cleanup cadence verify) and
-# genlock-audit-snapshot.sh (the BEFORE/AFTER genlock-fifo audit tail, filtered locally);
-# the MV-fps pair (mv-fps-preflight.sh + mv-fps-alert-watchdog.sh) own a two-platform reader keyed
-# on an `os` token and take ONLY the platform decision from here (strih_log_os).
+# genlock-audit-snapshot.sh (the BEFORE/AFTER genlock-fifo audit tail, filtered locally).
 #
 # WHY (issue 1360): each helper grew its own Windows-only reader (PowerShell Get-Content of the
 # newest %APPDATA%\obs-studio\logs file) before the M4 cut-over moved the strih role to the Linux
@@ -37,7 +35,6 @@
 # return 0 -- every consumer already treats empty as "unread", never as a measurement.
 #
 # Public API (all: <host> <user> <pw> ... [timeout_s], default STRIH_LOG_READ_TIMEOUT or 20):
-#   strih_log_os <host>                                -> linux | win (the mv-fps os-token vocabulary)
 #   strih_log_line_count <host> <user> <pw> [t]        -> the newest log's line count
 #   strih_log_since_line <host> <user> <pw> <start> [t] -> every line AFTER the first <start> lines
 #   strih_log_tail <host> <user> <pw> <n> [t]          -> the newest log's last <n> lines
@@ -50,15 +47,6 @@
 _STRIH_LOG_READ_DIR="${BASH_SOURCE[0]%/*}"
 command -v strih_platform >/dev/null 2>&1 || . "$_STRIH_LOG_READ_DIR/strih-platform.sh"
 command -v ps_encoded_command >/dev/null 2>&1 || . "$_STRIH_LOG_READ_DIR/ps-encoded.sh"
-
-# strih_log_os <host> -> "linux" | "win": strih_platform mapped onto the `os` token the MV-fps
-# readers (mv-fps-preflight.sh / mv-fps-alert-watchdog.sh) already switch on.
-strih_log_os() {
-  case "$(strih_platform "${1:-}")" in
-    linux) printf 'linux' ;;
-    *) printf 'win' ;;
-  esac
-}
 
 # strih_log_session_filter_text -> the remote text (after the newest-log selection, `$F` set) of the
 # issue-1534 whole-session genlock read: a `#newest<TAB>name<TAB>bytes` header, then the

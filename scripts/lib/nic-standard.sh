@@ -89,7 +89,11 @@ nic_standard_launcher_text() {
   if [ "$role" = cambox ]; then
     printf '%s\n' '[ "${#nd[@]}" -gt 0 ] || echo "nic-standard-apply: no onboard enp* port found: no --no-dante, every pause is set off (issue 1577)" >&2'
   fi
-  printf '%s\n' 'a=(); for n in "${nd[@]}"; do a+=(--no-dante "$n"); done' \
+  printf '%s\n' 'a=(); for n in "${nd[@]}"; do a+=(--no-dante "$n"); done'
+  # issue 1441: udev runs this while the card is down, and dstack's setter skips a card that is down unless told --all.
+  # Set there it resets no link. A cambox is served by its networkd-dispatcher hook, which NetworkManager never runs.
+  [ "$role" != obs-box ] || printf '%s\n' 'a+=(--all)'
+  printf '%s\n' \
     'exec python3 -I "$d/nic-standard-apply.py" --standard "$d/nic-standard.json" "${a[@]}" "$@"'
 }
 

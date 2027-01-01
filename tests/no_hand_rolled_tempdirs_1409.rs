@@ -19,12 +19,9 @@ use std::path::{Path, PathBuf};
 const ALLOWLIST: &[&str] = &[
     "deploy_genlock_fleet.rs: the one pid dir is removed by its test",
     "harness_cam2_paint_signal_1148.rs: the test removes its scratch dir",
-    "harness_cam_disk_guard.rs: the test removes its scratch dir",
     "harness_camera_set.rs: the injection marker file is removed after the test",
     "harness_manifest_autosource_1082.rs: every tmpdir() caller removes it",
     "harness_mgmt_liveness_1309.rs: the test removes its generated script",
-    "harness_ps_encoded_fleet_1259.rs: the only tmp_dir() caller removes it",
-    "harness_rig_restore_watchdog.rs: every scratch() caller removes it",
     "harness_verify_fleet.rs: both callers remove their dir",
     "provisioning_defects_1311.rs: pid + counter, both callers remove their dir",
     "qpsk_channel_pick_parity_1367.rs: a Drop guard removes the dir",

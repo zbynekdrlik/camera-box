@@ -1,0 +1,19 @@
+# The root of the operator's stick (boot=stick, issue 1780). Only the stick's own first partition is mounted, found
+# by its fixed GUID and read-only; the system is one squashfs file on it, and everything written goes to memory.
+STICK=/dev/disk/by-partuuid/0b1e1780-0001-4f6d-8a3c-6f70657261aa
+
+mountroot() {
+	n=0
+	until [ -b "$STICK" ]; do
+		n=$((n + 1)); [ $n -le 600 ] || panic "The stick was not found."
+		sleep 0.1
+	done
+	modprobe -a vfat nls_cp437 nls_iso8859_1 loop squashfs overlay
+	mkdir -p /run/stick /run/stick-ro /run/stick-rw
+	mount -t vfat -o ro "$STICK" /run/stick || panic "The stick cannot be read."
+	mount -t squashfs -o ro,loop /run/stick/operator/system.squashfs /run/stick-ro || panic "The system on the stick cannot be read."
+	mount -t tmpfs -o size=50%,mode=0755 tmpfs /run/stick-rw
+	mkdir -p /run/stick-rw/up /run/stick-rw/work
+	mount -t overlay -o lowerdir=/run/stick-ro,upperdir=/run/stick-rw/up,workdir=/run/stick-rw/work overlay "$rootmnt" \
+		|| panic "The system cannot be put together."
+}

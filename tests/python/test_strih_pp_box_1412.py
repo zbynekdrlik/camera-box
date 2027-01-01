@@ -195,13 +195,12 @@ def test_the_pp_boxes_are_in_the_content_watchdog_facets(facet):
 
 
 def test_the_pp_boxes_are_in_no_other_facet():
-    facets = ("vb-matrix bundle-state network-reach obs-liveness "
-              "obs-session burn-reconcile rig-restore ndi-sender win-baseline")
+    facets = "bundle-state network-reach obs-liveness ndi-sender win-baseline"
     r = _bash('for f in %s; do printf "%%s=%%s\\n" "$f" "$(obs_fleet_facet_members "$f")"; done' % facets,
               sources=(FLEET,))
     assert r.returncode == 0, r.stderr
     assert r.stdout.count("=") == len(facets.split())
-    assert "-pp" not in r.stdout, r.stdout
+    assert not {"strih-pp", "stream-pp"} & set(r.stdout.replace("=", " ").split()), r.stdout
 
 
 def test_a_pp_address_is_a_linux_box_for_the_class_gate():

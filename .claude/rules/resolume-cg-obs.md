@@ -8,19 +8,19 @@ paths:
   - "scripts/program_audio_cg.py"
 ---
 
-# The graphics OBS on resolume-snv is retired (issue 1647)
+# The graphics PC of SNV: songs-snv, without an OBS (issues 1647, 1599)
+
+resolume-snv was sold on 31.12.2026 (dcontroller issue 464). SongPlayer and Arena run on `songs-snv`, which belongs to
+songplayer: no login, install or restart from here. Arena's picture goes to the wall through vdisplay on cam3.
 
 Owner, 22.12.2026 (songplayer#415): "obs uz sa nepouziva cize moze byt vypnute", receivers: "neberie
-nikto!". It was closed that evening and must not be started again: with it running the LED wall showed
-uneven pictures.
+nikto!". An OBS beside Arena made the LED wall uneven, so none is started on songs-snv either.
 
 - `OBS_FLEET_NO_OBS` in `scripts/lib/obs-fleet.sh` is the one fact. Such a box keeps only the facets that
-  watch the PC (`OBS_FLEET_PC_FACETS`), and the deploy and launch scripts refuse it with exit 2.
-- **"Home" for it is the dsync port 8898, not OBS-WS 4455.** With 4455 the clock watchdog called the
-  running PC away and stopped watching its clock.
-- The strih's graphics come from SongPlayer directly (`CG-obs` input, sender `RESOLUME-SNV (SP-program)`).
-- resolume-pp and grading-pp still have an OBS, so the Windows arms stay. Their tests set
-  `OBS_FLEET_NO_OBS=""` to drive those arms through the resolume-snv row.
+  concern the PC (`OBS_FLEET_PC_FACETS`; for songs-snv only `ndi-sender`), and the deploy and launch scripts refuse it with exit 2.
+- The strih's graphics come from SongPlayer directly (`CG-obs` input, sender `SONGS-SNV (SP-program)`).
+- resolume-pp and grading-pp still have an OBS, so the Windows arms stay. `--box resolume` means
+  nothing any more, name the box.
 - **AutoHotkey (issues 1372 + 1627).** Our tooling stops a watcher only when it runs, records it, starts
   again exactly what it stopped, and never starts one the owner left off. `NL_STARTUP.ahk` holds a
   credential: never read, print or copy its body.

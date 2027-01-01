@@ -23,13 +23,12 @@ set -uo pipefail
 #
 # DETECTION ONLY (alert-only) -- there is deliberately NO auto-action. The cure for a genuinely
 # unlocked box is a rig-ops decision (restart OBS / dantesync / an NDI reattach), not something a
-# dev1 timer should drive blind. Recovery is log-only (machine channel), never a phone ping
-# (.claude/rules/watchdog-notify-dedup.md #1206).
+# dev1 timer should drive blind. Recovery is log-only (issue 1778).
 #
 # Topology: SAME dev1 alert-watchdog family as audio-lag (#1226) / network-reach (#1001) /
 # bundle-state (#732) -- a `set -uo pipefail` systemd `--user` oneshot + timer (5-min cadence), a
-# PURE decision core (scripts/genlock_lock_decision.py, #1199 python-mirror pattern), and
-# `airuleset.py notify` from dev1. It reuses scripts/lib/obs-watchdog-decision.sh
+# PURE decision core (scripts/genlock_lock_decision.py, #1199 python-mirror pattern).
+# It prints, it sends nothing (issue 1778). It reuses scripts/lib/obs-watchdog-decision.sh
 # (`obs_watchdog_confirm` 2-pass + `obs_watchdog_alert_throttle` ~1h) VERBATIM, and derives its box
 # roster from scripts/lib/obs-fleet.sh's `genlock-lock` facet (#1296) so a new box is one table edit.
 #
@@ -82,9 +81,7 @@ CURL_TIMEOUT="${GENLOCK_LOCK_CURL_TIMEOUT:-10}"        # :8899 HTTP fetch (s)
 # always ends inside the unit's TimeoutStartSec -- a killed pass is a failed unit AND a pass that pages
 # nothing. A value that is not a positive whole number falls back (GNU `timeout 0` = no bound).
 DECIDE_TIMEOUT="${GENLOCK_LOCK_DECIDE_TIMEOUT:-5}"     # the local decision module (s)
-NOTIFY_TIMEOUT="${GENLOCK_LOCK_NOTIFY_TIMEOUT:-20}"    # one airuleset notify (s)
 [[ $DECIDE_TIMEOUT =~ ^[123456789][0123456789]{0,3}$ ]] || DECIDE_TIMEOUT=5
-[[ $NOTIFY_TIMEOUT =~ ^[123456789][0123456789]{0,3}$ ]] || NOTIFY_TIMEOUT=20
 
 # 2-pass confirm before paging (matches the sibling watchdogs): a single blipped reading (a reload,
 # a one-tick relock) must never fire. A genuine unlock persists across the 5-min cadence.
@@ -92,7 +89,6 @@ CONFIRM_THRESHOLD="${GENLOCK_LOCK_CONFIRM_THRESHOLD:-2}"
 ALERT_THROTTLE_PASSES="${GENLOCK_LOCK_ALERT_THROTTLE_PASSES:-12}"   # ~1h at the 5-min cadence
 
 DECIDE="${GENLOCK_LOCK_DECIDE:-$HERE/genlock_lock_decision.py}"
-NOTIFY="${AIRULESET_NOTIFY:-$HOME/devel/airuleset/airuleset.py}"
 REPO_SLUG="${GENLOCK_LOCK_ALERT_REPO:-zbynekdrlik/mediabox}"
 
 STATE_DIR="${GENLOCK_LOCK_ALERT_STATE_DIR:-${XDG_RUNTIME_DIR:-/tmp}}"
@@ -182,7 +178,7 @@ handle_box() {
         if [ "$DRY_RUN" -eq 1 ]; then
           log "[dry-run] WOULD send recovery: $box genlock back to LOCKED"
         else
-          log "RECOVERY: $box genlock back to LOCKED -- machine-channel only (#1206: recovery is not a phone ping)"
+          log "RECOVERY: $box genlock back to LOCKED -- machine-channel only"
         fi
         write_state_field "alerted_${box}" 0
       fi
@@ -213,8 +209,7 @@ handle_box() {
   write_state_field "alerted_${box}" 1
 
   # The throttle signature includes the VERDICT so a DEGRADED->UNLOCKED escalation re-fires (a
-  # genuinely different condition); the Discord --dedup-key stays box-scoped (#1206) so a repeated
-  # identical state EDITS the one card instead of re-pinging.
+  # genuinely different condition).
   local current_sig prior_sig prior_passes throttle_out alert_now new_sig new_passes
   current_sig="genlocklock:${box}:${verdict}"
   prior_sig="$(read_state_field "alert_sig_${box}" "")"
@@ -231,11 +226,7 @@ handle_box() {
     return 0
   fi
   if [ "${alert_now:-0}" = "1" ]; then
-    log "ALERT: firing Discord notification for $box genlock $verdict (reason '${reason}')"
-    timeout "$NOTIFY_TIMEOUT" python3 "$NOTIFY" notify --body \
-      "🚨 Genlock-lock ($REPO_SLUG): **$box** ($ip) opustil LOCKED -- stav **$verdict** (dôvod '${reason}'). Box nie je zosynchronizovaný na fleet clock; na streame to môže rozhodiť A/V aj zosúladenie kamier. Potvrdené počas ${CONFIRM_THRESHOLD} po sebe idúcich kontrol. Skontroluj genlock indikátor na boxe (dantesync / NDI vstupy / wall-stamping); náprava je rig-ops rozhodnutie (reštart OBS/dantesync alebo NDI reattach)." \
-      --dedup-key "$(watchdog_notify_key "genlock-lock-$box" "$(date +%s)")" \
-      >/dev/null 2>&1 || log "ALERT: airuleset.py notify failed (non-fatal)"
+    log "ALERT: 🚨 Genlock-lock ($REPO_SLUG): **$box** ($ip) opustil LOCKED -- stav **$verdict** (dôvod '${reason}'). Box nie je zosynchronizovaný na fleet clock; na streame to môže rozhodiť A/V aj zosúladenie kamier. Potvrdené počas ${CONFIRM_THRESHOLD} po sebe idúcich kontrol. Skontroluj genlock indikátor na boxe (dantesync / NDI vstupy / wall-stamping); náprava je rig-ops rozhodnutie (reštart OBS/dantesync alebo NDI reattach)."
   else
     log "ALERT: suppressed by throttle (pass ${prior_passes}/${ALERT_THROTTLE_PASSES}) -- still $verdict"
   fi
