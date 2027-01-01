@@ -12,7 +12,7 @@ file pins the remaining seven remnants:
      of the fleet table they (and the rig-health-audit twin) use.
   3. rig-dev-handover-check.sh routes strih through the dantesync gate's --linux arm on strih-snv.
   4. recording-e2e.sh prints platform-correct [8/8a] / pull-back / cleanup text.
-  5. the retired strih's AHK defaults (has_ahk=1 + D:\\_APPS\\NL_STARTUP.ahk) are gone.
+  5. (the AutoHotkey relaunch itself is gone since issue 1599: tests/launch_obs_genlock.rs.)
   6. ONE authority for "is this the Linux strih": the obs-fleet list, alias-aware (case, a `.lan`
      suffix, a DNS name that resolves to the strih-snv address), and strih_platform delegates to it.
   7. the retired PC's NIC self-heal watcher is removed.
@@ -208,26 +208,6 @@ def test_linux_cleanup_note_is_an_exact_path_rm_never_a_sweep():
         remote = _bash('rm() { printf "%s\\0" "$@"; }\n' + parts[2])
         assert remote.stdout.split("\0")[:-1] == ["-f", "--", path], (
             f"the remote shell must see exactly one path argument for {path!r}: {remote.stdout!r}")
-
-
-# --- item 5: the retired strih's AHK defaults are gone -----------------------------------------------
-
-def test_no_retired_strih_ahk_default_remains():
-    for rel in ("lib/ahk-watchdog.sh", "launch-obs-genlock.sh"):
-        text = (SCRIPTS / rel).read_text()
-        assert ":-D:\\\\_APPS" not in text, f"{rel} still defaults to the retired strih's AHK path"
-
-
-def test_ahk_relaunch_without_a_script_fails_closed():
-    r = _bash(f'. "{LIB}/ahk-watchdog.sh"; ahk_resolve_and_relaunch_ps')
-    assert r.returncode != 0 and r.stdout == "" and "1317" in r.stderr, r
-
-
-def test_launch_program_two_arg_default_carries_no_ahk():
-    r = _bash(f'. "{SCRIPTS}/launch-obs-genlock.sh"; build_launch_program "C:\\\\obs" 0')
-    assert r.returncode == 0 and "Stop-Process -Name AutoHotkey64" not in r.stdout, r.stderr
-    r = _bash(f'. "{SCRIPTS}/launch-obs-genlock.sh"; build_launch_program "C:\\\\obs" 0 1')
-    assert r.returncode != 0 and "1317" in r.stderr, r
 
 
 # --- item 7: the retired PC's NIC self-heal watcher is removed ---------------------------------------

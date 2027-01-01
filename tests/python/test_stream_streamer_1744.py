@@ -14,7 +14,7 @@ import pytest
 REPO = Path(__file__).resolve().parents[2]
 PROVISION = REPO / "scripts/lib/strih-provision.sh"
 BASELINE = REPO / "scripts/lib/obs-box-baseline.sh"
-PARTS = ["streamer-%s.service" % p for p in ("engine", "ndi", "out", "pages", "server", "tray", "view")]
+PARTS = ["streamer-%s.service" % p for p in ("engine", "final", "ndi", "out", "pages", "server", "tray", "view")]
 UNITS = [*PARTS, "streamer.target", "streamerpages.slice"]
 USER = subprocess.run(["id", "-un"], capture_output=True, text=True, check=True).stdout.strip()
 TRY = "--user try-restart streamer.target"

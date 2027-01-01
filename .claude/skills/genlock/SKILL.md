@@ -684,13 +684,6 @@ state is the OBS log line `genlock: … render tick ENABLED|DISABLED` (latched a
 additionally a STALE snapshot — the child inherits the long-lived MCP process's env — which is why the
 log, not env, was always the source of truth.)
 
-**AHK on strih:** `D:\_APPS\NL_STARTUP.ahk` auto-relaunches obs64 from
-`C:\Program Files\obs-studio` (which is the genlock build). On reboot AHK relaunches it and genlock
-comes up automatically — it is a build default (#257), no env needed.
-
-Other OBS installs on strih (`D:\_APPS` — 1ME/2ME/vestibul/input/light) — NOT touched;
-only the Program Files 2ME is the broadcast one.
-
 ## Monorepo Direction (User Directive — zapamätaj si)
 
 1. **strih.lan is the master NTP clock** (DanteSync). Verify clock parity first before any genlock work.

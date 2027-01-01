@@ -24,8 +24,8 @@
 # STRIH_DANTE_INPUT_IFACE, STRIH_DANTE_INPUT_SITE_FILE; dpkg-query, apt-get, systemd-tmpfiles, prlimit and systemctl on PATH.
 # Tests: tests/python/test_stream_streamer_1744.py.
 
-STREAMER_PARTS=(streamer-engine.service streamer-ndi.service streamer-out.service streamer-pages.service streamer-server.service
-  streamer-tray.service streamer-view.service)
+STREAMER_PARTS=(streamer-engine.service streamer-final.service streamer-ndi.service streamer-out.service streamer-pages.service
+  streamer-server.service streamer-tray.service streamer-view.service)   # final since 1.1.0: PGM on the page as it goes out
 STREAMER_UNITS=("${STREAMER_PARTS[@]}" streamer.target streamerpages.slice)
 STREAMER_SHARE_GROUP=video
 # who may change a running broadcast; dcontroller-page is only the press a person confirmed in its page (streamer issue 30); mcontrol-page is its name from 3.1.2027 on (issue 1728)
