@@ -19,10 +19,9 @@ def _one(monkeypatch, tmp_path, capsys, offset_frames):
     media = tmp_path / "clip.mp4"
     media.write_bytes(b"x")
     monkeypatch.setattr(av_sync_measure, "measure", lambda *a, **k: [(offset_frames, 8.0, None)])
-    monkeypatch.setattr(av_sync_measure, "deliver_alert", lambda *a, **k: None)
     args = types.SimpleNamespace(
         grab=None, media=str(media), calibration_log=None, threshold_ms=30,
-        outer_loop=False, webhook=None,
+        outer_loop=False,
     )
     rc = av_sync_measure.one_measurement(args, tmp_path)
     assert rc == 0
