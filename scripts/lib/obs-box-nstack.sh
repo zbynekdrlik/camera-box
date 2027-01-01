@@ -66,7 +66,8 @@ obs_box_nstack_verify_row() {
   done < <(_obs_box_nstack_dropins "$home")
   ndi_adapters check "$home/.ndi/ndi-config.v1.json" "$(strih_box_fact STRIH_IP)" 2>/dev/null \
     || why+="${home}/.ndi/ndi-config.v1.json does not name the box's own address as the only network; "
-  grep -qF "$OBS_BOX_NSTACK_LIB" "${OBS_BOX_NSTACK_MAPS:-/proc/${pid:-none}/maps}" 2>/dev/null \
+  # issue 1777: an OBS that is off because streamer makes the broadcast has loaded nothing
+  [ "${CUTTER:-obs}" != obs ] || grep -qF "$OBS_BOX_NSTACK_LIB" "${OBS_BOX_NSTACK_MAPS:-/proc/${pid:-none}/maps}" 2>/dev/null \
     || why+="the running OBS (pid ${pid:-none}) has not loaded it; "
   if [ -z "$why" ]; then ok "(nstack) OBS runs on our own NDI library, the sampler is set to it"
   else bad "(nstack) ${why}re-run setup-strih.sh step 8, then restart OBS (issue 1667)"; fi

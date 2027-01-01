@@ -417,6 +417,7 @@ obs_box_stream_dev_grade() {
   else
     bad "(dev-clip) ${OBS_BOX_STREAM_DEV_CLIP} missing or not ${OBS_BOX_STREAM_DEV_CLIP_FRAMES} frames + marker log -- re-run setup-strih.sh step 6"
   fi
+  if [ "${CUTTER:-obs}" != obs ]; then note "(dev-scene) not graded: ${CUTTER} makes the broadcast, the scene of OBS is read while OBS runs (issue 1777)"; return 0; fi
   local out
   out="$(timeout 20 python3 "${here}/stream_dev_safe.py" --verify 2>&1 || true)"
   [ -n "$out" ] || { bad "(dev-scene) stream_dev_safe.py --verify printed nothing (OBS WebSocket down?)"; return 0; }

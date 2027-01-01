@@ -144,12 +144,14 @@ fi
 
 # 1) OBS running under the supervisor.
 # issue 1656: with vswitcher chosen (strih-cutter), its own page is graded and the rows of a RUNNING OBS are left out
-CUTTER=obs; if strih_vswitcher_cuts "$USER_HOME"; then CUTTER=vswitcher; fi
+CUTTER=obs; if strih_vswitcher_cuts "$USER_HOME"; then CUTTER=vswitcher; elif stream_streamer_chosen "$USER_HOME"; then CUTTER=streamer; fi   # issue 1777: streamer, the same on a stream computer
 if [ "$CUTTER" = vswitcher ]; then
   if obs_running; then bad "vswitcher is chosen and OBS runs next to it -- strih-cutter status"; else ok "OBS is off, vswitcher cuts"; fi
   strih_vswitcher_live_grade "$(curl -fsS --max-time 5 http://127.0.0.1:8780/api/status 2>/dev/null || true)" "$(vswitcher_pin_tag "${HERE}/.." 2>/dev/null || true)"
   strih_vswitcher_cameras_grade "$(curl -fsS --max-time 5 http://127.0.0.1:8780/api/v1/cameras 2>/dev/null || true)" "$(strih_box_fact STRIH_CAMERAS)"
   strih_intercom_picture_live_grade "$(curl -fsS --max-time 5 http://127.0.0.1:8790/api/state 2>/dev/null || true)"   # issue 1658
+elif [ "$CUTTER" = streamer ]; then
+  if obs_running; then bad "streamer is chosen and OBS runs next to it -- stream-program status"; else ok "OBS is off, streamer makes the broadcast"; fi; stream_streamer_live_grade "$(curl -fsS --max-time 5 http://127.0.0.1:8785/api/status 2>/dev/null || true)" "$(released_app_tag streamer "${HERE}/.." 2>/dev/null || true)"
 elif obs_running; then
   ok "OBS running (strih-obs.service / obs process)"
 else
@@ -164,8 +166,7 @@ else
   bad "no OBS log found under ${OBS_LOG_DIR}"
 fi
 
-# 3) OBS-WebSocket :4455.
-[ "$CUTTER" = vswitcher ] || { tcp_open "$WS_HOST" 4455 && ok "obs-websocket :4455 answering" || bad "obs-websocket :4455 not answering on ${WS_HOST}"; }
+[ "$CUTTER" != obs ] || { tcp_open "$WS_HOST" 4455 && ok "obs-websocket :4455 answering" || bad "obs-websocket :4455 not answering on ${WS_HOST}"; }   # 3) OBS-WebSocket
 
 # 4) NDI outputs namespaced with the box's own prefix (STRIH-SNV (...) on strih-snv). Live enum via
 #    obs_phase2.py when present; fall back to the seed manifest (what the box will publish).
@@ -340,7 +341,7 @@ fi
 
 # 7) bundle-state :8899.
 tcp_open "$WS_HOST" 8899 && ok "bundle-state :8899 answering" || bad "bundle-state :8899 not answering"
-[ "$CUTTER" = vswitcher ] || obs_release_running_row "${HERE}/.." "http://${WS_HOST}:8899/bundle-state.json"
+[ "$CUTTER" != obs ] || obs_release_running_row "${HERE}/.." "http://${WS_HOST}:8899/bundle-state.json"
 
 # 8) remoteos-mcp agent (issue 1479): the agent is remoteos-mcp's -- it installs, keys and upgrades it on the OBS
 #    boxes itself (owner 14.12.2026, zbynekdrlik/remoteos-mcp#174) -- so this grades only what the agent shows from
@@ -355,8 +356,8 @@ esac
 
 # 9) program audio by the FACTS (issue 1439): a box declaring the console's VBAN program -> its obs-vban source; a hub-fed one
 #    (issue 1344) -> strih-program sink + pulse capture + hub program rx (FOH level: supervisor). Hub boxes: HDMI legs + the card leg.
-if [ "$CUTTER" = vswitcher ]; then
-  note "program audio of OBS: not graded, vswitcher cuts (its sound is in the vswitcher-live row)"
+if [ "$CUTTER" != obs ]; then
+  note "program audio of OBS: not graded, ${CUTTER} makes the picture (its sound is in the ${CUTTER}-live row)"
 elif strih_program_audio_declared; then   # issue 1485: the Dante device strih-obs, else the console's VBAN
   strih_program_audio_grade "$SCN_BIN" "$WS_HOST" "$LOG"
 else

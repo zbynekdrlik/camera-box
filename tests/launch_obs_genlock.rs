@@ -74,21 +74,14 @@ fn run_script(args: &[&str]) -> (i32, String, String) {
     )
 }
 
-/// The launch program built for a normal (no-force) launch with the default OBS dir, for a box that
-/// RUNS the AHK respawn watcher (has_ahk=1 + a fixture .ahk path). Issue 1317 part 4 removed the
-/// retired Windows strih's has_ahk=1 + `D:\_APPS\NL_STARTUP.ahk` defaults, so the AHK identity is
-/// passed explicitly here (every box-facing caller passes its own from genlock-fleet-boxes.sh).
+/// The launch program of a normal (no-force) launch in resolume-pp's mode: the owner runs AutoHotkey64 there.
 fn program_default() -> String {
-    run_sourced(
-        "build_launch_program 'C:\\Program Files\\obs-studio' 0 1 'C:\\fixture\\NL_STARTUP.ahk'",
-    )
+    run_sourced("build_launch_program 'C:\\Program Files\\obs-studio' 0 guard")
 }
 
-/// The launch program built with --force (a wedged-OBS recovery launch), AHK box as above.
+/// The same with --force (a wedged-OBS recovery launch).
 fn program_force() -> String {
-    run_sourced(
-        "build_launch_program 'C:\\Program Files\\obs-studio' 1 1 'C:\\fixture\\NL_STARTUP.ahk'",
-    )
+    run_sourced("build_launch_program 'C:\\Program Files\\obs-studio' 1 guard")
 }
 
 /// #257: the wrapper must carry NO OBS_GENLOCK_* / OBS_BURN_* env — the genlock build is env-free
@@ -190,12 +183,6 @@ fn program_gates_on_audio_buffering_and_redraws_786() {
         p.contains("(-not $bufMaxed) -and"),
         "#786: the clean condition must require BOTH not-maxed AND peak under threshold. Program:\n{p}"
     );
-    // The AHK stop-first/restart-last bracket (strih: NL_STARTUP.ahk would respawn a BARE obs64
-    // mid-redraw, dropping the shortcut params — the interkom "Permissions denied" failure).
-    assert!(
-        p.contains("Stop-Process -Name AutoHotkey64") && p.contains("$ahkStopped"),
-        "#786: the redraw must stop AHK first and restart it after the loop. Program:\n{p}"
-    );
     // On a box whose shortcut IS the on-box guarded launcher (obs-guarded-launch.ps1), the wrapper
     // must DELEGATE — verify-only, never a second concurrent redraw loop (double kill would race
     // the on-box guard into two obs64 instances).
@@ -205,139 +192,55 @@ fn program_gates_on_audio_buffering_and_redraws_786() {
     );
 }
 
-/// #786/#411 — a box with NO AutoHotkey64 watcher (stream; only strih runs NL_STARTUP.ahk) must get
-/// a program WITHOUT any real AutoHotkey64 command: build_launch_program's third arg (has_ahk=0)
-/// swaps the AHK stop/restart bracket for documented no-ops. Without this, the #411 self-heal
-/// script (which embeds this program verbatim) carried a real `Stop-Process -Name AutoHotkey64`
-/// onto stream — the exact thing its stream guard test forbids.
+/// #786/#411 — a box with no AutoHotkey64 (grading-pp, mode 0) gets a program without any real
+/// AutoHotkey64 command.
 #[test]
 fn program_without_ahk_watcher_carries_no_ahk_commands_786() {
     let p = run_sourced("build_launch_program 'C:\\Program Files\\obs-studio' 0 0");
     assert!(
         !p.contains("Stop-Process -Name AutoHotkey64"),
-        "has_ahk=0 must not emit a real AutoHotkey64 stop command. Program:\n{p}"
+        "mode 0 must not emit a real AutoHotkey64 stop command. Program:\n{p}"
     );
     assert!(
         p.contains("no-op") && p.contains("AutoHotkey64"),
-        "has_ahk=0 must DOCUMENT the AHK bracket as a no-op, not silently vanish. Program:\n{p}"
+        "mode 0 must DOCUMENT the AHK bracket as a no-op, not silently vanish. Program:\n{p}"
     );
     // The redraw gate itself is unchanged — only the AHK bracket is swapped.
     assert!(
         p.contains("$bufPeak -le 100") && p.contains("exit 7"),
-        "the #786 audio gate must survive has_ahk=0 untouched. Program:\n{p}"
+        "the #786 audio gate must survive mode 0 untouched. Program:\n{p}"
     );
-    // #867: a box with no AHK watcher must not embed the resolve+relaunch machinery at all.
-    assert!(
-        !p.contains("$ahkScriptPath"),
-        "has_ahk=0 must not embed the #867 ahk_resolve_and_relaunch_ps machinery. Program:\n{p}"
-    );
-    // The AHK bracket for an AHK box is pinned above in program_gates_on_audio_buffering_and_
-    // redraws_786 (built with has_ahk=1 + an explicit .ahk path).
 }
 
-/// issue 1317 part 4 — the retired Windows strih's defaults are gone: a 2-arg call is a NO-AHK box
-/// (no real AutoHotkey64 command, no `D:\_APPS` path), and has_ahk=1 WITHOUT a script fails closed
-/// instead of aiming a relaunch at the retired PC's path.
+/// issue 1599: without a mode there is no AutoHotkey64, and a mode that nobody has (the retired Windows strih's `1`)
+/// is refused instead of counting quietly as none.
 #[test]
-fn two_arg_default_is_a_no_ahk_box_and_ahk_needs_a_script_1317() {
+fn no_mode_is_a_no_ahk_box_and_an_unknown_mode_is_refused_1599() {
     let p = run_sourced("build_launch_program 'C:\\Program Files\\obs-studio' 0");
-    assert!(
-        !p.contains("Stop-Process -Name AutoHotkey64") && !p.contains("_APPS"),
-        "a 2-arg call must carry no AHK command and no retired-strih path. Program:\n{p}"
-    );
-    let harness =
-        "set -uo pipefail\n. \"$SCRIPT\"\nbuild_launch_program 'C:\\Program Files\\obs-studio' 0 1";
-    let out = Command::new("bash")
-        .arg("-c")
-        .arg(harness)
-        .env("SCRIPT", script())
-        .output()
-        .expect("failed to run bash harness");
-    let stdout = String::from_utf8_lossy(&out.stdout);
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(
-        !out.status.success() && !stdout.contains("_APPS"),
-        "has_ahk=1 with no .ahk script must fail closed. stdout={stdout:?} stderr={stderr:?}"
-    );
-    assert!(
-        stderr.contains("1317"),
-        "the refusal must name the issue: {stderr:?}"
-    );
-}
-
-/// #867: the strih AHK restart must NEVER rely on a bare `-FilePath 'AutoHotkey64.exe'` launch —
-/// AutoHotkey v2 is installed user-scoped under `%LOCALAPPDATA%\Programs\AutoHotkey\v2\` and is
-/// NOT on PATH (confirmed live on strih), so a bare exe-name launch can never resolve. The comment
-/// on #867 root-caused a real outage to exactly this shape in a sibling script.
-#[test]
-fn program_never_launches_ahk_by_bare_exe_name_867() {
-    let p = program_default();
-    assert!(
-        !p.contains("-FilePath 'AutoHotkey64.exe'")
-            && !p.contains("-FilePath \"AutoHotkey64.exe\""),
-        "#867: must never launch AutoHotkey64 by a bare exe name relying on PATH. Program:\n{p}"
-    );
-    // The robust resolve probes the user-scoped install locations, in order, before falling back
-    // to the Startup shortcut / PATH.
-    assert!(
-        p.contains("LOCALAPPDATA") && p.contains("AutoHotkey\\v2\\AutoHotkey64.exe"),
-        "#867: must probe the user-scoped %LOCALAPPDATA%\\Programs\\AutoHotkey\\v2\\ install \
-         location. Program:\n{p}"
-    );
-}
-
-/// #867: the restart must be VERIFIED (poll `Get-Process AutoHotkey64`), and a failed relaunch
-/// must fail LOUD (Write-Error + non-zero exit) — never a blind unconditional success claim, which
-/// is exactly what let strih run for hours with no live respawn watcher.
-#[test]
-fn program_ahk_restart_is_verified_and_fails_loud_867() {
-    let p = program_default();
-    assert!(
-        p.contains("Get-Process AutoHotkey64") && p.contains("$ahkRelaunchVerified"),
-        "#867: the AHK restart must poll Get-Process AutoHotkey64 and record whether it verified. \
-         Program:\n{p}"
-    );
-    // #1272: ahk_relaunch_ps (which embeds "$ahkRelaunchVerified = $false") is now ALSO reused by
-    // the two early-exit best-effort restart snippets (exe-not-found / obs64-never-started), so
-    // this string is no longer unique in the program — anchor on the LAST occurrence, which is
-    // guaranteed to be the real verify+fail-loud restart block (positioned after the whole
-    // launch+audio-verify sequence, strictly later in the text than either early-exit site).
-    let verified_pos = p
-        .rfind("$ahkRelaunchVerified = $false")
-        .expect("the verify flag must be initialized before the poll loop");
-    let fail_branch = p[verified_pos..]
-        .find("Write-Error")
-        .map(|off| off + verified_pos)
-        .expect("a Write-Error failure branch must exist after the verify flag");
-    let exit_after_fail = p[fail_branch..]
-        .find("exit 9")
-        .expect("the failure branch must exit non-zero (9), not just warn");
-    let _ = exit_after_fail;
-    // The real restart block's own success-log marker must sit between the LAST verify-flag
-    // occurrence and the fail branch, proving verified_pos genuinely anchored on the intended
-    // (real restart) occurrence, not merely on the last of several unrelated ones by coincidence.
-    let success_marker_pos = p[verified_pos..]
-        .find("AHK watchdog restarted via")
-        .map(|off| off + verified_pos)
-        .expect(
-            "the real restart block's success log line must follow the LAST verify-flag occurrence",
-        );
-    assert!(
-        success_marker_pos < fail_branch,
-        "#1272: the real restart block's success branch must precede its own fail branch \
-         (verified_pos={verified_pos} success_marker_pos={success_marker_pos} fail_branch={fail_branch})"
-    );
+    assert!(!p.contains("Stop-Process -Name AutoHotkey64"), "{p}");
+    for mode in ["1", "Guard"] {
+        let out = Command::new("bash")
+            .arg("-c")
+            .arg(format!(
+                ". \"$SCRIPT\"; build_launch_program 'C:\\obs' 0 {mode}"
+            ))
+            .env("SCRIPT", script())
+            .output()
+            .expect("failed to run bash harness");
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success() && out.stdout.is_empty(), "{mode}");
+        assert!(stderr.contains("guard|0"), "{mode}: {stderr}");
+    }
 }
 
 /// #978/#958 — SESSION-VISIBILITY GATE: an obs64 launched via ssh+Invoke-CimMethod lands in
 /// Windows SessionId=0 (invisible on the console) yet passes every OTHER check in this program
 /// (log render tick, audio buffering). The verify must re-query FRESH and fail LOUD (distinct
 /// exit 8) unless exactly one obs64 has SessionId == the ACTIVE interactive session (derived from
-/// explorer.exe, never hardcoded); on strih (has_ahk=1) it must ALSO assert AutoHotkey64 is in
-/// that same active session (a session-0 AHK re-spawns obs64 into session 0 forever).
+/// explorer.exe, never hardcoded).
 #[test]
 fn program_gates_on_session_visibility_978() {
-    let p = program_default(); // has_ahk=1 (strih)
+    let p = program_default();
     assert!(
         p.contains("$sessObsProcs.Count -ne 1"),
         "#978: must assert exactly one obs64 process. Program:\n{p}"
@@ -353,14 +256,6 @@ fn program_gates_on_session_visibility_978() {
     assert!(
         p.contains("exit 8"),
         "#978: the session-visibility gate must fail with a distinct exit code (8). Program:\n{p}"
-    );
-    assert!(
-        p.contains("$ahkSessProcs") && p.contains("AutoHotkey64"),
-        "#978: strih (has_ahk=1) must ALSO gate AutoHotkey64's SessionId. Program:\n{p}"
-    );
-    assert!(
-        p.contains("$ahkSessProcs[0].SessionId -ne $activeSession"),
-        "#978: the strih AHK check must assert SessionId == the active interactive session. Program:\n{p}"
     );
 }
 
@@ -413,22 +308,22 @@ fn program_context_gates_the_title_check_on_own_vs_target_session_958() {
 }
 
 /// #978 — a box with NO AutoHotkey64 watcher (stream) must NOT carry a real AutoHotkey64
-/// session-visibility check, only the obs64 one (mirrors the #786/#411 has_ahk=0 convention).
+/// session-visibility check, only the obs64 one (mirrors the #786/#411 mode 0 convention).
 #[test]
 fn program_without_ahk_watcher_session_gate_has_no_real_ahk_check_978() {
     let p = run_sourced("build_launch_program 'C:\\Program Files\\obs-studio' 0 0");
     assert!(
         p.contains("$sessObsProcs.Count -ne 1")
             && p.contains("$sessProc.SessionId -ne $activeSession"),
-        "#978: the obs64 session check must survive has_ahk=0 untouched. Program:\n{p}"
+        "#978: the obs64 session check must survive mode 0 untouched. Program:\n{p}"
     );
     assert!(
         !p.contains("$ahkSessProcs"),
-        "#978: has_ahk=0 must not embed the real AutoHotkey64 session-visibility check. Program:\n{p}"
+        "#978: mode 0 must not embed the real AutoHotkey64 session-visibility check. Program:\n{p}"
     );
     assert!(
         p.to_lowercase().contains("no ahk auto-respawn watcher"),
-        "#978: has_ahk=0 must DOCUMENT the AHK session check as a no-op, not silently vanish. Program:\n{p}"
+        "#978: mode 0 must DOCUMENT the AHK session check as a no-op, not silently vanish. Program:\n{p}"
     );
 }
 
@@ -578,7 +473,7 @@ fn cli_box_resolume_pp_selects_win_resolume_pp_ahk_guard_1372() {
 /// before its own kill, and the only AutoHotkey64 line after the launch is the report.
 #[test]
 fn guard_mode_stops_ahk_before_every_obs_kill_and_only_reports_after_1372() {
-    let p = run_sourced("build_launch_program 'C:\\Program Files\\obs-studio' 1 guard '' '' cg");
+    let p = run_sourced("build_launch_program 'C:\\Program Files\\obs-studio' 1 guard cg");
     let stop = "Stop-Process -Name AutoHotkey64";
     let first_stop = p
         .find(stop)
@@ -642,7 +537,7 @@ fn guard_mode_stops_ahk_before_every_obs_kill_and_only_reports_after_1372() {
 /// touches the owner's watcher), then stops a running AutoHotkey64 before the launch itself.
 #[test]
 fn guard_mode_without_force_refuses_first_then_stops_ahk_before_launch_1372() {
-    let p = run_sourced("build_launch_program 'C:\\Program Files\\obs-studio' 0 guard '' '' cg");
+    let p = run_sourced("build_launch_program 'C:\\Program Files\\obs-studio' 0 guard cg");
     let refuse = p.find("already running").expect("the no-force refusal");
     let stop = p
         .find("Stop-Process -Name AutoHotkey64")
@@ -661,7 +556,7 @@ fn guard_mode_without_force_refuses_first_then_stops_ahk_before_launch_1372() {
 /// no title identity check at all.
 #[test]
 fn title_identity_check_is_same_session_only_and_profile_scoped_1372() {
-    let p = run_sourced("build_launch_program 'C:\\Program Files\\obs-studio' 0 guard '' '' cg");
+    let p = run_sourced("build_launch_program 'C:\\Program Files\\obs-studio' 0 guard cg");
     let same = p
         .find("if ($ownSession -eq $sessProc.SessionId) {")
         .expect("the same-session branch");
@@ -971,128 +866,19 @@ fn redraw_relaunch_also_prefers_lnk_775() {
     );
 }
 
-/// #1272 — `--force` on strih (has_ahk=1): the fleet-deploy-restored AHK watchdog must be stopped
-/// BEFORE the force-kill's own obs64 kill (else AHK respawns a duplicate obs64 within seconds of
-/// the kill, landing #978's "expected exactly 1 obs64 process" fail — the live 2026-09-02 incident)
-/// and restarted only AFTER the launch+audio-verify sequence completes, before the (3c) session
-/// gate (which itself asserts AHK's own SessionId and would otherwise find it missing).
-#[test]
-fn force_stops_ahk_before_obs64_kill_and_restarts_after_verify_1272() {
-    let p = program_force(); // has_ahk=1 default (strih)
-    let ahk_stop_pos = p
-        .find("Stop-Process -Name AutoHotkey64 -Force")
-        .expect("#1272: --force must stop AHK before killing obs64. Program follows.");
-    let obs64_kill_pos = p
-        .find("Get-Process obs64 -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.Id -Force }")
-        .expect("#1272: the --force obs64 kill line must exist");
-    assert!(
-        ahk_stop_pos < obs64_kill_pos,
-        "#1272: AHK must be stopped BEFORE the --force obs64 kill (else the fleet-deploy-restored \
-         AHK respawns a duplicate obs64 mid-kill -> #978 fail). ahk_stop_pos={ahk_stop_pos} \
-         obs64_kill_pos={obs64_kill_pos}. Program:\n{p}"
-    );
-
-    let ahk_relaunch_pos = p
-        .find("AHK watchdog restarted via")
-        .expect("#1272: the AHK relaunch confirmation log line must exist");
-    let session_gate_pos = p
-        .find("# (3c) #978 SESSION-VISIBILITY GATE")
-        .expect("the (3c) session-visibility gate comment must exist");
-    assert!(
-        obs64_kill_pos < ahk_relaunch_pos,
-        "#1272: the AHK relaunch must come AFTER the obs64 kill+launch, not before it. \
-         obs64_kill_pos={obs64_kill_pos} ahk_relaunch_pos={ahk_relaunch_pos}. Program:\n{p}"
-    );
-    assert!(
-        ahk_relaunch_pos < session_gate_pos,
-        "#1272: AHK must be restarted BEFORE the (3c) session-visibility gate (which asserts AHK's \
-         own SessionId and would otherwise find it missing). ahk_relaunch_pos={ahk_relaunch_pos} \
-         session_gate_pos={session_gate_pos}. Program:\n{p}"
-    );
-}
-
-/// #1272 (review finding) — the fix moved the AHK stop from "only inside the #786 redraw loop" to
-/// "unconditionally before the --force kill", which widened the window where a program that exits
-/// EARLY (before the single shared restart point is reached) would leave AHK permanently stopped —
-/// a regression these two specific exit sites never had before this fix (exe-not-found / obs64
-/// never starting on the INITIAL launch). Both must attempt a best-effort AHK restart before
-/// exiting, without stealing the exit 5 / exit 6 codes those failures must still report.
-#[test]
-fn early_exit_failures_attempt_best_effort_ahk_restart_before_exiting_1272() {
-    let p = program_default(); // has_ahk=1, force=0 (the initial-launch path both early exits sit on)
-    let exit5_pos = p
-        .find("obs64 not found at")
-        .expect("the exe-not-found exit 5 message must exist");
-    let exit6_pos = p.find("obs64 did not start\"").expect(
-        "the obs64-never-started exit 6 message must exist (first occurrence, initial launch)",
-    );
-
-    // A best-effort restart attempt must sit IMMEDIATELY before each early-exit message (within a
-    // tight local window, never merely "somewhere earlier in the file").
-    let before_exit5 = &p[exit5_pos.saturating_sub(400)..exit5_pos];
-    assert!(
-        before_exit5.contains("best-effort AHK restart"),
-        "#1272: the exe-not-found exit 5 must attempt a best-effort AHK restart first (else the \
-         --force AHK-stop this fix added leaves AHK dead on a failure that never touched it \
-         before). Region:\n{before_exit5}"
-    );
-    let before_exit6 = &p[exit6_pos.saturating_sub(400)..exit6_pos];
-    assert!(
-        before_exit6.contains("best-effort AHK restart"),
-        "#1272: the initial obs64-never-started exit 6 must attempt a best-effort AHK restart \
-         first. Region:\n{before_exit6}"
-    );
-
-    // The primary exit code must still be the ONE reported — the best-effort attempt must be
-    // silent about verification outcome (Write-Warning only), never fail-loud/exit itself (that
-    // would steal the real exit 5/6 codes this failure must report).
-    assert!(
-        !p.contains("best-effort AHK restart") || !before_exit5.contains("exit 9"),
-        "#1272: the best-effort restart before exit 5 must never itself exit — exit 5 stays the \
-         reported code. Region:\n{before_exit5}"
-    );
-    assert!(
-        !before_exit6.contains("exit 9"),
-        "#1272: the best-effort restart before exit 6 must never itself exit — exit 6 stays the \
-         reported code. Region:\n{before_exit6}"
-    );
-}
-
 /// #1272 — a box with NO AutoHotkey64 watcher (stream) must NOT carry a real best-effort AHK
-/// restart at the early-exit sites either — same #786/#411 has_ahk=0 no-op convention.
+/// restart at the early-exit sites either — same #786/#411 mode 0 no-op convention.
 #[test]
 fn program_without_ahk_watcher_early_exits_have_no_real_best_effort_restart_1272() {
     let p = run_sourced("build_launch_program 'C:\\Program Files\\obs-studio' 0 0");
     assert!(
         p.contains("AutoHotkey64 best-effort restart: no-op"),
-        "has_ahk=0 must document the best-effort restart snippet as a no-op. Program:\n{p}"
+        "mode 0 must document the best-effort restart snippet as a no-op. Program:\n{p}"
     );
     assert!(
         !p.contains("$ahkRelaunchVerified"),
-        "has_ahk=0 must not embed any real AHK relaunch machinery, including at the early-exit \
+        "mode 0 must not embed any real AHK relaunch machinery, including at the early-exit \
          best-effort sites. Program:\n{p}"
-    );
-}
-
-/// #1272 — the AHK stop/restart must happen exactly ONCE per launch (not once around the initial
-/// force-kill AND again around a #786 redraw) — a second `$ahkStopped = $false` declaration would
-/// silently wipe out the force-kill's own stop flag before the single restart point runs, and a
-/// second restart point risks two AHK relaunch attempts.
-#[test]
-fn ahk_stopped_declared_once_and_restart_emitted_once_1272() {
-    let p = program_force();
-    assert_eq!(
-        p.matches("$ahkStopped = $false").count(),
-        1,
-        "#1272: $ahkStopped must be declared exactly ONCE (a second declaration right before the \
-         #786 redraw loop would silently reset it to false after the force-kill's own stop). \
-         Program:\n{p}"
-    );
-    assert_eq!(
-        p.matches("AHK watchdog restarted via").count(),
-        1,
-        "#1272: the AHK relaunch-confirmation line must be emitted exactly ONCE (one restart point \
-         covering both the plain force-kill launch and any #786 redraw), not duplicated. Program:\n{p}"
     );
 }
 

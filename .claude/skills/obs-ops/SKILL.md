@@ -43,8 +43,7 @@ The genlock rig build removes that modal at the source (#1195): `checkForUnclean
 auto-selects a NORMAL launch and never shows the dialog (safe mode disables DistroAV + genlock, so
 it stays OFF). There is NO `DisableSafeModePrompt` config key in this vendored 32.x tree — it does
 not exist (an earlier note here claimed it did; that was wrong). Clearing sentinels is the
-belt-&-braces cleanup the launch wrapper (`launch-obs-genlock.sh`) and the strih respawn AHK
-(`scripts/strih/NL_STARTUP.ahk`) both do, so even a not-yet-redeployed binary never hits the modal.
+belt-&-braces cleanup the launch wrapper (`launch-obs-genlock.sh`) does, so even a not-yet-redeployed binary never hits the modal.
 
 ### GOTCHA — an OBS launched over plain SSH DIES when the ssh session closes (#859, cost a live outage)
 
@@ -100,9 +99,6 @@ is NOT evidence of persistence — it is evidence of a launch that is about to b
 - **ALWAYS verify from a SECOND, fresh ssh connection** after any launch — a check inside the same
   session that launched it cannot see the teardown. Health bar is the existing one: exactly ONE
   obs64, >100 MB (900 MB–1.4 GB when warm), port 4455 listening, a log whose mtime is advancing.
-- **On strih, expect AHK to add a SECOND obs64** a few seconds later (it keys on the obs64 WINDOW —
-  see "AHK on strih"). After a manual relaunch, count instances and kill the small (~70 MB) one that
-  owns neither :4455 nor the newest log; keep the warm one.
 - **After ANY force-kill relaunch, re-check `genlock_burn` before trusting the box for a gate run.**
   The measurement burn is a per-source runtime bool that lives in the scene collection, so a
   force-kill loses the E2E's burn-OFF cleanup and OBS restores the last SAVED state — which, if the
@@ -335,32 +331,12 @@ hot-applied; the recording output is created when OBS starts):
 `3840x2160`. Always ffprobe the recording before trusting a proof run — a silently-4K recording
 softens the burns and inflates cam1's count.
 
-## AHK on strih
+## AutoHotkey on resolume-pp
 
-`D:\_APPS\NL_STARTUP.ahk` auto-respawns obs64 from `C:\Program Files\obs-studio` (the genlock build).
-To restart strih's OBS mid-session: kill obs64 + relaunch via `scripts/launch-obs-genlock.sh --box
-strih --force` (genlock comes up automatically — it is a build default, #257, no env needed). AHK then
-sees OBS running and won't re-add another one.
-
-**AHK is STRIH-ONLY — `build_launch_program` takes a third arg `HAS_AHK` (#792 guard repair,
-2026-07-16).** The #786 audio-gate redraw loop brackets AHK (stop-first/restart-last), but ONLY a
-box that actually runs the watcher may get those commands: `build_launch_program OBS_DIR FORCE 1`
-(default = strih behavior) emits the bracket; `... 0` (stream) emits documented no-ops instead. Pinned by
-`tests/launch_obs_genlock.rs::program_without_ahk_watcher_carries_no_ahk_commands_786` and the
-`#411` self-heal stream guard — a new caller of `build_launch_program` must pass the box-correct
-third arg, never rely on the default for stream.
-
-**GOTCHA — a libobs HOT-SWAP (deploying a new `obs.dll`) needs AHK STOPPED for the swap window, not
-just kill+relaunch.** AHK's `SafeLoop` (`Run obs64` after a ~5 s delay when its window is gone, polled
-every 1 s) is fine for a fast restart, but a DLL swap is multi-step (kill obs64 → `Copy-Item` the new
-`bin\64bit\obs.dll` → relaunch) and AHK can respawn obs64 *mid-copy*, which **locks the DLL** and the
-copy fails (or, worse, AHK launches a SECOND obs64 around the relaunch since it keys on the obs64
-*window*, which appears a few seconds after `Start-Process`). So for a hot-swap: `Stop-Process
-AutoHotkey64` FIRST → kill obs64 → backup + copy the new obs.dll (verify `Get-FileHash`) → clear
-`.sentinel\*` → relaunch via the wrapper → confirm ONE obs64 + render tick ENABLED → then RESTART AHK
-(`Start-Process AutoHotkey64.exe "D:\_APPS\NL_STARTUP.ahk"`) so reboot-recovery is restored. On
-restart AHK sees the OBS window already up → takes the `else Startup()` branch (no "zapnúť všetko?"
-MsgBox) and won't double-launch. (Proven on the 2026-06-27 #147 obs.dll deploy.)
+The owner runs it there and it starts obs64 again when its window is gone. Our programs stop it only when it runs and
+start exactly that again (`scripts/lib/ahk-watchdog.sh`, rule `obs-launch-paths.md`). By hand: a swap of `obs.dll` with
+it running fails, because it starts obs64 in the middle of the copy and locks the file, so stop it first. Its exe is
+not on `PATH`, so start it again by its full path and look with `Get-Process AutoHotkey64` that it came back.
 
 **GOTCHA (#767 deploy, 2026-07-15) — EVERY Windows hot-swap MUST also update
 `C:\Program Files\obs-studio\GENLOCK_BUILD_SHA.txt` to the deployed build's commit SHA** (same
@@ -372,31 +348,6 @@ rig at minute 0 (live incident: the first post-#767-deploy gate run failed exact
 imag=dede91825, strih=stream=2789f46c). Write it BOM-free:
 `[IO.File]::WriteAllText('C:\Program Files\obs-studio\GENLOCK_BUILD_SHA.txt', "<sha>`n",
 (New-Object System.Text.UTF8Encoding $false))`.
-
-strih has OTHER OBS installs in `D:\_APPS` (1ME/2ME/vestibul/input/light) — do NOT touch;
-broadcast = the Program Files 2ME one only.
-
-**GOTCHA (#867, 2026-07-29) — `AutoHotkey64.exe` is NOT on PATH; a bare `-FilePath
-'AutoHotkey64.exe'` (as the hot-swap recipe above literally shows) can never resolve.** AHK v2 is
-installed on strih USER-SCOPED under
-`C:\Users\newlevel\AppData\Local\Programs\AutoHotkey\v2\AutoHotkey64.exe` (also
-`...\AutoHotkey\UX\AutoHotkeyUX.exe`) — confirmed live, `where AutoHotkey64.exe` returns nothing.
-The `.ahk` file association DOES work (it lives in HKCU, not HKCR/HKLM, so a non-interactive
-`assoc .ahk` misleadingly reports "not found" — that's expected, not evidence AHK is missing).
-Root cause of a real strih outage: a prior obs.dll hot-swap run's `Stop-Process -Name
-AutoHotkey64 -Force` (correctly, before touching obs64) followed by exactly the bare
-`Start-Process -FilePath "D:\_APPS\NL_STARTUP.ahk"` this doc used to show — the restart step
-was never verified, silently failed, and strih ran with no live respawn watcher for hours before
-the user noticed. `scripts/launch-obs-genlock.sh` had the
-same shape (`ahk_restart_ps`) and got the real fix: it sources
-**`scripts/lib/ahk-watchdog.sh`'s `ahk_resolve_and_relaunch_ps`**, which probes, in order,
-`%LOCALAPPDATA%\Programs\AutoHotkey\v2\`, `%ProgramFiles%\AutoHotkey\v2\`,
-`%ProgramFiles%\AutoHotkey\`, then the NL_STARTUP Startup shortcut, then `Get-Command
-AutoHotkey64.exe` (PATH) — and then POLLS `Get-Process AutoHotkey64` for up to ~10s
-(`$ahkRelaunchVerified`/`$ahkRelaunchTarget`) instead of unconditionally logging success. **Any
-future manual/ad-hoc AHK restart (including a one-off hot-swap paste like the recipe two
-sections above) should reuse that shared function rather than a bare `-FilePath` relaunch, and
-should always verify with `Get-Process AutoHotkey64` before trusting it came back.**
 
 ## A force-kill relaunch restores a STALE saved config — clean the baseline before measuring (#276 deploy)
 
