@@ -741,6 +741,73 @@ strih_nic_ring_apply() {
   return 0
 }
 
+# issue 1790, live 1.1.2027 stream-snv: of a packet longer than rx-copybreak (the driver's default 256) r8152 copies
+# only the head and leaves the rest in its receive buffer until the program reads it. One program that did not read
+# (a page with 5 MB waiting) held them all, and the card lost packets of every program (rx_missed). At 1600 the whole
+# packet is copied. The value survives link up / down and is lost with the device, so a udev rule sets it whenever
+# the card is added: a start, a re-plug, a USB rebind. Its number is above 80-net-setup-link.rules, which names the card.
+STRIH_NIC_R8152_COPYBREAK=1600
+STRIH_NIC_COPYBREAK_RULE=85-mediabox-nic-copybreak.rules
+
+strih_nic_copybreak_rule_line() {
+  printf 'ACTION=="add", SUBSYSTEM=="net", DRIVERS=="r8152", RUN+="/usr/sbin/ethtool --set-tunable $name rx-copybreak %s"\n' \
+    "$STRIH_NIC_R8152_COPYBREAK"
+}
+
+# strih_nic_copybreak_live NIC -> the card's current rx-copybreak (nothing when unreadable).
+strih_nic_copybreak_live() {
+  ethtool --get-tunable "${1:?nic required}" rx-copybreak 2>/dev/null | awk '$1 == "rx-copybreak:" { print $2 }' || true
+}
+
+# strih_nic_copybreak_grade_row NIC -> one `OK|(nic-copybreak)` / `FAIL|(nic-copybreak)` row: the rule of every start
+# and the card now. Always rc 0 (the row is the verdict).
+strih_nic_copybreak_grade_row() {
+  local nic="${1-}" live rule
+  rule="$(strih_nic_driver_udev_dir)/${STRIH_NIC_COPYBREAK_RULE}"
+  live="$(strih_nic_copybreak_live "$nic")"
+  if ! grep -qxF -- "$(strih_nic_copybreak_rule_line)" "$rule" 2>/dev/null; then
+    printf 'FAIL|(nic-copybreak) %s is missing or not ours: after a start the r8152 rig NIC %s loses packets while a program does not read (issue 1790) -- setup-strih.sh step 1c writes it\n' "$rule" "$nic"
+  elif [ "$live" != "$STRIH_NIC_R8152_COPYBREAK" ]; then
+    printf 'FAIL|(nic-copybreak) the r8152 rig NIC %s runs with rx-copybreak %s, want %s (issue 1790) -- setup-strih.sh step 1c sets it live\n' "$nic" "${live:-<unreadable>}" "$STRIH_NIC_R8152_COPYBREAK"
+  else
+    printf 'OK|(nic-copybreak) %s: rx-copybreak %s on the NIC and in %s\n' "$nic" "$live" "$STRIH_NIC_COPYBREAK_RULE"
+  fi
+}
+
+# strih_nic_copybreak_apply SYSROOT IP_ADDR_TEXT -> setup-strih step 1c: on an r8152 rig NIC, write the udev rule and
+# set the card live when it has another value, then read it back (the receiver stops for a moment, the link stays up).
+# Any other driver: nothing. rc 1 on a failed write or read-back.
+strih_nic_copybreak_apply() {
+  local sysroot="${1:-/sys}" addrs="${2-}" drv ip nic want="$STRIH_NIC_R8152_COPYBREAK" rule line live changed=0
+  drv="$(strih_lx_nic_driver)" || return 1
+  [ "$drv" = r8152 ] || return 0
+  rule="$(strih_nic_driver_udev_dir)/${STRIH_NIC_COPYBREAK_RULE}"
+  line="$(strih_nic_copybreak_rule_line)"
+  if ! grep -qxF -- "$line" "$rule" 2>/dev/null; then
+    mkdir -p "${rule%/*}" || return 1
+    printf '# mediabox issue 1790, written by setup-strih step 1c (scripts/lib/strih-nic-driver.sh): the card copies whole packets\n%s\n' "$line" > "$rule" \
+      || { echo "  FAIL (nic-copybreak): ${rule} could not be written" >&2; return 1; }
+    udevadm control --reload-rules || { echo "  FAIL (nic-copybreak): udevadm control --reload-rules failed" >&2; return 1; }
+    echo "  ${rule} written (sets rx-copybreak ${want} at every start and re-plug)"
+    changed=1
+  fi
+  ip="$(strih_lx_ip)" || return 1
+  nic="$(strih_lx_rig_nic "$sysroot" "$addrs" "$ip" 2>/dev/null || true)"
+  if [ -z "$nic" ]; then
+    echo "  WARN (nic-copybreak): the r8152 rig NIC does not resolve -- the rule sets it when the card is added" >&2
+    return 0
+  fi
+  live="$(strih_nic_copybreak_live "$nic")"
+  if [ "$live" != "$want" ]; then
+    ethtool --set-tunable "$nic" rx-copybreak "$want" || { echo "  FAIL (nic-copybreak): ethtool could not set it on ${nic}" >&2; return 1; }
+    [ "$(strih_nic_copybreak_live "$nic")" = "$want" ] || { echo "  FAIL (nic-copybreak): ${nic} does not read ${want} after the set" >&2; return 1; }
+    echo "  ${nic}: rx-copybreak ${live:-<unreadable>} -> ${want} live"
+    changed=1
+  fi
+  [ "$changed" = 1 ] || echo "  ${nic}: rx-copybreak ${want} unchanged"
+  return 0
+}
+
 # USB3 hardware LPM on the r8152 rig NIC (issue 1534, live 18.11.2026): stream-snv's RTL8156B on the Intel xhci
 # ran with U1+U2 on and lost packets on the device (rx_missed) between frames even at an even 900 Mb/s pace;
 # stream-pp's AMD xhci has no hardware LPM and lost none. The sysfs u1/u2 files are read-only, so LPM is turned
@@ -901,7 +968,7 @@ strih_nic_grade_rows() {
     printf 'FAIL|(nic-usb) %s: no USB device above its interface node (%s/class/net/%s/device/..) -- speed unreadable\n' "$nic" "$sysroot" "$nic"
   fi
   strih_nic_speed_verdict link "$(cat "${sysroot}/class/net/${nic}/speed" 2>/dev/null || true)" "$minlink" "$nic" || true
-  [ "$nicdrv" = r8152 ] && strih_nic_lpm_grade_row "$sysroot" "$nic"
+  [ "$nicdrv" = r8152 ] && { strih_nic_lpm_grade_row "$sysroot" "$nic"; strih_nic_copybreak_grade_row "$nic"; }
   present=""
   for n in "${sysroot}"/class/net/*; do [ -e "$n" ] && present="${present} ${n##*/}"; done
   if nmrows="$(_strih_nic_nm_rows)"; then
