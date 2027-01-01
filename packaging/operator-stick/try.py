@@ -169,8 +169,10 @@ def main():
               len(other) == 3 and all(r["RO"] == "1" and not r["MOUNTPOINTS"] for r in other), other)
         check("no swap is used", ssh("cat /proc/swaps | wc -l") == "1")
         check("no unit failed", ssh("systemctl --failed --no-legend --plain") == "", ssh("systemctl --failed --no-legend --plain"))
-        mounts = ssh("grep ^/dev/sd /proc/mounts")
-        check("the stick is mounted read-only", " ro," in mounts and " rw," not in mounts, mounts)
+        # the stick's first partition and the system in it, and no other disk
+        mounts = [m.split() for m in ssh("grep ^/dev/ /proc/mounts").splitlines()]
+        check("only the stick is mounted, and read-only", {m[1] for m in mounts} == {"/run/stick", "/run/stick-ro"}
+              and all(m[3].split(",")[0] == "ro" for m in mounts), mounts)
         keep = ssh("sudo systemctl start operator-keep.service && journalctl -u operator-keep.service -o cat --no-pager")
         stick = ssh("lsblk -dnro NAME,TRAN | awk '$2==\"usb\"{print $1}'")
         written = lambda: int(ssh(f"awk '{{print $7}}' /sys/block/{stick}/stat"))  # noqa: E731
