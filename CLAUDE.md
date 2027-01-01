@@ -63,7 +63,7 @@ Rules:
 - CI and tests → release-test-gate.md, ci-testing-gotchas.md, cargo-test-full-suite.md, pattern-change-needs-decode-fixture.md
 - State of the rig → rig-state-inspection.md, targets-md-editing.md, camera-active-set.md, obs-fleet-list.md, rig-standing-services.md, rig-layout.md, rig-pin-conformance.md, early-gate-pin-doctrine.md, latency-pins-verify.md
 - Not disturbing a broadcast → rig-mutation-broadcast-guard.md, rig-lease-http.md, rig-mode-event-gate.md, rig-dev-handover-check.md, event-assert-none-tolerance.md
-- Camera box: capture → capture-phase-tracker.md, camera-test-settings.md, cambox-autofocus.md, optical-chain-health-watchdog.md
+- Camera box: capture → camera-test-settings.md, cambox-autofocus.md, optical-chain-health-watchdog.md
 - Camera box: sending → jxs-link.md, genlock-emit-gate-pacing.md, emit-gate-skip-triage.md, cambox-egress-pacing.md, ndi-send-stagger.md, cambox-video-stats.md
 - Camera box: system → ro-window.md, provisioning-scripts.md, realtime-isolation.md, cambox-remote-logging.md, camera-box-deadman.md, udev-device-ownership.md, cameraman-preview-source.md, vdisplay-install.md, mediabox-status.md, mediabox-helpers.md
 - Intercom, shading, tally, vswitcher, streamer → cambox-intercom-service.md, bkshading.md, strih-tally.md, strih-https.md, strih-vswitcher.md, stream-streamer.md
@@ -75,12 +75,12 @@ Rules:
 - stream → stream-box-linux.md, stream-development-scene.md, stream-headphone-monitor.md, stream-operator-audio.md, stream-output-verdict.md, srt-tap-safety.md
 - imag notebook and projection → imag-nb-provisioning.md, imag-obs-supervision.md, imag-display-path.md, imag-power-envelope.md, imag-record-encoder.md, imag-offline-ack.md, imag-ndi-active-set-policy.md, imag-ssh-remote-tool-preflight.md, obs-drm-output.md, obs-projector-vsync.md, projection-tap-tear-detect.md, drm-latency-measurement.md
 - Graphics PC → resolume-cg-obs.md, cg-chain-verify.md, cg-overlay-preflight.md
-- Genlock buffer → genlock-per-second-grid.md, genlock-n1-pin-derived-depth.md, genlock-n2-grid-conveyor.md, genlock-fifo-relabel.md, genlock-fifo-limit-cycle-diagnosis.md, genlock-hold-collapse-diagnosis.md, genlock-wall-step.md, genlock-render-tick-pin.md
+- Genlock buffer → genlock-fifo-limit-cycle-diagnosis.md, genlock-hold-collapse-diagnosis.md, genlock-render-tick-pin.md
 - Genlock deploy, status, contract → genlock-fleet-deploy.md, genlock-lock-facet.md, genlock-lock-indicator.md, genlock-sender-contract.md, jitter-audit-parser.md, program-render-audit.md
 - Changing OBS or NDI sources → distroav-receiver-lifecycle.md, obs-ws-lockdown-writes.md
 - NDI names and discovery → ndi-discovery.md, ndi-name-recovery.md
 - Audio path → audio-clock-map.md, genlock-audio-pairing.md, genlock-audio-buffering-floor.md, program-audio-guard.md, audio-quality-measurement.md, asrc-bench-harness.md, asrc-residual-floor.md, vban-rate.md, vban-receiver-bench.md, obs-vban-pacing.md, obs-vban-receive.md
-- Sound against picture → av-sync-dock-linux.md, av-sync-dock-twin-harness-testing.md, qpsk-marker-demod.md, av-step-upstream-detector.md, avsync-monitoring.md, lipsync-cross-check-fold.md, lipsync-drm-playback.md
+- Sound against picture → av-sync-dock-linux.md, qpsk-marker-demod.md, av-step-upstream-detector.md, avsync-monitoring.md, lipsync-cross-check-fold.md, lipsync-drm-playback.md
 - Recordings and measuring → measurement-clip.md, recordings-retention.md, av-soak.md, mv-skew-measurement.md
 - Watchdogs: how to write one → watchdog-common.md, watchdog-notify-dedup.md, wedge-watchdog-pattern.md, dev1-systemd-user-unit-hardening.md, drift-guard-log-parsers.md
 - Watchdogs: the existing ones → bundle-state-gather-latency.md, obs-liveness-render-signal.md, obs-handles-watchdog.md, audio-lag-watchdog.md, audio-mixer-watchdog.md, program-audio-rx-watchdog.md, measurement-audio-watchdog.md
