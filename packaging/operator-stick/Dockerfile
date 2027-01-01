@@ -20,7 +20,7 @@ RUN apt-get install -y --no-install-recommends -o Dpkg::Options::=--force-confol
       google-chrome-stable shim-signed grub-efi-amd64-signed
 RUN set -eu; \
     userdel -r ubuntu 2>/dev/null || true; \
-    useradd -m -s /bin/bash -G sudo,video,render,input,audio newlevel; \
+    useradd -m -s /bin/bash -G sudo,adm,systemd-journal,video,render,input,audio newlevel; \
     printf 'newlevel:newlevel\nroot:newlevel\n' | chpasswd; \
     echo 'newlevel ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/newlevel; chmod 0440 /etc/sudoers.d/newlevel; \
     echo 'PasswordAuthentication yes' > /etc/ssh/sshd_config.d/10-operator.conf; \

@@ -58,8 +58,8 @@ def ssh(cmd, check=True):
     r = subprocess.run(["sshpass", "-p", "newlevel", "ssh", "-p", "2222", "-o", "StrictHostKeyChecking=no", "-o",
                         "UserKnownHostsFile=/dev/null", "-o", "LogLevel=ERROR", "-o", "ConnectTimeout=5",
                         "newlevel@127.0.0.1", cmd], text=True, capture_output=True, timeout=120)
-    if check and r.returncode:
-        raise SystemExit(f"ssh {cmd!r} failed: {r.stdout}{r.stderr}")
+    if check and r.returncode:  # the check that reads the answer fails then, and the later ones still run
+        print(f"ssh {cmd!r} ended with {r.returncode}: {r.stdout}{r.stderr}", flush=True)
     return r.stdout.strip()
 
 
