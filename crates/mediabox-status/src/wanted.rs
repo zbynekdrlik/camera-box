@@ -13,6 +13,8 @@ use std::path::Path;
 pub const SCHEMA: u32 = 1;
 /// Under the filesystem root; in `/run`, because the root of a camera box is read-only.
 pub const FILE: &str = "run/mediabox-update/wanted.json";
+/// What the last run of `mediabox-install` did, on a computer that installs by itself (`scripts/mediabox_install.py`).
+pub const LAST_RUN: &str = "run/mediabox-install/last.json";
 
 #[derive(Debug, Deserialize)]
 struct List {
@@ -53,6 +55,22 @@ pub struct Update {
     /// Why there is no comparison, although a list lies here.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// The last run of `mediabox-install` as it wrote it; absent where nothing installs by itself.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_run: Option<serde_json::Value>,
+}
+
+/// An unreadable one is said, never taken for none.
+fn last_run(fs_root: &Path) -> Option<serde_json::Value> {
+    let error = |e: String| serde_json::json!({ "error": e });
+    match std::fs::read_to_string(fs_root.join(LAST_RUN)) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => Some(error(format!("the last run cannot be read: {e}"))),
+        Ok(text) => Some(
+            serde_json::from_str(&text)
+                .unwrap_or_else(|e| error(format!("the last run is unreadable: {e}"))),
+        ),
+    }
 }
 
 /// `v1.14.3` and `2.13.2+g0d91afe3ec` name the releases 1.14.3 and 2.13.2.
@@ -100,24 +118,28 @@ pub fn compare(text: &str, machine: &str, services: &[ServiceStatus]) -> Result<
         release: Some(list.release),
         programs,
         error: None,
+        last_run: None,
     })
 }
 
 /// The comparison of this box; `None` while no list was fetched.
 pub fn read(fs_root: &Path, machine: Option<&str>, services: &[ServiceStatus]) -> Option<Update> {
+    let last_run = last_run(fs_root);
     let result = match std::fs::read_to_string(fs_root.join(FILE)) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound && last_run.is_none() => return None,
         Err(e) => Err(format!("the list cannot be read: {e}")),
         Ok(text) => match machine {
             Some(name) => compare(&text, name, services),
             None => Err("this machine has no name".to_string()),
         },
     };
-    Some(result.unwrap_or_else(|e| Update {
+    let update = result.unwrap_or_else(|e| Update {
         release: None,
         programs: Vec::new(),
         error: Some(e),
-    }))
+        last_run: None,
+    });
+    Some(Update { last_run, ..update })
 }
 
 #[cfg(test)]
@@ -189,6 +211,25 @@ mod tests {
             .contains("schema 2"));
         assert!(compare("{", "cam2", &[])
             .unwrap_err()
+            .contains("unreadable"));
+    }
+
+    #[test]
+    fn the_last_install_is_shown_and_a_broken_record_is_said() {
+        let root = tempfile::tempdir().unwrap();
+        let file = root.path().join(LAST_RUN);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, r#"{"programs":{"vswitcher":{"result":"back"}}}"#).unwrap();
+        let u = read(root.path(), Some("strih-snv"), &[]).unwrap();
+        assert_eq!(
+            u.last_run.unwrap()["programs"]["vswitcher"]["result"],
+            "back"
+        );
+        std::fs::write(&file, "{").unwrap();
+        let u = read(root.path(), Some("strih-snv"), &[]).unwrap();
+        assert!(u.last_run.unwrap()["error"]
+            .as_str()
+            .unwrap()
             .contains("unreadable"));
     }
 

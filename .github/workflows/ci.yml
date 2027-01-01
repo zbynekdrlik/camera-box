@@ -514,6 +514,29 @@ jobs:
       - name: Shellcheck (warning severity, binary gate)
         run: shellcheck -S warning scripts/*.sh scripts/lib/*.sh
 
+  candidate:
+    name: Offer the bundle of this merge (post-merge, main only)
+    # issue 1791: strih-snv and stream-snv install the pinned versions themselves from the prerelease `candidate`, so
+    # the release test measures what this merge pins. Every merge replaces it; `releases/latest` never names it.
+    needs: [lint, test, build, security, shellcheck]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build it and put it in place
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          bash scripts/mediabox-box-bundle.sh dist-box
+          gh release view candidate >/dev/null 2>&1 \
+            || gh release create candidate --prerelease --target "$GITHUB_SHA" --title "candidate" \
+                 --notes "The bundle of the newest merge, before its release test. No release: see the versions."
+          gh release upload candidate dist-box/* --clobber
+
   deploy-fleet:
     name: Deploy to camera fleet (post-merge, main only)
     # #1136: automatic post-merge fleet deploy — closes the hole where a merged fix sat in main

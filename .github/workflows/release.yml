@@ -86,6 +86,8 @@ jobs:
           (cd dist-helpers && sha256sum -c mediabox-helpers.tar.gz.sha256)
           # issue 1791: which version every computer should run; the computers fetch it
           python3 scripts/mediabox_wanted.py --version "${TAG#v}" > dist-helpers/wanted.json
+          # and what a computer installs itself from
+          bash scripts/mediabox-box-bundle.sh dist-helpers
 
       - name: Upload the helper bundle
         uses: actions/upload-artifact@v4

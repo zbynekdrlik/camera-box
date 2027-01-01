@@ -80,6 +80,7 @@ fail() { echo -e "${RED}FAIL: $1${NC}" >&2; exit 1; }
 . "${HERE}/lib/strih-obs-rig.sh"   # issue 1561: step 8, the on/off of OBS (obs-rig)
 . "${HERE}/lib/obs-box-nstack.sh"   # issue 1667: step 8, our own NDI library on the stream computer
 . "${HERE}/lib/mediabox-status.sh"   # issue 1602: step 16n, the machine service (:8893)
+. "${HERE}/lib/mediabox-install.sh"   # issue 1791: step 16q, it installs the pinned versions itself
 
 # --- issue 1361: select + load the box facts BEFORE the source-guard, so a sourced setup (the unit
 # tests) sees exactly the facts the real run uses. Any invalid / TODO_OWNER fact refuses here.
@@ -954,6 +955,8 @@ strih_intercom_vswitcher_install "${HERE}/.." || fail "issue 1658: the intercom 
 strih_bkshading_picture_install "${HERE}/.." "$DESKTOP_USER" || fail "issue 1660: shading's picture program could not be installed (above)"
 step "16p" "streamer (issue 1744): the pinned release beside OBS, switched off -- stream role"
 stream_streamer_install "${HERE}/.." "$USER_HOME" "$DESKTOP_USER" || fail "issue 1744: streamer could not be installed (above)"
+step "16q" "Installing the pinned versions by itself (issue 1791): mediabox-install and its timer, on the computers of mediabox-install-boxes.txt"
+mediabox_install_setup "${HERE}/.." "$STRIH_FACT_BOX" || fail "issue 1791: mediabox-install could not be set up (above)"
 
 step 17 "Final verification (verify-strih.sh acceptance gate)"
 if [ -x "${HERE}/verify-strih.sh" ]; then
