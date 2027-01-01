@@ -84,6 +84,8 @@ jobs:
           set -euo pipefail
           python3 scripts/mediabox_helpers.py build --commit HEAD --tag "${TAG}" --out dist-helpers
           (cd dist-helpers && sha256sum -c mediabox-helpers.tar.gz.sha256)
+          # issue 1791: which version every computer should run; the computers fetch it
+          python3 scripts/mediabox_wanted.py --version "${TAG#v}" > dist-helpers/wanted.json
 
       - name: Upload the helper bundle
         uses: actions/upload-artifact@v4
@@ -137,6 +139,7 @@ jobs:
             artifacts/mediabox-helpers.tar.gz
             artifacts/mediabox-helpers.tar.gz.sha256
             artifacts/mediabox-helpers.manifest.json
+            artifacts/wanted.json
           # a listed asset that is not there fails the release (the action only warns by default)
           fail_on_unmatched_files: true
           generate_release_notes: true

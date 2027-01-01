@@ -1,0 +1,27 @@
+[Unit]
+Description=mediabox-update - fetch the list of the versions this computer should run (issue 1791)
+Documentation=https://github.com/zbynekdrlik/mediabox/issues/1791
+After=network-online.target
+Wants=network-online.target
+
+# It only looks: one small file into /run, which the machine service compares with what runs.
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/mediabox-update
+TimeoutStartSec=90
+User=mediabox-status
+RuntimeDirectory=mediabox-update
+# the list stays between the runs
+RuntimeDirectoryPreserve=yes
+CapabilityBoundingSet=
+Nice=19
+CPUWeight=20
+IOSchedulingClass=idle
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+RestrictRealtime=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SyslogIdentifier=mediabox-update

@@ -1,0 +1,11 @@
+[Unit]
+Description=mediabox-update - once an hour (issue 1791)
+Documentation=https://github.com/zbynekdrlik/mediabox/issues/1791
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=1h
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target
