@@ -326,5 +326,5 @@ def test_watchdog_grades_a_pp_camera_at_its_pp_address_against_the_pp_grandmaste
 def test_watchdog_pages_a_pp_camera_on_the_snv_grandmaster_with_the_pp_remedy(tmp_path):
     err = _watchdog(tmp_path, {"10.76.9.67": "10.77.9.230"}, "cam7", DANTE_CLOCK_CAM_NODES="")
     assert "cam7 (10.76.9.67): reachable=1 verdict=NO_CLOCK reason=wrong_gm" in err, err
-    assert "WOULD alert" in err and "dante-clock-cam7-" in err
+    assert any("WOULD alert" in line and "cam7" in line for line in err.splitlines()), err
     assert f"grandmaster miesta pp ({PP_GM_IP})" in err, err

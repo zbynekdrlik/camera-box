@@ -447,7 +447,7 @@ def test_watchdog_grades_alex_nb_again_once_dsync_no_longer_does(tmp_path):
 def test_watchdog_pages_a_pp_node_locked_to_a_foreign_grandmaster_with_the_pp_remedy(tmp_path):
     err = _watchdog(tmp_path, {"strih-pp.remote.lan": PP_GM_IP, "stream-pp.remote.lan": "10.77.9.230"}, PP_HOME)
     assert "stream-pp (stream-pp.remote.lan): reachable=1 verdict=NO_CLOCK reason=wrong_gm" in err, err
-    assert "WOULD alert" in err and "dante-clock-stream-pp-" in err
+    assert any("WOULD alert" in line and "stream-pp" in line for line in err.splitlines()), err
     assert f"grandmaster miesta pp ({PP_GM_IP})" in err, err
 
 
