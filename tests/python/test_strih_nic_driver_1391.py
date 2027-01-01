@@ -829,17 +829,29 @@ case "$1" in
   -g) r="$(cat "$FAKE_RING" 2>/dev/null)"; [ -n "$r" ] || exit 1
       printf 'Ring parameters for %s:\nPre-set maximums:\nRX:\t\t\t4096\nCurrent hardware settings:\nRX:\t\t\t%s\n' "$2" "$r" ;;
   -G) echo "ethtool $*" >> "$FAKE_RING.log"; printf '%s\n' "$4" > "$FAKE_RING" ;;
+  --get-tunable) c="$(cat "$FAKE_RING.copy" 2>/dev/null)"; [ -n "$c" ] || exit 1; echo "$3: $c" ;;
+  --set-tunable) echo "ethtool $*" >> "$FAKE_RING.log"; printf '%s\n' "$4" > "$FAKE_RING.copy" ;;
   *) echo "fake ethtool: $*" >&2; exit 2 ;;
 esac
 '''
+
+# issue 1790: what setup writes, so that the card has the setting at every start and after a re-plug
+COPY_RULE = "85-mediabox-nic-copybreak.rules"
+COPY_LINE = ('ACTION=="add", SUBSYSTEM=="net", DRIVERS=="r8152", '
+             'RUN+="/usr/sbin/ethtool --set-tunable $name rx-copybreak 1600"')
 
 
 class Sysfs:
     """A fake /sys with the RTL8157 on usb2/2-3 (r8152), an onboard r8169 NIC and lo."""
 
     def __init__(self, tmp_path, usb="10000", link="5000", loaded=LOADED, nm=GOOD_NM, dkms_db=None,
-                 ring="4096"):
+                 ring="4096", copybreak="1600", copy_rule=COPY_LINE):
         self.tmp = tmp_path
+        self.udev = tmp_path / "udev"
+        self.udev.mkdir()
+        if copy_rule:
+            (self.udev / COPY_RULE).write_text("# ours\n" + copy_rule + "\n")
+        (tmp_path / "ring.copy").write_text(copybreak + "\n" if copybreak else "")
         s = tmp_path / "sys"
         self.sys = s
         usbdev = s / "devices/pci0000:00/0000:00:14.0/usb2/2-3"
@@ -889,7 +901,7 @@ class Sysfs:
             facts_env = _fixture(boxes, [])
         env = {"PATH": "%s:%s" % (self.bin, os.environ["PATH"]), "FAKE": str(self.fake),
                "FAKE_NM": str(self.tmp / "nm.tsv"), "FAKE_RING": str(self.tmp / "ring"),
-               "STRIH_NIC_DRV_KERNEL": KERNEL,
+               "STRIH_NIC_DRV_KERNEL": KERNEL, "STRIH_NIC_DRV_UDEV_DIR": str(self.udev),
                "STRIH_NIC_DRV_MODULES_ROOT": str(self.tmp / "no-modules")}
         for name in drop:
             (self.bin / name).unlink()
@@ -908,7 +920,8 @@ def _states(rows):
 def test_grade_passes_the_live_target_state(tmp_path):
     rows = Sysfs(tmp_path).grade()
     assert _states(rows) == {"(nic-driver)": "OK", "(nic-dkms)": "OK", "(nic-usb)": "OK", "(nic-link)": "OK",
-                             "(nic-nm)": "OK", "(nic-rename)": "NOTE", "(nic-ring)": "OK"}, rows  # issue 1502: no rename declared
+                             "(nic-nm)": "OK", "(nic-rename)": "NOTE", "(nic-ring)": "OK",
+                             "(nic-copybreak)": "OK"}, rows  # issue 1502: no rename declared
     text = "\n".join(d for _, d in rows)
     assert "USB link 10000 Mb/s >= 10000" in text
     assert "Ethernet link 5000 Mb/s >= 5000" in text
@@ -1405,3 +1418,72 @@ def test_grade_names_secure_boot(tmp_path, value, answer, want):
 def test_the_missing_driver_text_never_says_the_in_tree_driver_cannot_bind(tmp_path):
     rows = Sysfs(tmp_path, loaded=None).grade()
     assert not any("cannot bind" in d for _, d in rows), rows
+
+
+# --- issue 1790: a program that does not read its socket must not take the r8152 card's receive buffers ------
+# Live 1.1.2027 on stream-snv: a page held 5 MB unread, the driver kept the rest of every packet over 256 bytes
+# in its receive buffers, ran out of them and lost packets for every program (rx_missed 10495). With
+# rx-copybreak 1600 a whole packet is copied out and the buffer is free at once. The driver forgets the value
+# at a restart and at a re-plug, so a udev rule sets it whenever the card is added.
+
+def _copy_row(rows):
+    found = [(s, d) for s, d in rows if d.startswith("(nic-copybreak)")]
+    assert len(found) == 1, rows
+    return found[0]
+
+
+@pytest.mark.parametrize("live,rule,state,says", [
+    ("1600", COPY_LINE, "OK", "1600"), ("256", COPY_LINE, "FAIL", "256"), ("", COPY_LINE, "FAIL", "unreadable"),
+    ("1600", "", "FAIL", COPY_RULE), ("1600", COPY_LINE.replace("1600", "256"), "FAIL", COPY_RULE),
+    ("1600", "#" + COPY_LINE, "FAIL", COPY_RULE)])
+def test_grade_wants_the_copybreak_on_the_card_and_in_the_rule_1790(tmp_path, live, rule, state, says):
+    got, text = _copy_row(Sysfs(tmp_path, copybreak=live, copy_rule=rule).grade())
+    assert got == state and says in text, text
+
+
+def test_a_rig_card_of_another_driver_has_no_copybreak_row_1790(tmp_path):
+    assert "(nic-copybreak)" not in _states(PcieSysfs(tmp_path).grade())
+
+
+def _copy_apply(tmp_path, box=None, **state):
+    box = box or Sysfs(tmp_path, **state)
+    _exe(box.bin / "udevadm", '#!/bin/bash\necho "udevadm $*" >> "$FAKE_RING.log"\n')
+    boxes = tmp_path / "usb-box"
+    boxes.mkdir(exist_ok=True)
+    env = {"PATH": "%s:%s" % (box.bin, os.environ["PATH"]), "FAKE_RING": str(tmp_path / "ring"),
+           "STRIH_NIC_DRV_UDEV_DIR": str(box.udev), "SYSROOT": str(box.sys)}
+    env.update(_fixture(boxes, []))
+    log = tmp_path / "ring.log"
+    log.write_text("")
+    r = _bash('strih_nic_copybreak_apply "$SYSROOT" ""', env=env, sources=(PROVISION, LIB))
+    return box, r, log.read_text()
+
+
+def test_apply_writes_the_rule_and_sets_the_card_once_1790(tmp_path):
+    box, r, log = _copy_apply(tmp_path, copybreak="256", copy_rule="")
+    assert r.returncode == 0, r.stdout + r.stderr
+    rule = (box.udev / COPY_RULE).read_text().splitlines()
+    assert [line for line in rule if not line.startswith("#")] == [COPY_LINE]
+    assert "ethtool --set-tunable %s rx-copybreak 1600" % NIC in log and "--reload-rules" in log, log
+    assert _copy_row(box.grade())[0] == "OK"
+    # a second run changes nothing: a set stops the receiver for a moment
+    _, again, log = _copy_apply(tmp_path, box=box)
+    assert again.returncode == 0 and log == "", (again.stdout, log)
+    assert "unchanged" in again.stdout
+
+
+def test_the_rule_runs_after_the_card_has_got_its_name_1790():
+    # 80-net-setup-link.rules sets the name, and $name is filled in where the rule stands
+    assert COPY_RULE > "80-net-setup-link.rules"
+
+
+def test_apply_never_touches_a_rig_card_of_another_driver_1790(tmp_path):
+    r = _bash('strih_nic_copybreak_apply /nonexistent ""', sources=(PROVISION, LIB),
+              env={"STRIH_BOXES_DIR": str(SCRIPTS / "strih-boxes"), "STRIH_FACT_BOX": "strih-snv",
+                   "STRIH_NIC_DRV_UDEV_DIR": str(tmp_path)})
+    assert r.returncode == 0 and r.stdout == "", r.stdout + r.stderr
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_setup_step1c_applies_the_copybreak_1790():
+    assert 'strih_nic_copybreak_apply /sys "$(ip -o -4 addr show 2>/dev/null || true)"' in SETUP.read_text()
