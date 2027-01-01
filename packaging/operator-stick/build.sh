@@ -28,6 +28,7 @@ esp_mb=$(( $(du -sm "$E" | cut -f1) + 128 )); data_mb=512; img="$OUT/operator-st
 rm -f "$img"; truncate -s $((esp_mb + data_mb + 2))M "$img"
 sgdisk -q -a 2048 -n "1:1M:+${esp_mb}M" -t 1:EF00 -c 1:operator -u "1:$ESP_GUID" -n 2:0:0 -t 2:8300 -c 2:operator-data -u "2:$DATA_GUID" "$img"
 loop="$(losetup -fP --show "$img")"
+udevadm settle   # udev makes the two partition names a moment later
 mkfs.vfat -F 32 -n OPERATOR "${loop}p1" >/dev/null; mkfs.ext4 -q -m 0 -L operator-data "${loop}p2"
 mkdir "$W/mnt"; mount "${loop}p1" "$W/mnt"; cp -r "$E"/. "$W/mnt/"; sync -f "$W/mnt"; umount "$W/mnt"; losetup -d "$loop"
 chroot "$R" google-chrome-stable --version; ls -lh "$img"
