@@ -38,7 +38,7 @@ streamer (its own repository) takes over the broadcast from OBS (owner 28.12.202
   and only the engine's unit asks. Without the grant it goes on with a warning in its log.
 - **Back to 0.12 or older:** its engine ends at an option it does not know, `--keep-free-gb` belongs into `out.env`
   there, and `~/.local/state/streamer/settings.json` is copied away first (issue 1747; its docs/INSTALL.md).
-- **Back to a version with fewer services** (before 0.10.0 no `streamer-ndi`): `systemctl --user disable --now` that service
+- **Back to a version with fewer services** (before 1.1.0 no `streamer-final`, before 0.10.0 no `streamer-ndi`): `systemctl --user disable --now` that service
   first, else systemd starts it for ever.
 - Its page is a window on the screen, `window-streamer.service` (issue 1762): never a name with `streamer-` in front,
   `stream-program` waits for the end of all of those.
