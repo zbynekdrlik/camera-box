@@ -12,6 +12,7 @@ wstack-view, format 1): what goes out, and the preview with the small sources. N
 
 import argparse
 import json
+import struct
 import subprocess
 import sys
 import time
@@ -21,32 +22,42 @@ from vswitcher_rig_facts import Api
 # address -> its size and where each part lies, as streamer's docs/API.md and crates/st-api/src/view.rs say (from 1.1.0)
 VIEWS = {"/api/v1/view/program": ((1920, 1080), {"program": (0, 0, 1920, 1080)}),
          "/api/v1/view": ((1280, 900), {"preview": (0, 0, 1280, 720), "PRO": (320, 720, 320, 180)})}
-HEAD = 32               # PICTURE_HEAD in wstack-view's message.rs
+HEAD = 32               # PICTURE_HEAD in wstack-view's message.rs: at 16 when the picture was due, at 24 when it was encoded
+FRESH_NS = 2 * 10**9
 MISSED_WINDOW_S = 300   # as long as the window of an OBS box's stream-output.json
 
 
 def key_picture(host, port, way):
-    """The H.264 bytes of one whole picture of the live view WAY."""
+    """The H.264 bytes of the live view WAY from its first whole picture to the first one that is of now. The one that
+    comes first can be the last that somebody else watched, minutes old, and only the next ones are new."""
     import websocket
     ws = websocket.create_connection(f"ws://{host}:{port}{way}", timeout=5)
+    stream = b""
     try:
         until = time.monotonic() + 10
         while time.monotonic() < until:
             m = ws.recv()
-            if isinstance(m, bytes) and len(m) > HEAD and m[:2] == b"\x01\x01" and m[2] & 1:
-                return m[HEAD:]
+            if not isinstance(m, bytes) or len(m) <= HEAD or m[:2] != b"\x01\x01" or not (stream or m[2] & 1):
+                continue
+            stream += m[HEAD:]
+            due_ns, encoded_ns = struct.unpack_from("<qq", m, 16)
+            if encoded_ns - due_ns < FRESH_NS:
+                return stream
     finally:
         ws.close()
-    raise ValueError("no whole picture within 10 s")
+    raise ValueError("no picture of now within 10 s")
 
 
 def codes(stream, size, parts):
-    """{part: [the QR codes in it]} of one encoded picture."""
+    """{part: [the QR codes in it]} of the last picture of STREAM."""
     import cv2
     import numpy as np
-    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", "-", "-frames:v", "1", "-pix_fmt", "bgr24", "-f", "rawvideo", "-"],
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", "-", "-fps_mode", "passthrough", "-pix_fmt", "bgr24", "-f", "rawvideo", "-"],
                          input=stream, capture_output=True, check=True, timeout=20).stdout
-    img = np.frombuffer(raw, np.uint8).reshape(size[1], size[0], 3)
+    frame = size[0] * size[1] * 3
+    if not raw or len(raw) % frame:
+        raise ValueError(f"{len(raw)} bytes are no pictures of {size[0]}x{size[1]}")
+    img = np.frombuffer(raw[-frame:], np.uint8).reshape(size[1], size[0], 3)
     out = {}
     for name, (x, y, w, h) in parts.items():
         part = img[y:y + h, x:x + w]
