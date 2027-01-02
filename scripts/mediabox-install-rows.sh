@@ -31,7 +31,7 @@ case "$1:${2:-}" in
     esac
     exit 0
     ;;
-  *:intercom-cambox | *:cambox-tally | *:autofocus)
+  *:intercom-cambox | *:cambox-tally | *:autofocus | *:bkshading-relay)
     # shellcheck source=scripts/lib/cambox-self-install.sh
     . "$HERE/lib/cambox-self-install.sh"
     cache="${2^^}"

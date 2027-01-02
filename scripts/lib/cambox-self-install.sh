@@ -8,8 +8,9 @@
 # the running one, its version and commit proved, a rename, the window closed, the start.
 # While a window of ours is open its mark lies in memory (CAMBOX_SELF_MARK): a root that did not close, also because the
 # run was killed, is closed by the next one. A writable root without the mark is somebody else's work and is left alone.
-# The small programs (the intercom, the tally light, autofocus) keep the installers they have on a camera: each stops its
-# service, opens and closes a window of its own and starts again. Here they get the mark, and their files from a cache.
+# The small programs (the intercom, the tally light, autofocus, shading's relay) keep the installers they have on a camera:
+# each stops its service, opens and closes a window of its own and starts again. Here they get the mark, and their files from
+# a cache. While the rig has the card for its TEST the intercom gets its files only, in a window of this lib.
 # Seam (tests): CAMBOX_SELF_ROOT, a prefix of the box's paths; mount, findmnt, sync and systemctl on PATH.
 # Tests: tests/python/test_cambox_self_install_1791.py.
 
@@ -114,12 +115,24 @@ _csi_libs() {  # PROGRAM -> its own installer
     intercom-cambox) . "$_CSI_HERE/cambox-intercom-switch.sh" ;;
     cambox-tally) . "$_CSI_HERE/cambox-tally.sh" ;;
     autofocus) . "$_CSI_HERE/cambox-autofocus.sh" ;;
+    bkshading-relay) . "$_CSI_HERE/bkshading-deploy-runtime.sh"; . "$_CSI_HERE/shading-release.sh" ;;
   esac
 }
 
+# _csi_relay ROOT BOX CACHE -> shading-release.sh works with the pin of BOX and CACHE; sets file (the relay in CACHE), sha.
+_csi_relay() {
+  SHADING_RELEASE_PIN_FILE="$(shading_pin_file_for_box "$1" "$2")" || return 1
+  export SHADING_RELEASE_PIN_FILE SHADING_RELEASE_CACHE="$3"
+  file="$(shading_relay_asset_for_arch amd64)" && sha="$(shading_pin_sha256 "$1" "$file")" && file="$3/$(shading_pin_tag "$1")/$file"
+}
+
+# _csi_aside PROGRAM -> rc 0 when PROGRAM is the intercom and the rig has its card: its service stays down whatever is done.
+_csi_aside() { [ "$1" = intercom-cambox ] && ! _cic_rig_free; }
+
 # cambox_self_about ROOT PROGRAM BOX -> nothing when PROGRAM may be changed here; `no|` = not meant for BOX; `absent|` = no
 # unit that loads (a first install needs its secrets; a cut can leave an empty one); `waits|why` = somebody switched it off;
-# `down|why` = it should run and does not.
+# `aside|what its file says of its version` = the rig has its card, only its files may be changed; `down|why` = it should run
+# and fails; `stopped|why` = it should run and somebody, or a run that was cut off, stopped it.
 cambox_self_about() {
   local root="$1" program="$2" box="$3" rc=0 is
   _csi_libs "$program"
@@ -138,16 +151,21 @@ cambox_self_about() {
     *" UnitFileState=enabled "*) ;;
     *) echo "waits|its service is not enabled"; return 0 ;;
   esac
+  if [[ "$is" == *" ActiveState=inactive "* ]] && _csi_aside "$program"; then
+    echo "aside|$("$CAMBOX_INTERCOM_FS$CAMBOX_INTERCOM_BIN" --version 2>/dev/null | head -n 1 || true)"
+    return 0
+  fi
   case "$is" in
     *" ActiveState=inactive "*" ConditionResult=no "* | *" ConditionResult=no "*" ActiveState=inactive "*) echo "waits|it stands aside for the test of the rig" ;;
-    *" ActiveState=inactive "* | *" ActiveState=failed "*) echo "down|its service does not run" ;;
+    *" ActiveState=inactive "*) echo "stopped|its service does not run" ;;
+    *" ActiveState=failed "*) echo "down|its service failed" ;;
     *" ActiveState=activating "*) echo "down|its service starts again and again" ;;
   esac
 }
 
 # cambox_self_kept ROOT PROGRAM BOX CACHE -> rc 0 when CACHE/vX.Y.Z holds the pinned files whole. It needs no network.
 cambox_self_kept() {
-  local root="$1" program="$2" cache="$4" tag sha kind name
+  local root="$1" program="$2" cache="$4" tag sha kind name file
   _csi_libs "$program"
   case "$program" in
     intercom-cambox)
@@ -165,29 +183,33 @@ cambox_self_kept() {
       tag="$(autofocus_pin_tag "$root")" && sha="$(autofocus_want_sha "$root")" || return 1
       [ "$(cd "$cache/$tag" 2>/dev/null && sha256sum autofocus autofocus.service | cut -d' ' -f1 | tr '\n' ' ')" = "$sha " ]
       ;;
+    bkshading-relay)
+      _csi_relay "$root" "$3" "$cache" && [ "$(_shading_sha "$file")" = "$sha" ]
+      ;;
   esac
 }
 
 # cambox_self_prepare ROOT PROGRAM BOX CACHE -> CACHE/vX.Y.Z holds the pinned release, proved by its own fetch.
 cambox_self_prepare() {
-  local root="$1" program="$2" box="$3" tag
+  local root="$1" program="$2" box="$3" tag file sha
   _csi_libs "$program"
   case "$program" in
     intercom-cambox) CAMBOX_INTERCOM_CACHE="$4" cambox_intercom_expect "$root" "$box" >/dev/null ;;
     cambox-tally) TALLY_RELEASE_CACHE="$4" tally_release_ensure "$root" >/dev/null ;;
     autofocus) tag="$(autofocus_pin_tag "$root")" && autofocus_fetch "$root" "$4/$tag" ;;
+    bkshading-relay) _csi_relay "$root" "$box" "$4" && shading_release_fetch "$root" "${file##*/}" >/dev/null ;;   # not run: /run is noexec
   esac
 }
 
-# _csi_stage ROOT PROGRAM BOX CACHE DIR -> what the program's own deploy script puts on a camera, in DIR, from CACHE, and
+# _csi_stage ROOT PROGRAM BOX CACHE DIR PHASE (`provision`: the intercom's files only) -> what the program's own deploy script puts on a camera, in DIR, from CACHE, and
 # on stdout the on-box program it then runs. No secret is staged: the camera keeps those it has.
 _csi_stage() {
-  local root="$1" program="$2" box="$3" cache="$4" dir="$5" facts
+  local root="$1" program="$2" box="$3" cache="$4" dir="$5" facts file sha
   cambox_self_kept "$root" "$program" "$box" "$cache" || { echo "$program: $cache holds no whole release; nothing was changed" >&2; return 1; }
   case "$program" in
     intercom-cambox)
       facts="$(CAMBOX_INTERCOM_CACHE="$cache" cambox_intercom_stage "$root" "$box" "$dir")" || return 1
-      cambox_intercom_program live "$box" "$facts" "$dir"
+      cambox_intercom_program "$6" "$box" "$facts" "$dir"
       ;;
     cambox-tally)
       export TALLY_RELEASE_CACHE="$cache"
@@ -203,6 +225,10 @@ _csi_stage() {
       autofocus_stage_relay "$root" "$box" "$dir" || return 1
       autofocus_live_program "$dir"
       ;;
+    bkshading-relay)
+      _csi_relay "$root" "$box" "$cache" || return 1
+      bkshading_relay_live_program "$file" "$sha" "$(shading_pin_transport "$root")" start
+      ;;
   esac
 }
 
@@ -211,10 +237,20 @@ cambox_self_install() (
   set -euo pipefail
   program="$2"
   _csi_libs "$program"
-  _csi_window "$program was not changed."
+  phase=live left="$program was not changed."
+  if _csi_aside "$program"; then phase=provision left="Nothing of $program was started, its files may be changed."; fi
+  _csi_window "$left"
   dir="$(mktemp -d)"
   trap 'rc=$?; rm -rf -- "$dir"; rw_end "$rc"' EXIT
-  text="$(_csi_stage "$1" "$program" "$3" "$4" "$dir")"
+  text="$(_csi_stage "$1" "$program" "$3" "$4" "$dir" "$phase")"
+  if [ "$phase" = provision ]; then      # files in a window of ours; nothing starts, and systemd reads the unit for the day it does
+    rc=0
+    _csi_open
+    bash -s <<<"$text" || rc=$?
+    _csi_close
+    systemctl daemon-reload
+    exit "$rc"
+  fi
   if [ "$RW_ROOT" = rw ]; then _csi_open; _csi_close; fi     # a killed run left it open; these installers want it read-only
   # a run that was cut off left the intercom down, which its installer takes for a state nobody declared
   if [ "$program" = intercom-cambox ] && _cic_unit_read "$program.service" && _cic_is_down; then
@@ -239,7 +275,7 @@ _csi_read() (
 
 # cambox_self_grade ROOT PROGRAM BOX CACHE -> one row by the same verdict verify-device gives. Always rc 0.
 cambox_self_grade() {
-  local root="$1" program="$2" box="$3" block said
+  local root="$1" program="$2" box="$3" block said file sha
   _csi_libs "$program"
   case "$program" in
     intercom-cambox)
@@ -258,6 +294,16 @@ cambox_self_grade() {
     autofocus)
       block="$(_csi_read autofocus_gather_snippet)"
       said="$(autofocus_verdict "$block" "$root" "$box")"
+      ;;
+    bkshading-relay)    # its files; verify-device also reads the relay's settings, which hold a secret
+      said=ok
+      block="${BKSHADING_RELAY_ROOT:-}$(bkshading_relay_bin_path)"
+      if ! _csi_relay "$root" "$box" "$4" || [ "$(_shading_sha "$block")" != "$sha" ] || ! [ -x "$block" ]; then
+        said="$block is not the pinned relay"
+      elif [ "$(shading_pin_transport "$root")" = rest ] \
+        && [ "$(_shading_sha "$(bkshading_camera_link_network_path)")" != "$(bkshading_camera_link_sha)" ]; then
+        said="$(bkshading_camera_link_network_path) is not the one of the contract: the relay cannot find the camera"
+      fi
       ;;
   esac
   case "$said" in

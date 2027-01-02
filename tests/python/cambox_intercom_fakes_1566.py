@@ -112,12 +112,14 @@ def render():
     for d in os.listdir(p):
         if d.isdigit():
             shutil.rmtree(f"{p}/{d}")
+    os.makedirs(p + "/1")
+    open(p + "/1/status", "w").write("Name:\tsystemd\nCpus_allowed_list:\t0-1\n")
     for pid, q in m["procs"].items():
         for task, name in ((int(pid), q["name"]), (int(pid) + 3, "audio-thread")):
             d = f"{p}/{task}"
             os.makedirs(d)
             if not (task != int(pid) and "owner-exits" in KNOBS):
-                open(d + "/status", "w").write(f"Name:\t{name}\nTgid:\t{pid}\nPid:\t{task}\n")
+                open(d + "/status", "w").write(f"Name:\t{name}\nTgid:\t{pid}\nPid:\t{task}\nCpus_allowed_list:\t0-1\n")
             sched = ["50", "1"] if q["name"] == "intercom-cambox" and "svc-rt" in KNOBS else ["0", "0"]
             rest = " ".join(["S"] + ["1"] * 18 + [str(q["start"])] + ["0"] * 17 + sched)  # 40 rt_priority, 41 policy
             open(d + "/stat", "w").write(f"{task} (a ) odd name) {rest}\n")
@@ -183,6 +185,9 @@ units = [a for a in args[1:] if not a.startswith("-") and a.endswith(".service")
 if "vcapture" in args:
     units.append(CAM)
 unit = units[-1] if units else ""
+if verb == "show" and "Nice" in args:
+    print("Nice=10\nCPUSchedulingPolicy=0\nLimitRTPRIO=0\nDynamicUser=yes\nAmbientCapabilities=")
+    sys.exit(0)
 if verb == "show":
     if "--value" in args and "Environment" in args:
         if "loaded-unread" in KNOBS:

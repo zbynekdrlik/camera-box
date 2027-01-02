@@ -152,18 +152,18 @@ def test_deploy_fleet_brings_a_mapped_box_onto_its_own_pin(tmp_path):
     assert f"{cam}=9.9.8-rest" in out and f"{cam} camera-box=9.9.9-test relay=9.9.8-rest" in fleet._summary(proc)
 
 
-def _deploy_relay(tmp_path, name, args, env_extra=None, rest_bytes_pinned=False):
+def _deploy_relay(tmp_path, name, args, env_extra=None, rest_bytes_pinned=False, was="inactive", on_box=lambda: None):
     """bkshading-deploy-relay.sh against the 808 fake ssh, whose box names itself `name`."""
     import test_bkshading_deploy_relay_808 as dr
     binary = tmp_path / "relay"
     binary.write_bytes(b"RELAYBYTES")
     sha = subprocess.run(["sha256sum", str(binary)], capture_output=True, text=True, check=True).stdout.split()[0]
-    env, logf = dr._fake_deploy_env(str(tmp_path), sha)
+    env, logf = dr._fake_deploy_env(str(tmp_path), sha, was=was)
+    on_box()
     ssh = tmp_path / "fake-ssh"
     body = ssh.read_text()
-    body = body.replace('  *"uname -n"*) printf "cam9\\n" ;;\n', "")
-    body = body.replace('case "$cmd" in\n', 'case "$cmd" in\n  *"uname -n"*) printf "%s\\n" ;;\n' % name)
-    ssh.write_text(body)
+    assert 'printf "cam9' in body
+    ssh.write_text(body.replace('printf "cam9', 'printf "' + name))
     pin = tmp_path / "default.pin"
     pin.write_text("SHADING_RELEASE_TAG=v0.1.2\nSHADING_RELAY_LINUX_AMD64_SHA256=%s\n" % sha)
     rest = tmp_path / "rest.pin"
@@ -212,10 +212,34 @@ def test_deploy_relay_on_a_rest_pin_puts_the_camera_link_in_place_after_the_swap
                              rest_bytes_pinned=True)
     assert r.returncode == 0, r.stdout + r.stderr
     assert "the camera link file is in place on 10.0.0.9" in r.stdout
-    link_at = calls.index("05-bkshading-camera.network")
-    assert calls.index("SCP") < link_at, "the link program runs after the relay swap"
-    assert "networkctl reload" in calls[link_at:]
+    assert (tmp_path / "state/fs/etc/05-bkshading-camera.network").read_text() == _contract_ini()
+    assert calls.index("bkshading-relay.deploy.") < calls.index("05-bkshading-camera.network"), "the link comes after the relay"
+    assert calls.index("05-bkshading-camera.network") < calls.index("networkctl reload")
     assert rest.exists()
+
+
+def test_deploy_relay_closes_a_writable_cambox_with_the_link_file(tmp_path):
+    r, calls = _deploy_relay(tmp_path, "cam3", ["--box", "cam3"], {"SHADING_RELEASE_BOXES_FILE": str(tmp_path / "boxes.txt")},
+                             rest_bytes_pinned=True, on_box=lambda: (tmp_path / "state/root").write_text("rw"))
+    assert r.returncode == 0 and "was read-WRITE" in r.stderr and "When 'findmnt" in r.stderr, r.stdout + r.stderr
+    assert (tmp_path / "state/root").read_text().strip() == "ro" and "remount,ro" in calls
+
+
+@pytest.mark.parametrize("fault", ["networkd does not take it", "the root does not close after it"])
+def test_deploy_relay_says_when_the_link_did_not_land_and_starts_only_on_a_read_only_root(tmp_path, fault):
+    def on_box():
+        if fault.startswith("networkd"):
+            (tmp_path / "bin/networkctl").write_text("#!/bin/sh\nexit 1\n")
+        else:       # somebody opens a file for writing right after the link file came
+            (tmp_path / "bin/mv").rename(tmp_path / "bin/mv.real")
+            (tmp_path / "bin/mv").write_text('#!/bin/bash\ncase "$*" in *.network) : > "$FAKE_STATE/writer" ;; esac\nexec "$0.real" "$@"\n')
+            (tmp_path / "bin/mv").chmod(0o755)
+    r, _calls = _deploy_relay(tmp_path, "cam3", ["--box", "cam3"], {"SHADING_RELEASE_BOXES_FILE": str(tmp_path / "boxes.txt")},
+                              rest_bytes_pinned=True, was="active", on_box=on_box)
+    assert r.returncode == 1 and "camera link file did not land" in r.stdout and "link file is in place" not in r.stdout, r.stdout
+    assert (tmp_path / "state/fs/usr/local/bin/bkshading-relay").read_bytes() == b"RELAYBYTES"
+    runs = (tmp_path / "state/active-bkshading-relay.service").exists()
+    assert runs is fault.startswith("networkd") and (runs or "left STOPPED" in r.stdout), r.stdout
 
 
 def test_deploy_relay_on_the_default_pin_never_writes_the_link(tmp_path):

@@ -135,7 +135,7 @@ def test_fleet_upgrade_swaps_an_old_relay_to_the_pin_and_names_both_versions(tmp
     assert _live(box, "vcapture").read_bytes() == cb.read_bytes(), out
     # the relay swap is bkshading-deploy-relay.sh's own (staged copy + atomic mv + verified close)
     assert "[bkshading-deploy-relay]" in out, out
-    assert any("mv -f /usr/local/bin/bkshading-relay.deploy." in c for c in calls), "\n".join(calls)
+    assert any("mv -f /usr/local/bin/bkshading-relay.deploy " in c for c in calls), "\n".join(calls)
     assert starts_on_rw(calls) == [], "\n".join(calls)
     assert root(box) == "ro"
     line = _summary(proc)

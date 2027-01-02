@@ -88,7 +88,8 @@ commands are byte-identical to before. TEST decides the mode FIRST: an invalid t
 removed. On `service`:
 - TEST writes its usual drop-in, then stops the service and proves both are released. The service stays
   enabled; its own condition drop-in (`intercom-cambox.service.d/camera-box-rig-direct.conf`) keeps it
-  stopped, even after a reboot, while the rig's file exists.
+  stopped, even after a reboot, while the rig's file exists. A new pin still comes: `mediabox-install` changes the files only
+  (phase `provision` in its own window, issue 1791).
 - EVENT starts it only after the painter stopped and camera-box restarted, only on a box that was really
   switched to `service`, and proves it. A failure counts in `_cam_restore_rc` (the issue-868 shape).
   TEST on the optical feed brings the service back the same way.

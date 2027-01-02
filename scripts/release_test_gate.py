@@ -30,7 +30,7 @@ SCRIPTS = Path(__file__).resolve().parent
 # what the test must have read, or the pass says nothing about this release
 MEASURED = ("vcapture", "bkshading-relay", "cambox-tally", "intercom-cambox", "intercom-hub", "obs", "vswitcher")
 # by scripts/mediabox_install.py, on the computers that say a `last_run`
-SELF_INSTALLED = ("vswitcher", "streamer", "vcapture", "intercom-cambox", "cambox-tally")
+SELF_INSTALLED = ("vswitcher", "streamer", "vcapture", "intercom-cambox", "cambox-tally", "bkshading-relay")
 
 
 def judge(report, conclusion, want):

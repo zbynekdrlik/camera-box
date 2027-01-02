@@ -24,6 +24,7 @@ import hashlib
 import json
 import os
 import re
+import signal
 import stat
 import subprocess
 import sys
@@ -32,6 +33,7 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.normpath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from test_bkshading_deploy_relay_808 import _fake_deploy_env, _relay, _write_fake  # noqa: E402
 from shading_release_fake_1487 import fake_release_env, pin_for_args  # noqa: E402
 
 # issue 1452 (owner 10.11.2026): a box on the REST relay pin runs its relay in every rig mode. The
@@ -212,69 +214,12 @@ def test_deploy_fleet_uses_the_one_resolver_and_the_relay_deploy_none():
 # =============================================================================================
 # bkshading-deploy-relay.sh: stop before swap, restore after, FAIL LOUD on a busy ro remount
 # =============================================================================================
-def _fake_obs_phase2_idle(dirpath):
-    _write_exec(
-        os.path.join(dirpath, "obs_phase2.py"),
-        "#!/usr/bin/env python3\nimport sys, json\n"
-        "if len(sys.argv) > 1 and sys.argv[1] == 'rig-busy-check':\n"
-        "    print(json.dumps({'busy': False, 'diagnostics': [{'host': 'strih', 'streaming': False, "
-        "'recording': False}, {'host': 'stream', 'streaming': False, 'recording': False}]}))\n",
-    )
-
-
-def _box_stubs(tmp, ro_fails):
-    """issue 1407: the box tools the shared ro close (scripts/lib/ro-window.sh) runs. A busy box
-    fails the ro remount, keeps reading rw, and lists a writer and a deleted-but-open holder."""
-    d = os.path.join(tmp, "box-bin")
-    os.makedirs(d, exist_ok=True)
-    busy = "1" if ro_fails else "0"
-    _write_exec(os.path.join(d, "mount"), "#!/usr/bin/env bash\n"
-                f'if [ "{busy}" = 1 ]; then echo "mount: /: mount point is busy." >&2; exit 32; fi\n')
-    _write_exec(os.path.join(d, "findmnt"), "#!/usr/bin/env bash\n"
-                f'if [ "{busy}" = 1 ]; then echo rw,relatime; else echo ro,relatime; fi\n')
-    _write_exec(os.path.join(d, "fuser"), "#!/usr/bin/env bash\n"
-                "echo '                     USER        PID ACCESS COMMAND' >&2\n"
-                "echo '                     root      76355 F.... systemd-journal' >&2\n")
-    _write_exec(os.path.join(d, "lsof"), "#!/usr/bin/env bash\n"
-                'printf "COMMAND PID USER FD TYPE DEVICE SIZE/OFF NLINK NODE NAME\\n'
-                'bkshading 4242 root txt REG 8,2 9000 0 1234 /usr/local/bin/bkshading-relay (deleted)\\n"\n')
-    _write_exec(os.path.join(d, "sync"), "#!/usr/bin/env bash\nexit 0\n")
-    return d
-
-
 def _deploy_env(tmp, remote_sha, was_active="active", ro_fails=False):
-    """Fake ssh answering is-active/sha256sum/test -x, RUNNING the ro close on fake box tools;
-    fake scp. Returns (env, log)."""
-    log = os.path.join(tmp, "calls.log")
-    ssh = os.path.join(tmp, "fake-ssh")
-    body = (
-        "#!/usr/bin/env bash\n"
-        'printf "SSH %s\\n" "$*" >> "__LOG__"\n'
-        'cmd="${!#}"\n'
-        'case "$cmd" in\n'
-        # issue 1407: the ro close is the shared emitter's text -- run it on the fake box.
-        '  *"remount,ro"*) PATH="__BOX__:$PATH" bash -c "$cmd"; exit $? ;;\n'
-        '  *"uname -n"*) printf "cam9\\n" ;;\n'  # issue 1452: the box names itself (a default-pin box)
-        '  *"is-active"*) printf "__WAS__\\n" ;;\n'
-        # issue 808 slice B: a cambox root is read-only, so the deploy runs its remount cycle.
-        '  *"findmnt"*) printf "ro,relatime\\n" ;;\n'
-        '  *sha256sum*) printf "__SHA__\\n" ;;\n'
-        '  *"test -x"*) printf "yes\\n" ;;\n'
-        "esac\n"
-        "exit 0\n"
-    ).replace("__LOG__", log).replace("__SHA__", remote_sha).replace("__WAS__", was_active)
-    body = body.replace("__BOX__", _box_stubs(tmp, ro_fails))
-    _write_exec(ssh, body)
-    scp = os.path.join(tmp, "fake-scp")
-    _write_exec(scp, '#!/usr/bin/env bash\nprintf "SCP %s\\n" "$*" >> "' + log + '"\nexit 0\n')
-    _fake_obs_phase2_idle(tmp)
-    env = {
-        "BKSHADING_DEPLOY_SSH": ssh,
-        "BKSHADING_DEPLOY_SCP": scp,
-        "BKSHADING_DEPLOY_SSHPASS_PREFIX": "",
-        "BKSHADING_DEPLOY_OBS_PHASE2_DIR": tmp,
-        "RIG_LEASE_DIR": os.path.join(tmp, "no-rig-lease"),  # issue 1371: no holder
-    }
+    """The fake box of test_bkshading_deploy_relay_808.py (ssh runs the remote program there) with a relay in state
+    WAS_ACTIVE; RO_FAILS = somebody holds the root when the window closes. Returns (env, log)."""
+    env, log = _fake_deploy_env(tmp, remote_sha, was=was_active)
+    if ro_fails:
+        env["FAKE_RO_FAIL"] = "1"
     return env, log
 
 
@@ -302,12 +247,13 @@ def test_active_relay_is_stopped_before_the_swap_and_started_after_the_ro_remoun
         calls = _read(log)
         i_stop = calls.find("systemctl stop bkshading-relay")
         i_rw = calls.find("remount,rw /")
-        i_scp = calls.find("SCP ")
+        i_mv = calls.find("mv -f ")
         i_ro = calls.find("remount,ro /")
         i_start = calls.find("systemctl start bkshading-relay")
         assert i_stop >= 0, "an ACTIVE relay must be stopped before the swap:\n" + calls
         assert i_start >= 0, "an ACTIVE relay must be restored (started) after the swap:\n" + calls
-        assert i_stop < i_rw < i_scp < i_ro < i_start, "order must be stop -> rw -> scp -> ro -> start:\n" + calls
+        assert i_stop < i_rw < i_mv < i_ro < i_start, "order must be stop -> rw -> mv -> ro -> start:\n" + calls
+        assert _relay(tmp).read_bytes() == b"RELAYBINARYCONTENT"
 
 
 def test_inactive_relay_is_neither_stopped_nor_started():
@@ -334,12 +280,12 @@ def test_failed_ro_remount_fails_loud_and_names_the_holder():
         calls = _read(log)
         assert "processes with a file open for WRITING" in out and "holders of deleted-but-open files" in out, \
             "the box's own holder listing must reach the operator:\n" + out
-        assert "holder(s): systemd-journal[76355]; bkshading[4242]" in out, out
-        assert "bkshading" in out and "4242" in out, "the error must NAME the holder (command + pid):\n" + out
+        assert "holder(s): systemd-journal[76355]; relay[4242]" in out, out
+        assert "4242" in out, "the error must NAME the holder (command + pid):\n" + out
         assert "systemd-journal" in out, "the WRITER is named too (issue 1407):\n" + out
         # issue 1407: a root left writable starts NOTHING -- the relay stays stopped, named.
         assert "systemctl start bkshading-relay" not in calls, calls
-        assert "STOPPED" in r.stderr, r.stderr
+        assert "STOPPED" in out, out
 
 
 def test_ro_holder_summary_is_pure():
@@ -364,8 +310,6 @@ def test_restore_action_is_pure_and_never_starts_an_inactive_relay():
                       ("unknown", "none"), ("", "unreadable")):
         r = _src(lib, 'bkshading_deploy_restore_action "$W"', env={"W": was})
         assert r.returncode == 0 and r.stdout.strip() == want, (was, r.stdout)
-    # the enable-only invariant stays: a deploy never STARTS a relay that was not running
-    assert _src(lib, "bkshading_deploy_should_start").stdout.strip() == "no"
 
 
 # =============================================================================================
@@ -528,108 +472,91 @@ def test_verify_device_has_the_ao_relay_check_before_q():
 # Review round 1 (issue 808): unreadable/activating state, every restore path, a signal mid-deploy,
 # the holder probe without lsof, and the relay binary fetch.
 # =============================================================================================
-def _deploy_env_custom(tmp, remote_sha, was_active="active", ssh_extra="", scp_body=None):
-    """Like _deploy_env, plus extra ssh `case` arms (checked first) and an optional scp body."""
-    env, log = _deploy_env(tmp, remote_sha, was_active=was_active)
-    ssh = env["BKSHADING_DEPLOY_SSH"]
-    body = _read(ssh).replace('case "$cmd" in\n', 'case "$cmd" in\n' + ssh_extra, 1)
-    _write_exec(ssh, body)
-    if scp_body is not None:
-        _write_exec(env["BKSHADING_DEPLOY_SCP"],
-                    '#!/usr/bin/env bash\nprintf "SCP %s\\n" "$*" >> "' + log + '"\n' + scp_body)
-    return env, log
-
-
 def test_unreadable_relay_state_refuses_before_touching_the_box():
     with tempfile.TemporaryDirectory() as tmp:
         b, sha = _bin(tmp)
-        env, log = _deploy_env_custom(tmp, sha, was_active="")
+        env, log = _deploy_env(tmp, sha, was_active="")
         r = _run_deploy(["--host", "10.77.9.66", "--binary", b], env)
         assert r.returncode != 0, "an unreadable relay state must refuse:\n" + r.stdout + r.stderr
-        assert re.search(r"could not read .*state", r.stderr), r.stderr
+        assert re.search(r"could not read .*state.*nothing was changed", r.stdout), r.stdout
         calls = _read(log)
-        assert "remount,rw" not in calls and "SCP" not in calls and "systemctl stop" not in calls, calls
+        assert "remount,rw" not in calls and "systemctl stop" not in calls, calls
 
 
 def test_activating_relay_is_stopped_and_started_again():
     with tempfile.TemporaryDirectory() as tmp:
         b, sha = _bin(tmp)
-        env, log = _deploy_env_custom(tmp, sha, was_active="activating")
+        env, log = _deploy_env(tmp, sha, was_active="activating")
         r = _run_deploy(["--host", "10.77.9.66", "--binary", b], env)
         assert r.returncode == 0, r.stdout + r.stderr
         calls = _read(log)
-        assert calls.find("systemctl stop bkshading-relay") < calls.find("SCP ") < calls.find("systemctl start bkshading-relay"), calls
+        assert -1 < calls.find("systemctl stop bkshading-relay") < calls.find("mv -f ") < calls.find("systemctl start bkshading-relay"), calls
 
 
-def test_scp_failure_restores_ro_root_and_the_active_relay():
-    with tempfile.TemporaryDirectory() as tmp:
-        b, sha = _bin(tmp)
-        env, log = _deploy_env_custom(tmp, sha, was_active="active", scp_body="exit 7\n")
-        r = _run_deploy(["--host", "10.77.9.66", "--binary", b], env)
-        assert r.returncode != 0
-        calls = _read(log)
-        assert calls.find("SCP ") < calls.find("remount,ro /") < calls.find("systemctl start bkshading-relay"), calls
-        assert "mv -f" not in calls, "a failed scp must never move anything over the relay binary"
+def _tool(tmp, name, text):
+    """Another NAME on the box; what was there is $REAL."""
+    place = os.path.join(tmp, "bin", name)
+    os.rename(place, place + ".real")
+    _write_fake(place, '#!/bin/bash\nREAL="%s.real"\n%s\n' % (place, text))
 
 
-def test_rw_remount_failure_restores_the_active_relay():
-    with tempfile.TemporaryDirectory() as tmp:
-        b, sha = _bin(tmp)
-        env, log = _deploy_env_custom(tmp, sha, was_active="active",
-                                      ssh_extra='  *"mount -o remount,rw"*) exit 32 ;;\n')
-        r = _run_deploy(["--host", "10.77.9.66", "--binary", b], env)
-        assert r.returncode != 0
-        calls = _read(log)
-        assert "SCP" not in calls and "systemctl start bkshading-relay" in calls, calls
+# what fails on the box, the relay it leaves, whether it runs again, what is said
+@pytest.mark.parametrize("fails, text, old, runs, said", [
+    ("scp", "", True, True, "sha256 mismatch.*nothing was changed"),
+    ("mount", 'case "$*" in *remount,rw*) exit 32 ;; esac; exec "$REAL" "$@"', True, True, "rw remount was refused; nothing was changed"),
+    ("cp", 'echo half > "${*: -1}"; exit 1', True, True, "the former one is still there"),
+    ("mv", '"$REAL" "$@"; echo other > "${*: -1}"', False, False, "sha256 mismatch.*left STOPPED"),
+    ("systemctl", '[ "$1" != stop ] || exit 1; exec "$REAL" "$@"', True, True, "could not stop .*nothing was changed"),
+])
+def test_what_fails_on_the_box_leaves_it_read_only_and_never_starts_other_bytes(tmp_path, fails, text, old, runs, said):
+    b, sha = _bin(tmp_path)
+    env, log = _deploy_env(str(tmp_path), "0" * 64 if fails == "scp" else sha)
+    if text:
+        _tool(str(tmp_path), fails, text)
+    r = _run_deploy(["--host", "10.77.9.66", "--binary", b], env)
+    assert r.returncode == 1 and re.search(said, r.stdout), r.stdout + r.stderr
+    assert "OK: relay deployed" not in r.stdout and "to 10.77.9.66 FAILED" in r.stderr
+    assert (_relay(tmp_path).read_text() == "OLD RELAY") is old and not list(_relay(tmp_path).parent.glob("*.deploy.*"))
+    assert _read(os.path.join(tmp_path, "state", "root")) == "ro\n"
+    assert os.path.exists(os.path.join(tmp_path, "state", "active-bkshading-relay.service")) is runs
+    assert not re.search("systemctl start .*root=rw", _read(log)), _read(log)
 
 
-def test_sha_mismatch_leaves_the_relay_stopped_but_restores_ro():
-    with tempfile.TemporaryDirectory() as tmp:
-        b, _sha = _bin(tmp)
-        env, log = _deploy_env_custom(tmp, "0" * 64, was_active="active")
-        r = _run_deploy(["--host", "10.77.9.66", "--binary", b], env)
-        assert r.returncode != 0 and "mismatch" in r.stderr, r.stderr
-        assert "STOPPED" in r.stderr, "the unverified binary must never be started:\n" + r.stderr
-        calls = _read(log)
-        assert "remount,ro /" in calls, calls
-        assert "systemctl start bkshading-relay" not in calls, calls
+@pytest.mark.parametrize("rc", [5, 255])
+def test_an_ssh_that_failed_is_reported_as_ssh(tmp_path, rc):
+    b, sha = _bin(tmp_path)
+    env, _log = _deploy_env(str(tmp_path), sha)
+    ssh = _read(env["BKSHADING_DEPLOY_SSH"])
+    _write_fake(env["BKSHADING_DEPLOY_SSH"], ssh.replace('case "$cmd" in\n', 'case "$cmd" in\n  *_bkr_main*) exit %d ;;\n' % rc))
+    r = _run_deploy(["--host", "10.77.9.66", "--binary", b], env)
+    assert r.returncode == 1 and "ssh to 10.77.9.66 FAILED during the swap (rc %d)" % rc in r.stderr, r.stderr
 
 
-def test_ssh_failure_during_ro_remount_is_reported_as_ssh_not_busy():
-    with tempfile.TemporaryDirectory() as tmp:
-        b, sha = _bin(tmp)
-        env, log = _deploy_env_custom(tmp, sha, was_active="inactive",
-                                      ssh_extra='  *"remount,ro"*) exit 255 ;;\n')
-        r = _run_deploy(["--host", "10.77.9.66", "--binary", b], env)
-        assert r.returncode != 0
-        assert "ssh to 10.77.9.66 FAILED during the ro remount" in r.stderr, r.stderr
-        calls = _read(log)
-        assert "remount,ro" in calls[calls.rfind("SSH "):], "an ssh failure is not a busy mount -- no further call"
+@pytest.mark.parametrize("sig", ["SIGHUP", "SIGINT", "SIGTERM"])
+def test_the_box_finishes_by_itself_when_the_deploy_dies_in_the_window(tmp_path, sig):
+    """Ctrl-C, a closed terminal, a lost ssh: dev1's side is gone with its pipes, the program on the box goes on."""
+    b, sha = _bin(tmp_path)
+    env, log = _deploy_env(str(tmp_path), sha)
+    _tool(str(tmp_path), "mv", 'sleep 1; exec "$REAL" "$@"')
+    args = ["--host", "10.77.9.66", "--binary", b]
+    p = subprocess.Popen(["bash", DEPLOY, *args], env={**os.environ, **env, **pin_for_args(args)}, start_new_session=True,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    _wait_for(log, "remount,rw")
+    os.killpg(p.pid, getattr(signal, sig))
+    assert p.wait(timeout=30) != 0 or sig == "SIGINT"
+    _wait_for(log, "systemctl start bkshading-relay")
+    assert _relay(tmp_path).read_bytes() == b"RELAYBINARYCONTENT"
+    assert _read(os.path.join(tmp_path, "state", "root")) == "ro\n"
 
 
-def test_a_signal_mid_scp_still_restores_ro_root_and_the_relay():
-    import signal
-    import time
-
-    with tempfile.TemporaryDirectory() as tmp:
-        b, sha = _bin(tmp)
-        env, log = _deploy_env_custom(tmp, sha, was_active="active", scp_body="sleep 2\nexit 0\n")
-        e = dict(os.environ)
-        e.update(env)
-        e.update(pin_for_args(["--binary", b]))
-        p = subprocess.Popen(["bash", DEPLOY, "--host", "10.77.9.66", "--binary", b],
-                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=e)
-        for _ in range(100):
-            if os.path.exists(log) and "SCP " in _read(log):
-                break
-            time.sleep(0.05)
-        p.send_signal(signal.SIGTERM)
-        _out, err = p.communicate(timeout=30)
-        assert p.returncode != 0, err
-        calls = _read(log)
-        assert "mv -f" not in calls, calls
-        assert calls.find("SCP ") < calls.find("remount,ro /") < calls.find("systemctl start bkshading-relay"), \
-            "the EXIT trap must restore the ro root and the relay:\n" + calls
+def test_a_program_cut_off_in_transfer_runs_nothing(tmp_path):
+    _env, log = _deploy_env(str(tmp_path), "")
+    whole = _src(os.path.join(REPO, "scripts", "lib", "bkshading-deploy-runtime.sh"), "bkshading_relay_live_program /x abc rest").stdout
+    at = whole.index("_bkr_main() {")
+    for cut in (at, at + 200, whole.index("remount,rw /"), whole.index("could not start"), len(whole) - len("_bkr_main </dev/null\n")):
+        subprocess.run(["/bin/bash", "-c", whole[:cut]], env={"PATH": str(tmp_path / "bin"), "FAKE_STATE": str(tmp_path / "state")},
+                       capture_output=True, check=False)
+    assert _read(log) == ""
 
 
 def test_holder_probe_names_the_holder_without_lsof():
@@ -653,14 +580,6 @@ def test_holder_probe_names_the_holder_without_lsof():
 # Review round 2 (issue 808): a dead terminal, a signal inside the restore, the exe-held holder,
 # an unreadable artifact list, and the standalone install CLI following the rig mode.
 # =============================================================================================
-def _deploy_popen(tmp, env, b, stderr):
-    e = dict(os.environ)
-    e.update(env)
-    e.update(pin_for_args(["--binary", b]))
-    return subprocess.Popen(["bash", DEPLOY, "--host", "10.77.9.66", "--binary", b],
-                            stdout=subprocess.DEVNULL, stderr=stderr, env=e)
-
-
 def _wait_for(log, needle, tries=200):
     import time
     for _ in range(tries):
@@ -668,91 +587,6 @@ def _wait_for(log, needle, tries=200):
             return
         time.sleep(0.05)
     raise AssertionError("never saw %r in %s" % (needle, log))
-
-
-def test_hup_with_a_dead_terminal_still_restores_the_box():
-    import signal
-    with tempfile.TemporaryDirectory() as tmp:
-        b, sha = _bin(tmp)
-        env, log = _deploy_env_custom(tmp, sha, was_active="active", scp_body="sleep 2\nexit 0\n")
-        with open("/dev/full", "w") as full:
-            p = _deploy_popen(tmp, env, b, stderr=full)
-            _wait_for(log, "SCP ")
-            p.send_signal(signal.SIGHUP)
-            p.wait(timeout=30)
-        assert p.returncode != 0
-        calls = _read(log)
-        assert calls.find("SCP ") < calls.find("remount,ro /") < calls.find("systemctl start bkshading-relay"), \
-            "a HUP with every stderr write failing must still restore the ro root + the relay:\n" + calls
-
-
-def test_a_signal_inside_the_restore_runs_the_restore_again():
-    import signal
-    with tempfile.TemporaryDirectory() as tmp:
-        b, sha = _bin(tmp)
-        env, log = _deploy_env_custom(tmp, sha, was_active="active",
-                                      ssh_extra='  *"remount,ro"*) sleep 2; exit 0 ;;\n')
-        p = _deploy_popen(tmp, env, b, stderr=subprocess.PIPE)
-        _wait_for(log, "remount,ro")
-        p.send_signal(signal.SIGTERM)
-        _out, err = p.communicate(timeout=30)
-        assert p.returncode != 0
-        assert b"interrupted -- running it again" in err, err
-        calls = _read(log)
-        assert calls.rfind("remount,ro /") < calls.rfind("systemctl start bkshading-relay"), \
-            "the re-run restore must start the relay that was active before:\n" + calls
-
-
-def test_a_second_ctrl_c_cannot_kill_the_rerun_restore():
-    # Ctrl-C from a terminal hits the whole process group; sshpass forwards it to ssh even when the
-    # deploy shell ignores it. The trap's re-run restore therefore runs in its own session (setsid).
-    import signal
-    with tempfile.TemporaryDirectory() as tmp:
-        b, sha = _bin(tmp)
-        done_log = os.path.join(tmp, "ro-done.log")
-        env, log = _deploy_env_custom(tmp, sha, was_active="active",
-                                      ssh_extra='  *"remount,ro"*) sleep 2; echo RO-DONE >> "%s"; exit 0 ;;\n' % done_log)
-        # A stand-in for the real sshpass: it handles SIGINT itself (so the deploy's SIG_IGN is NOT
-        # inherited by ssh) and forwards it, exactly the behaviour that let a second Ctrl-C through.
-        fake_sshpass = os.path.join(tmp, "fake-sshpass")
-        _write_exec(fake_sshpass,
-                    "#!%s\nimport signal, subprocess, sys\n"
-                    "p = subprocess.Popen(sys.argv[1:], preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))\n"
-                    "signal.signal(signal.SIGINT, lambda s, f: p.send_signal(s))\n"
-                    "rc = p.wait()\nsys.exit(128 - rc if rc < 0 else rc)\n" % sys.executable)
-        env["BKSHADING_DEPLOY_SSHPASS_PREFIX"] = fake_sshpass
-        e = dict(os.environ)
-        e.update(env)
-        e.update(pin_for_args(["--binary", b]))
-        p = subprocess.Popen(["bash", DEPLOY, "--host", "10.77.9.66", "--binary", b],
-                             stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, env=e,
-                             start_new_session=True)
-        _wait_for(log, "remount,ro")
-        os.killpg(p.pid, signal.SIGINT)          # the first Ctrl-C: kills the normal-path remount
-        import time
-        for _ in range(200):                     # wait for the trap's re-run remount
-            if _read(log).count("remount,ro /") >= 2:
-                break
-            time.sleep(0.05)
-        os.killpg(p.pid, signal.SIGINT)          # the second Ctrl-C: must not reach the re-run
-        _out, err = p.communicate(timeout=30)
-        calls = _read(log)
-        assert calls.count("remount,ro /") >= 2, calls
-        # the first remount was killed by Ctrl-C; the re-run one must COMPLETE despite the second
-        assert os.path.exists(done_log) and "RO-DONE" in _read(done_log), \
-            "a second Ctrl-C killed the re-run ro remount:\n" + calls + err.decode()
-        assert calls.rfind("remount,ro /") < calls.rfind("systemctl start bkshading-relay"), calls
-
-
-def test_ssh_transport_rc_other_than_1_is_not_a_busy_mount():
-    with tempfile.TemporaryDirectory() as tmp:
-        b, sha = _bin(tmp)
-        env, log = _deploy_env_custom(tmp, sha, was_active="inactive",
-                                      ssh_extra='  *"remount,ro"*) exit 5 ;;\n')
-        r = _run_deploy(["--host", "10.77.9.66", "--binary", b], env)
-        assert r.returncode != 0 and "FAILED during the ro remount (rc 5)" in r.stderr, r.stderr
-        calls = _read(log)
-        assert "remount,ro" in calls[calls.rfind("SSH "):], calls
 
 
 def test_holder_probe_names_an_exe_held_binary_from_a_fake_proc_tree():
