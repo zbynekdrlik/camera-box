@@ -9,9 +9,9 @@ say which versions belong to it and its own installers install them (scripts/med
 going back are the same call with another bundle: units and options always belong to the version. For each program `good`
 names the bundle under which it was last seen well; without one nothing is switched.
 
-A program is switched only when it says itself that nothing is broadcast or recorded, and dcontroller gives a hold for this
-computer (dcontroller#478). Every answer that is not a plain yes is a no, and the next run asks again. A version that was not
-well is written down and not tried again until its pin moves.
+Nothing is downloaded while dcontroller says no. A program is switched only when it says itself that nothing is broadcast or
+recorded, and dcontroller gives a hold for this computer (dcontroller#478). Every answer that is not a plain yes is a no,
+and the next run asks again. A version that was not well is written down and not tried again until its pin moves.
 
 State: /var/lib/mediabox-install (bundles/, archives/, state.json); the last run: /run/mediabox-install/last.json, which the
 machine service shows (:8893, `update`). Settings: /etc/mediabox/install.json {"bundle": the address of the folder
@@ -54,6 +54,10 @@ PROGRAMS = {
 
 class No(Exception):
     """A reason why nothing is done now."""
+
+
+class NotNow(No):
+    """dcontroller does not let this computer change now."""
 
 
 # --- decisions (pure) -------------------------------------------------------------------------------------------
@@ -193,8 +197,9 @@ def download(url, to):
                     "-o", str(to), url], check=True, timeout=3000)
 
 
-def fetch_bundle(base):
-    """The folder of the bundle that BASE offers, unpacked whole and proved by the sha256 beside it."""
+def fetch_bundle(base, may_change, box):
+    """The folder of the bundle that BASE offers, unpacked whole and proved by the sha256 beside it. A new one is downloaded
+    only when dcontroller lets this computer change: its card carries the picture of an event."""
     tmp = STATE / ".new"
     shutil.rmtree(tmp, ignore_errors=True)
     tmp.mkdir()
@@ -204,6 +209,7 @@ def fetch_bundle(base):
         for have in sorted((STATE / "bundles").iterdir()):
             if (have / ".sha256").exists() and (have / ".sha256").read_text() == want:
                 return have
+        ask(may_change, box)
         download(f"{base}/{BUNDLE}", tmp / BUNDLE)
         if hashlib.sha256((tmp / BUNDLE).read_bytes()).hexdigest() != want:
             raise No("the bundle is not the one its sha256 names")
@@ -224,8 +230,8 @@ def fetch_bundle(base):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def fetch_archive(bundle, program):
-    """The program's archive into the cache, before anybody is asked: the switch itself needs no network."""
+def fetch_archive(bundle, program, may_change, box):
+    """The program's archive into the cache, before the hold is taken: the switch itself needs no network."""
     want = pinned(bundle, program)
     sha = re.search(rf"^{program.upper()}_LINUX_AMD64_SHA256=([0-9a-f]{{64}})$",
                     (bundle / "scripts" / f"{program}-release.pin").read_text(), re.M)
@@ -235,6 +241,7 @@ def fetch_archive(bundle, program):
     to = STATE / "archives" / program / f"v{want}" / name
     if to.exists() and hashlib.sha256(to.read_bytes()).hexdigest() == sha.group(1):
         return
+    ask(may_change, box)
     to.parent.mkdir(parents=True, exist_ok=True)
     part = to.with_suffix(".part")
     try:
@@ -256,12 +263,20 @@ def free_or_no(program):
         raise No(why)
 
 
-def take(may_change, box, what):
-    """dcontroller's hold for this computer; No unless it plainly gives one."""
-    answer = http(f"{may_change}/{box}")
+def ask(may_change, box):
+    """NotNow unless dcontroller plainly says that this computer may change."""
+    try:
+        answer = http(f"{may_change}/{box}")
+    except No as e:
+        raise NotNow(str(e)) from e
     if not isinstance(answer, dict) or answer.get("may") is not True:
         why = answer.get("why") if isinstance(answer, dict) else answer
-        raise No(f"dcontroller: {why or 'no'}")
+        raise NotNow(f"dcontroller: {why or 'no'}")
+
+
+def take(may_change, box, what):
+    """dcontroller's hold for this computer; No unless it plainly gives one."""
+    ask(may_change, box)
     lease = http(f"{may_change}/{box}/take", {"minutes": HOLD_MIN, "who": "zbynekdrlik/mediabox", "reason": what}).get("lease")
     if not lease:
         raise No("dcontroller gave no hold")
@@ -312,8 +327,8 @@ def switch(bundle, good, program, box, may_change, note, cut_off=False):
     """
     want = pinned(bundle, program)
     if not cut_off:
-        fetch_archive(bundle, program)
-    fetch_archive(good, program)
+        fetch_archive(bundle, program, may_change, box)
+    fetch_archive(good, program, may_change, box)
     if not cut_off:         # a program left half installed may not answer at all
         free_or_no(program)
     lease = take(may_change, box, f"{program} {want}")
@@ -367,7 +382,12 @@ def run(look):
     told = {"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "programs": {}}
     rc = 0
     try:
-        bundle = fetch_bundle(config["bundle"])
+        bundle = fetch_bundle(config["bundle"], config["may_change"], box)
+    except NotNow as e:
+        log(f"waits: {e}")
+        told["waits"] = str(e)
+        write_json(RUN / "last.json", told)
+        return 0
     except No as e:
         log(str(e))
         told["error"] = str(e)
@@ -393,7 +413,7 @@ def run(look):
         if not look:
             try:
                 if what == "mark":
-                    fetch_archive(bundle, program)
+                    fetch_archive(bundle, program, config["may_change"], box)
                     bad = not_well(program, want, maybe(PROGRAMS[program]["url"] + "/api/status"),
                                    rows_call(bundle, "grade", program, box).stdout.splitlines(), chosen=chosen(program))
                     if bad:

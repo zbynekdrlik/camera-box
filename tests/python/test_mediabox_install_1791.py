@@ -326,7 +326,8 @@ def test_the_bundle_of_a_commit_is_what_the_program_installs_from(tmp_path, monk
     assert (tmp_path / "a" / mi.BUNDLE).read_bytes() == (tmp_path / "b" / mi.BUNDLE).read_bytes()
     monkeypatch.setattr(mi, "STATE", tmp_path / "state")
     (tmp_path / "state/bundles").mkdir(parents=True)
-    got = mi.fetch_bundle((tmp_path / "a").as_uri())
+    monkeypatch.setattr(mi, "ask", lambda *_: None)
+    got = mi.fetch_bundle((tmp_path / "a").as_uri(), "", "")
     head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=REPO, check=True, capture_output=True, text=True).stdout.strip()
     assert got.name == head
     for program in mi.PROGRAMS:
