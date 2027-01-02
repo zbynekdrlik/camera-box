@@ -178,6 +178,7 @@ scripts/mediabox-services/intercom-cambox.env
 scripts/mediabox-services/intercom-hub.env
 scripts/mediabox-services/mediabox-status.env
 scripts/mediabox-services/obs.env
+scripts/mediabox-services/smixer.env
 scripts/mediabox-services/streamer.env
 scripts/mediabox-services/strih-tally.env
 scripts/mediabox-services/vcapture.env
