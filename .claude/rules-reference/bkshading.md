@@ -486,22 +486,9 @@ the root stayed read-WRITE (cam6/cam7).
   Restart=on-failure, so `activating (auto-restart)` would otherwise relaunch the old inode mid-swap),
   `none` otherwise. A running relay is stopped BEFORE the rw remount and started AFTER the ro
   remount. A byte-verify failure leaves it stopped, loudly, never running unverified bytes.
-  `bkshading_deploy_should_start` stays `no`.
-- **Every exit after the box is touched restores it:** `finish_once` (ro remount + relay restore,
-  exactly once; `BOX_DIRTY` clears only AFTER it returned) runs on each explicit failure path AND
-  from an EXIT trap (INT/TERM/HUP -> exit 130/143/129), so a Ctrl-C mid-scp still leaves the root ro
-  and the relay in its previous state. The trap turns errexit off, ignores further signals and
-  guards every write (`echo ... >&2 2>/dev/null` -- NOT `{ echo >&2; } 2>/dev/null`, which silences
-  it), so a HUP'd terminal whose stderr writes all fail still restores. A signal INSIDE the restore
-  (`FINISHING=1`) RE-RUNS it (finish_box is idempotent: remount,ro on an ro root and start on an
-  active unit are no-ops) and asks for a hand check (`findmnt` / `is-active`) only if the re-run
-  fails too. `trap ''` alone does NOT make that re-run Ctrl-C-proof: sshpass installs its own
-  handlers and forwards SIGINT to ssh, so the trap runs the re-run's ssh under `setsid -w`
-  (`RESTORE_SESSION`), out of the terminal's process group. The test for it needs a fake sshpass
-  that handles + forwards SIGINT -- with an empty prefix, the inherited SIG_IGN hides the bug.
-  Consequence: the re-run restore can only be stopped with SIGKILL. That is bounded (ConnectTimeout
-  10, ServerAlive ~30 s, the one verified ro close; the Type=simple unit's `start` returns at once).
-  `ssh_box`/`scp_box` carry ServerAliveInterval so a dead connection cannot postpone the restore.
+- **The box finishes by itself** (issue 1791): the swap is one program on the box (`bkshading_relay_live_program`), which ignores
+  the signals of a lost session, so a Ctrl-C, a closed terminal or a dead ssh leaves the root ro and the relay in its former
+  state; its log is `/run/bkshading-relay-deploy.*.log`. The camera runs the same program when it installs its pin itself.
 - **The ro remount is checked** -- since issue 1407 through the ONE shared verified close
   (`ro_window_close_cmds`, `scripts/lib/ro-window.sh`, `.claude/rules/ro-window.md`), run on the box
   in ONE ssh call, no retry. The root mode is READ (never the mount exit code alone); a root left

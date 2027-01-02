@@ -84,24 +84,24 @@ The full text of this rule is in `.claude/rules-reference/bkshading.md`, which i
     - 472: The relay binary on a cambox:
     - 477: **verify-device `(ao)`** grades binary + byte-matching unit + env + gphoto2 + the mode's enable-state.
     - 483: The deploy's relay state:
-    - 490: Every exit after the box is touched restores it:
-    - 505: The ro remount is checked
-    - 520: Run resolution is ONE shared resolver:
-- 570: LAN HTTPS front — PRIMARY full-PWA path (issue 808, owner ruling 17.9.2026)
-  - 577: **Topology:** browser (strih/stream/mobile on the LAN) → DNS `shading.newlevel.media` = `10.77.9.200` (dev1 LAN, **DNS-only / not…
-  - 582: **Reproduce it on dev1:** `scripts/dev1-shading-https-install.sh --install` (idempotent) and `--check` (report-only: packages, DNS answer…
-  - 591: Cloudflare pieces (dev1, NOT committed):
-  - 596: GOTCHA — negative DNS cache:
-  - 599: GOTCHA — h2 vs WebSocket:
-  - 606: Rejected alternative — cloudflared tunnel
-- 612: Relay + service LOGGING is on by default, and gphoto2 shell-outs are BOUNDED (issue 1309, 15.9.2026)
-  - 621: The relay logs EVERY gphoto2 command at info through ONE centralised seam
-  - 628: gphoto2 shell-outs are BOUNDED.
-  - 637: The service logs every `PUT /api/params`
-  - 641: **verify-device `(am)`** HARD-FAILs a box that RUNS the relay if the LIVE unit's `TasksMax` > 512 (the #1309 blast-radius ceiling, already…
-  - 646: **rig-dev-handover-check** gains a `shading` item (`rig_dev_handover_decision.py` + a read-only per-cambox ssh+curl probe in the…
-- 652: Service redeploy on strih: the installer's start dies with the ssh session — relaunch via the keep-alive task (16.9.2026)
-- 656: Router entry (moved from CLAUDE.md, issue 1552)
+    - 489: The box finishes by itself
+    - 492: The ro remount is checked
+    - 507: Run resolution is ONE shared resolver:
+- 557: LAN HTTPS front — PRIMARY full-PWA path (issue 808, owner ruling 17.9.2026)
+  - 564: **Topology:** browser (strih/stream/mobile on the LAN) → DNS `shading.newlevel.media` = `10.77.9.200` (dev1 LAN, **DNS-only / not…
+  - 569: **Reproduce it on dev1:** `scripts/dev1-shading-https-install.sh --install` (idempotent) and `--check` (report-only: packages, DNS answer…
+  - 578: Cloudflare pieces (dev1, NOT committed):
+  - 583: GOTCHA — negative DNS cache:
+  - 586: GOTCHA — h2 vs WebSocket:
+  - 593: Rejected alternative — cloudflared tunnel
+- 599: Relay + service LOGGING is on by default, and gphoto2 shell-outs are BOUNDED (issue 1309, 15.9.2026)
+  - 608: The relay logs EVERY gphoto2 command at info through ONE centralised seam
+  - 615: gphoto2 shell-outs are BOUNDED.
+  - 624: The service logs every `PUT /api/params`
+  - 628: **verify-device `(am)`** HARD-FAILs a box that RUNS the relay if the LIVE unit's `TasksMax` > 512 (the #1309 blast-radius ceiling, already…
+  - 633: **rig-dev-handover-check** gains a `shading` item (`rig_dev_handover_decision.py` + a read-only per-cambox ssh+curl probe in the…
+- 639: Service redeploy on strih: the installer's start dies with the ssh session — relaunch via the keep-alive task (16.9.2026)
+- 643: Router entry (moved from CLAUDE.md, issue 1552)
 
 <!-- rules-split 7c80cf63 df787423 39bdd9f9 0d1c3d14 d907a3ae c87edd32 aa5eb51b 235c091b 48d3c913 709c5f75 4972fdd3 3e873cf3 1768f0d3 4cac2ec0 d052bf94 8d576af6 dff24cd9 c4ef43f1 50c349d7 48caf5ad ff9b7026 95ba9fca -->
 

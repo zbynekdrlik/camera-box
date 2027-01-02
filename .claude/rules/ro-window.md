@@ -106,7 +106,7 @@ Three dev1-side pure parsers:
 | dantesync upgrade (`dantesync_linux_upgrade_cmd`) | backup, `systemctl stop dsync`, install | `systemctl restart dsync` |
 | dantesync rollback | stop, `.bak` restore, the master's date-state delete | restart |
 | `bkshading-relay-mode.sh` stop / start | `disable` / `enable` | (start only) `systemctl start` |
-| `bkshading-deploy-relay.sh` (`remount_ro_checked`; also run per box by `deploy-fleet.sh`'s relay phase, issue 1452) | relay stop, scp + rename | the relay restore (`start` if it ran) |
+| `bkshading-deploy-relay.sh` (`bkshading_relay_live_program`; the camera runs it itself too, issue 1791; also run per box by `deploy-fleet.sh`'s relay phase, issue 1452) | relay stop, scp + rename | the relay restore (`start` if it ran) |
 | `cam2-painter-ro-persist.sh` (issue 1405) | `enable` / `disable` | (enable-now) `systemctl start` |
 | `ndi-discovery.sh --cambox-apply` | the config/drop-in removal | `systemctl daemon-reload` |
 | `rt-kernel-plan.sh` printed runbook (print-only) | the step's apt / grub work, its rc kept | (nothing started) the work's own FAIL / OK line |
@@ -203,10 +203,9 @@ Three dev1-side pure parsers:
     comes next can never roll the master back to its `.bak` after its date file is gone, the state
     the issue-1372 delete-last order exists to avoid.
   - A `SELF-HEAL FAILED` program is reported as NOT self-healed too.
-- **bkshading-deploy-relay:** the close runs in ONE ssh call. rc 1 = the box said the root is not ro
-  (its FAIL lines are printed, then one summary line from `ro_window_holders`); any other rc is the
-  transport (ssh 255, sshpass 5/6). Either way `finish_box` starts nothing: the relay is left
-  STOPPED, and it says so.
+- **bkshading-deploy-relay:** the whole swap is ONE program on the box. rc 1 = the box said what failed (a root
+  that is not ro: its FAIL lines are printed, then one summary line from `ro_window_holders`, and the relay is
+  left STOPPED); any other rc is the transport (ssh 255, sshpass 5/6), and the program goes on without it.
 
 **Why the cambox-only sites force the root back read-only (review round 1, a decision, not a
 gap).** deploy-fleet and the relay mode never read the root mode before they open the window; the
@@ -384,7 +383,7 @@ token.
 - **A fake ssh that pattern-matches commands must RUN the close.** The bkshading deploy-relay fakes
   answered by `case "$cmd" in *findmnt*)` first, and the close text contains `findmnt`, so a busy
   box read as a clean close. The close arm now comes first and runs the text on fake box tools
-  (`_box_stubs` in `test_bkshading_relay_gaps_808.py`).
+  (`_fake_deploy_env` in `test_bkshading_deploy_relay_808.py` runs the whole program).
 - **A stateful fake root must live in a FILE.** The ndi apply test's stubs are bash functions; the
   close reads `findmnt` and runs `mount` inside `$(...)` subshells, so a variable-held state
   silently never changes.

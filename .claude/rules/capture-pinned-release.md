@@ -37,9 +37,9 @@ and installs it. A capture bug is a vstack issue, never a change here.
   `update` on `:8893`. A version you put there by hand that is not the pin of `candidate` is replaced by the pinned one. Putting
   the program itself on a camera: a `git archive HEAD scripts systemd` unpacked in `/run` there, then
   `bash scripts/mediabox-install-rows.sh self camN`.
-  The intercom, the tally light and autofocus install themselves the same way with their own installers; one that is off,
-  disabled or stands aside for TEST waits. They never get a secret: a first install, a new WiFi password or the microphones' key
-  still goes through their deploy script. Shading's relay does not install itself: `bkshading-deploy-relay.sh` runs on dev1.
+  The intercom, the tally light, autofocus and shading's relay install themselves the same way with their own installers; one
+  that is off or disabled waits. They never get a secret: a first install, a new WiFi password or the microphones' key still goes
+  through their deploy script. cam2's intercom gets only its files during TEST; the first run that finds it running judges it.
 
 - `scripts/deploy-fleet.sh` with no `--binary` installs the artifact of the **main** head's ci.yml run, i.e. main's pin.
   While dev's pin is ahead of main (a release PR not merged yet) that is an OLDER vcapture: 21.12.2026 cam5 went

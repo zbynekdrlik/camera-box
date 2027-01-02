@@ -630,9 +630,9 @@ jobs:
       # issue 1754: a pin that is not installed ends here in seconds, before the test takes the rig for it. Install it,
       # then start the failed jobs again. issue 1791: strih-snv and stream-snv install vswitcher and streamer themselves:
       # they look every 15 min, fetch at a limited rate, and one switch with its way back takes at most 15 min. A camera
-      # changes one program in a run: vcapture, the intercom and the tally light take three, about 22 min each.
+      # changes one program in a run: vcapture, the intercom, the tally light and the relay take four, about 22 min each.
       - name: Every pin of this release runs at SNV
-        run: python3 scripts/release_test_gate.py ready --commit "$GITHUB_SHA" --wait-min 80
+        run: python3 scripts/release_test_gate.py ready --commit "$GITHUB_SHA" --wait-min 100
 
       # The cameras of another venue (Poprad) are never deployed by a merge: the owner approves every change there
       # first (22.12.2026, issue 1441). By hand: scripts/deploy-fleet.sh --binary <vcapture> --venue pp

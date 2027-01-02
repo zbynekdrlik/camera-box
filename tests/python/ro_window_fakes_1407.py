@@ -160,7 +160,9 @@ elif verb == "is-enabled":
     print(state)
     sys.exit(0 if state == "enabled" else 1)
 elif verb == "is-active":
-    state = open(path("active", unit)).read().strip() if os.path.exists(path("active", unit)) else "inactive"
+    state = "active" if os.path.exists(path("active", unit)) else "inactive"
+    if state == "active" and os.path.exists(path("reads", unit)):  # `activating`, or nothing at all
+        state = open(path("reads", unit)).read().strip()
     print(state)
     sys.exit(0 if state == "active" else 3)
 elif verb == "show":

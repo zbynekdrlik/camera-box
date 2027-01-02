@@ -8,6 +8,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -312,7 +313,21 @@ def test_a_computer_without_the_settings_does_nothing(computer):
     assert computer.installs() == []
 
 
-def test_the_pins_of_this_tree_are_read():
+@pytest.fixture
+def cam5(tmp_path, monkeypatch):
+    """Which relay of shading is pinned depends on the computer."""
+    (tmp_path / "cam5.json").write_text('{"name": "cam5"}')
+    monkeypatch.setattr(mi, "MACHINE", tmp_path / "cam5.json")
+
+
+def test_each_computer_reads_its_own_pin_of_the_relay(cam5):
+    tags = [re.search("TAG=v(.*)", (REPO / "scripts" / f"shading-release{x}.pin").read_text())[1] for x in ("-rest", "")]
+    assert mi.pinned(REPO, "bkshading-relay") == tags[0] != tags[1]
+    mi.MACHINE.write_text('{"name": "cam99"}')
+    assert mi.pinned(REPO, "bkshading-relay") == tags[1]
+
+
+def test_the_pins_of_this_tree_are_read(cam5):
     for program, about in mi.PROGRAMS.items():
         assert mi.pinned(REPO, program)     # the sha256 of a small program is proved by its own fetch
         assert "contract" in about or mi.pin_value(REPO, program, "sha256", "([0-9a-f]{64})")
@@ -321,7 +336,7 @@ def test_the_pins_of_this_tree_are_read():
 # --- the bundle and the install on a computer ---------------------------------------------------------------------
 
 
-def test_the_bundle_of_a_commit_is_what_the_program_installs_from(tmp_path, monkeypatch):
+def test_the_bundle_of_a_commit_is_what_the_program_installs_from(tmp_path, monkeypatch, cam5):
     for d in ("a", "b"):
         subprocess.run(["bash", str(REPO / "scripts/mediabox-box-bundle.sh"), str(tmp_path / d)], check=True)
     assert (tmp_path / "a" / mi.BUNDLE).read_bytes() == (tmp_path / "b" / mi.BUNDLE).read_bytes()

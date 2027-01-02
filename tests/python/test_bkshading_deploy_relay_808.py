@@ -38,8 +38,6 @@ import sys
 import tempfile
 import time
 
-import yaml
-
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.normpath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -156,7 +154,8 @@ def _fake_deploy_env(tmp, remote_sha, root="ro", was="inactive"):
         (disk / place).mkdir(parents=True)
     (disk / "usr/local/bin/bkshading-relay").write_text("OLD RELAY")
     if was != "inactive":
-        (box["state"] / "active-bkshading-relay.service").write_text(was)
+        for name in ("active", "reads"):
+            (box["state"] / f"{name}-bkshading-relay.service").write_text(was)
     for tool in ("mkdir", "tee", "hostname"):
         (box["stub"] / tool).symlink_to(shutil.which(tool, path="/usr/bin:/bin"))
     for tool in ("networkctl", "ip"):
