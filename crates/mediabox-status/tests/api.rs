@@ -174,6 +174,26 @@ fn the_status_is_the_contract_v2_machine_service() {
     );
 }
 
+/// issue 1791: what this computer should run, beside what it runs; being behind is no fault of its health.
+#[test]
+fn the_list_of_a_release_is_compared_with_what_runs() {
+    let b = healthy_box();
+    let dir = b.fs_root().join("run/mediabox-update");
+    std::fs::create_dir_all(&dir).unwrap();
+    let list = json!({"schema": 1, "release": "2.9.0", "boxes": {"cam5": {"venue": "snv",
+        "programs": {"capture": "1.8.33", "relay": "1.0.0"}, "not_pinned": ["dsync"]}}});
+    std::fs::write(dir.join("wanted.json"), list.to_string()).unwrap();
+    let (_, doc) = b.get("/api/status");
+    assert_eq!(
+        doc["update"],
+        json!({"release": "2.9.0", "programs": [
+            {"id": "capture", "runs": "1.8.33", "wanted": "1.8.33", "standing": "right"},
+            {"id": "relay", "runs": "0.9.1", "wanted": "1.0.0", "standing": "other"},
+        ]})
+    );
+    assert_eq!(doc["health"], "ok", "{doc}");
+}
+
 #[test]
 fn an_off_or_down_service_is_still_listed() {
     let mut b = FakeBox::new();

@@ -156,6 +156,8 @@ answers while the service is off.
 
 ## Operating
 
+- **strih-snv installs a moved pin itself while vswitcher cuts and is off the air** (issue 1791, `strih-self-install.sh`): it
+  leaves `tally-wifi.conf` unread and never calls apt, so a new package or OTA password still needs setup-strih step 16f.
 - **Deploy order after a pin bump:** the camboxes together with the strih (`fleet-relay-upgrade.md`): an
   older cambox helper may read a newer light's VERSION as no answer and recovery-flash it.
 - **Move a WiFi light to another camera by its letter:** `scripts/tally-set-id.sh [--strih <box>]

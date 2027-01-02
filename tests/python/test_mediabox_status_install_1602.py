@@ -579,7 +579,7 @@ def _slice(path, start, end):
 
 
 def test_verify_device_bf_fails_by_name_and_passes(tmp_path):
-    body = _slice(SCRIPTS / "verify-device.sh", "# (bf) the machine service", "# (bd) dstack's NIC standard")
+    body = _slice(SCRIPTS / "verify-device.sh", "# (bf) the machine service", "# (bk) the self-install")
     pre = ('HERE="$1"; CAMERA_NAME=cam5; FAILS=0; ok() { echo "OK $1"; }; warn() { echo "WARN $1"; }\n'
            'fail() { echo "FAIL $1"; FAILS=$((FAILS + 1)); }; ssh_box() { bash -c "$1"; }\n')
     box = _installed(tmp_path, "cam5")
@@ -893,3 +893,57 @@ def test_the_read_back_names_a_missing_protection(tmp_path):
     assert not [t for t in _fails(_rows(box, "cam5")) if "1615" in t]
     (box["root"] / "usr/local/sbin/power-cut").unlink()
     assert len([t for t in _fails(_rows(box, "cam5")) if "1615" in t]) == 2
+
+
+# --- issue 1791: the box fetches the list of the versions it should run -------------------------------
+
+UPDATE = ("usr/local/sbin/mediabox-update", "etc/systemd/system/mediabox-update.service",
+          "etc/systemd/system/mediabox-update.timer")
+
+
+def test_every_install_brings_the_fetcher_and_starts_its_timer(tmp_path):
+    box = _box(tmp_path, root="ro")
+    r = _install(box, _stage(tmp_path, "cam5"))
+    assert r.returncode == 0, r.stdout + r.stderr
+    sources = ("scripts/mediabox-update.sh", "systemd/mediabox-update.service", "systemd/mediabox-update.timer")
+    for path, source in zip(UPDATE, sources, strict=True):
+        assert (box["root"] / path).read_bytes() == (REPO / source).read_bytes()
+    lines = fk.log(box)
+    assert (box["state"] / "enabled-mediabox-update.timer").exists()
+    assert fk.index(lines, "mount -o remount,ro") < fk.index(lines, "systemctl restart mediabox-update.timer")
+
+
+def test_the_read_back_names_a_fetcher_that_is_not_there(tmp_path):
+    box = _installed(tmp_path, "cam5")
+    assert not [t for t in _fails(_rows(box, "cam5")) if "1791" in t]
+    (box["root"] / UPDATE[0]).unlink()
+    assert len([t for t in _fails(_rows(box, "cam5")) if "1791" in t]) == 1
+
+
+def _fetch(tmp_path, body, rc=0):
+    """The real script against a GitHub that answers BODY; the directory it writes to."""
+    bin_, out = tmp_path / "bin", tmp_path / "run"
+    bin_.mkdir(exist_ok=True)
+    out.mkdir(exist_ok=True)
+    (tmp_path / "answer").write_text(body)
+    curl = bin_ / "curl"
+    curl.write_text('#!/bin/bash\n[ "$FAKE_RC" = 0 ] || exit "$FAKE_RC"\n'
+                    'while [ "$1" != -o ]; do shift; done; cp "$FAKE_ANSWER" "$2"\n')
+    curl.chmod(0o755)
+    env = {"PATH": f"{bin_}:/usr/bin:/bin", "MEDIABOX_UPDATE_DIR": str(out), "FAKE_RC": str(rc),
+           "FAKE_ANSWER": str(tmp_path / "answer")}
+    r = subprocess.run(["bash", str(SCRIPTS / "mediabox-update.sh")], capture_output=True, text=True, env=env, timeout=30)
+    return r, out
+
+
+def test_the_list_is_fetched_and_a_bad_answer_keeps_the_one_before(tmp_path):
+    good = subprocess.run([sys.executable, str(SCRIPTS / "mediabox_wanted.py"), "--version", "9.9.9"],
+                          capture_output=True, text=True, check=True).stdout
+    r, out = _fetch(tmp_path, good)
+    assert r.returncode == 0 and "9.9.9" in r.stdout, r.stderr
+    assert (out / "wanted.json").read_text() == good
+    for body, rc in (("<html>", 0), ('{"schema": 2, "release": "1", "boxes": {"a": 1}}', 0), ("", 0), (good, 22)):
+        r, out = _fetch(tmp_path, body, rc)
+        assert r.returncode == 1 and r.stderr, body
+        assert (out / "wanted.json").read_text() == good
+        assert [p.name for p in out.iterdir()] == ["wanted.json"]

@@ -39,6 +39,14 @@ if ! declare -F released_app_fetch >/dev/null; then
   # shellcheck source=scripts/lib/released-app.sh
   . "$(dirname "${BASH_SOURCE[0]}")/released-app.sh"
 fi
+if ! declare -F mediabox_install_grade_row >/dev/null; then
+  # shellcheck source=scripts/lib/mediabox-install.sh
+  . "$(dirname "${BASH_SOURCE[0]}")/mediabox-install.sh"
+fi
+if ! declare -F nstack_grade_row >/dev/null; then
+  # shellcheck source=scripts/lib/nstack-release.sh
+  . "$(dirname "${BASH_SOURCE[0]}")/nstack-release.sh"
+fi
 
 # stream_streamer_wanted -> rc 0 on a stream box, 1 on another, 2 when the facts are unreadable.
 stream_streamer_wanted() {
@@ -59,16 +67,18 @@ _stream_streamer_hears() {
 
 # stream_streamer_engine_env -> engine.env from the loaded facts; rc 1 + a line when one is missing.
 stream_streamer_engine_env() {
-  local box key strih port latency hold sound iface hears v
+  local box key strih port latency hold sound iface hears v bits
   box="$(strih_lx_hostname)" && key="$(obs_box_stream_key)" && strih="$(strih_jxs_venue_strih_fact STRIH_HOSTNAME)" \
     && port="$(strih_box_fact STRIH_JXS_PROGRAM_PORT)" && latency="$(strih_box_fact STRIH_JXS_PROGRAM_PIN_MS)" \
     && hold="$(strih_jxs_program_resend_hold)" && sound="$(strih_box_fact STRIH_PROGRAM_AUDIO_SYNC_MS)" \
-    && iface="$(_strih_dante_input_iface)" && hears="$(_stream_streamer_hears)" || return 1
+    && iface="$(_strih_dante_input_iface)" && hears="$(_stream_streamer_hears)" \
+    && bits="$(strih_box_fact STRIH_STREAMER_PICTURE_BITS)" || return 1
   for v in "$port" "$latency" "$hold" "$sound"; do
     [[ "$v" =~ ^[0123456789]+$ ]] || { echo "streamer: a port or a delay of ${box} is '${v}', not a number (STRIH_JXS_PROGRAM_*, STRIH_PROGRAM_AUDIO_SYNC_MS)" >&2; return 1; }
   done
+  if [ "$bits" = none ]; then bits=""; else bits=" --picture-bits ${bits}"; fi   # issue 1794
   printf '%s\n' "# mediabox issue 1744, written by setup-strih step 16p from the facts of this box" \
-    "OPTIONS=--box ${box} --restreamer ${OBS_BOX_STREAM_RTMP_SERVER}/${key} --strih ${strih} --listen 0.0.0.0:${port} --hold-ms ${hold} --latency-ms ${latency} --sound-ms ${sound} --dante ${iface} --dante-name ${box}-streamer --people ${STREAMER_PEOPLE} --keep-free-gb ${STREAMER_KEEP_FREE_GB} --hears ${hears}"
+    "OPTIONS=--box ${box} --restreamer ${OBS_BOX_STREAM_RTMP_SERVER}/${key} --strih ${strih} --listen 0.0.0.0:${port} --hold-ms ${hold} --latency-ms ${latency} --sound-ms ${sound} --dante ${iface} --dante-name ${box}-streamer --people ${STREAMER_PEOPLE} --keep-free-gb ${STREAMER_KEEP_FREE_GB}${bits} --hears ${hears}"
 }
 stream_streamer_out_env() {
   printf '%s\n' "# mediabox issue 1744, written by setup-strih step 16p" "FOLDER=$1"
@@ -97,6 +107,8 @@ stream_streamer_obs_text() {
 
 # issue 1777 (streamer issue 34): soft 0, so nobody has the priority who does not ask for it, and OBS keeps none (issue 1357).
 STREAMER_RTPRIO=10
+# issue 1794: streamer's own file with the rate; beside the option in engine.env its engine does not start
+STREAMER_TRIAL=.config/systemd/user/streamer-engine.service.d/90-rate-trial.conf
 _stream_streamer_rtprio_file() { printf '%s' "${STREAM_STREAMER_ROOT:-}/etc/systemd/system/user@.service.d/streamer-rtprio.conf"; }
 stream_streamer_rtprio_text() {
   printf '%s\n' "# mediabox issue 1777: streamer's engine comes before the other programs (its unit asks with LimitRTPRIO=)" \
@@ -215,7 +227,7 @@ stream_streamer_install() {
     # shellcheck disable=SC2086  # as above
     obs_box_write_if_changed_rendered "$home/$path" "$mode" "$user:$group" streamer $render || return 1
   done < <(stream_streamer_files "$home")
-  rm -f "$home/.config/streamer/pages.env" || return 1   # nothing reads it since 0.13.0 (issue 1747)
+  rm -f "$home/$STREAMER_TRIAL" "$home/.config/streamer/pages.env" || return 1   # nothing reads it since 0.13.0 (issue 1747)
   install -d "$fs/etc/tmpfiles.d" "$fs/usr/local/bin" || return 1
   obs_box_write_if_changed_rendered "$fs/etc/tmpfiles.d/streamer-share.conf" 0644 "$own" streamer \
     released_app_share_text streamer "$user" "$STREAMER_SHARE_GROUP" || return 1
@@ -257,6 +269,7 @@ stream_streamer_grade_rows() {
     [ -n "$want" ] && [ "$(cat "$home/$path" 2>/dev/null)" = "$want" ] && [ "0$(stat -c %a "$home/$path")" = "$mode" ] \
       || bad="$bad ${path#.config/}"
   done < <(stream_streamer_files "$home")
+  [ ! -e "$home/$STREAMER_TRIAL" ] || bad="$bad ${STREAMER_TRIAL##*/} is still there"
   cmp -s "$fs/usr/local/bin/stream-program" "${root%/}/scripts/stream-program.sh" || bad="$bad stream-program"
   got="$(_stream_streamer_missing_packages | tr '\n' ' ')"
   [ -z "$got" ] || bad="$bad packages: ${got% }"
@@ -292,9 +305,19 @@ print(d["state"], d["version"], d["health"], " ".join("; ".join(d["problems"]).s
   else ok "(streamer-live) v${ver} makes the broadcast, no problem told"; fi
 }
 
+# stream_streamer_rate_grade OUTPUTS_JSON BITS -> one row: the running engine writes the picture at the rate of the facts (issue 1794)
+stream_streamer_rate_grade() {
+  local got want="${2-}"
+  got="$(printf '%s' "${1-}" | python3 -c 'import json, sys; print(json.load(sys.stdin)["encoding"]["picture"]["kbit"])' 2>/dev/null)" || got=""
+  if [ -z "$got" ]; then bad "(streamer-rate) no rate on http://127.0.0.1:8785/api/v1/outputs -- stream-program status"
+  elif [ "$want" = none ]; then ok "(streamer-rate) its picture has ${got} kbit/s, its own"
+  elif [ "${got}000" = "$want" ]; then ok "(streamer-rate) its picture has ${got} kbit/s"
+  else bad "(streamer-rate) its picture has ${got} kbit/s, the fact says ${want%000} -- re-run setup-strih.sh step 16p"; fi
+}
+
 stream_streamer_grade_report() {
   local s d
   while IFS='|' read -r s d; do
     case "$s" in OK) ok "$d" ;; NOTE) note "$d" ;; *) bad "$d" ;; esac
-  done < <(stream_streamer_grade_rows "$@")
+  done < <(stream_streamer_grade_rows "$@"; mediabox_install_grade_row "$1" "$(strih_box_loaded_name)"; nstack_grade_row "$1")   # issue 1791
 }

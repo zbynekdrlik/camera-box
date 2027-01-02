@@ -514,6 +514,36 @@ jobs:
       - name: Shellcheck (warning severity, binary gate)
         run: shellcheck -S warning scripts/*.sh scripts/lib/*.sh
 
+  candidate:
+    name: Offer the bundle of this merge (post-merge, main only)
+    # issue 1791: strih-snv and stream-snv install the pinned versions themselves from the prerelease `candidate`, so
+    # the release test measures what this merge pins. Every merge replaces it; `releases/latest` never names it.
+    needs: [lint, test, build, security, shellcheck]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      # the machine service has no release of its own: the bundle carries what this run built
+      - name: Download mediabox-status (this run's build job)
+        uses: actions/download-artifact@v4
+        with:
+          name: mediabox-status-linux-amd64
+          path: dist-status
+
+      - name: Build it and put it in place
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          bash scripts/mediabox-box-bundle.sh dist-box dist-status/mediabox-status
+          gh release view candidate >/dev/null 2>&1 \
+            || gh release create candidate --prerelease --target "$GITHUB_SHA" --title "candidate" \
+                 --notes "The bundle of the newest merge, before its release test. No release: see the versions."
+          gh release upload candidate dist-box/* --clobber
+
   deploy-fleet:
     name: Deploy to camera fleet (post-merge, main only)
     # #1136: automatic post-merge fleet deploy — closes the hole where a merged fix sat in main
@@ -533,7 +563,7 @@ jobs:
     # deploy-set.sh / camera-set.sh — a shell bug here can brick a box). A RED in any of these must
     # NOT auto-deploy to prod cameras. (coverage/mutants/python-tests/windows-probe/drift-guard are
     # deliberately excluded — they don't bear on the Linux binary or the deploy shell.)
-    needs: [lint, test, build, security, shellcheck]
+    needs: [lint, test, build, security, shellcheck, candidate]
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: [self-hosted, linux, camera-lan]
     # One deploy to the cameras at a time. cancel-in-progress:false = queue, never cancel.
@@ -605,9 +635,12 @@ jobs:
         run: bash scripts/rig-lease-release.sh
 
       # issue 1754: a pin that is not installed ends here in seconds, before the test takes the rig for it. Install it,
-      # then start the failed jobs again.
+      # then start the failed jobs again. issue 1791: strih-snv and stream-snv install vswitcher and streamer themselves:
+      # they look every 15 min, fetch at a limited rate, and one switch with its way back takes at most 15 min. A camera
+      # changes one program in a run: vcapture, the intercom, the tally light and the relay take four, about 22 min each;
+      # strih-snv has three (vswitcher, the intercom's hub, the tally). The machine service comes last and is not waited for.
       - name: Every pin of this release runs at SNV
-        run: python3 scripts/release_test_gate.py ready
+        run: python3 scripts/release_test_gate.py ready --commit "$GITHUB_SHA" --wait-min 100
 
       # The cameras of another venue (Poprad) are never deployed by a merge: the owner approves every change there
       # first (22.12.2026, issue 1441). By hand: scripts/deploy-fleet.sh --binary <vcapture> --venue pp

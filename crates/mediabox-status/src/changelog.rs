@@ -151,6 +151,7 @@ mod tests {
             switchable: false,
             network: Default::default(),
             services,
+            update: None,
         }
     }
 

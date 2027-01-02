@@ -2,7 +2,8 @@
 """issue 1642 -- a release waits for the release test of the rig, which dcontroller owns.
 
   release_test_gate.py start --caller mediabox@X.Y.Z          the one step with START_DCONTROLLER_TOKEN; run_id to $GITHUB_OUTPUT
-  release_test_gate.py ready                                  0 when every pin runs at SNV; before the merge, and before the test
+  release_test_gate.py ready [--commit SHA --wait-min N]      0 when every pin runs at SNV; before the merge, and before the test;
+                                                              it waits while a computer brings itself to the bundle of SHA (issue 1791)
   release_test_gate.py measure --caller .. --run-id N --out D  wait for it and judge its report; 0 only for a proven pass
 
 Contract: dcontroller's rig/README.md, "For a release of another project". The test measures what RUNS on the rig, so a
@@ -20,35 +21,18 @@ from pathlib import Path
 
 import camera_active_default
 import mediabox_manifest
+from mediabox_wanted import PINS, pins  # noqa: F401  the one table of what pins what
 
 RIG = "zbynekdrlik/dcontroller"
 VENUE = "snv"
 WAIT_MIN = 120          # how long the test waits for a free rig; with YouTube it takes about 50 min more
 SCRIPTS = Path(__file__).resolve().parent
-# the name in the report's step `versions` -> the file and the key that pin it
-PINS = {
-    "vcapture": ("capture-release.pin", "CAPTURE_RELEASE_TAG"),
-    "bkshading-relay": ("shading-release-rest.pin", "SHADING_RELEASE_TAG"),
-    "bkshading-service": ("shading-release-rest.pin", "SHADING_RELEASE_TAG"),
-    "cambox-tally": ("tally-release.pin", "TALLY_RELEASE_TAG"),
-    "strih-tally": ("tally-release.pin", "TALLY_RELEASE_TAG"),
-    "intercom-cambox": ("cambox-intercom-release.pin", "INTERCOM_CAMBOX_RELEASE_TAG"),
-    "intercom-hub": ("intercom-vswitcher-release.pin", "INTERCOM_RELEASE_TAG"),
-    "obs": ("obs-release.pin", "OBS_RELEASE_TAG"),
-    "vswitcher": ("vswitcher-release.pin", "VSWITCHER_RELEASE_TAG"),
-}
 # what the test must have read, or the pass says nothing about this release
 MEASURED = ("vcapture", "bkshading-relay", "cambox-tally", "intercom-cambox", "intercom-hub", "obs", "vswitcher")
-
-
-def pins(scripts=SCRIPTS):
-    out = {}
-    for name, (file, key) in PINS.items():
-        m = re.search(rf"^{key}=v?([0-9.]+)$", (scripts / file).read_text(), re.M)
-        if not m:
-            raise ValueError(f"{file} has no {key}")
-        out[name] = m.group(1)
-    return out
+# by scripts/mediabox_install.py, on the computers that say a `last_run`
+SELF_INSTALLED = ("vswitcher", "streamer", "vcapture", "intercom-cambox", "cambox-tally", "bkshading-relay", "intercom-hub",
+                  "strih-tally")
+SILENT_S = 180          # the machine service installs itself too, and while it is changed it does not answer
 
 
 def judge(report, conclusion, want):
@@ -103,8 +87,39 @@ def not_ready(docs, want):
                            for box, doc in docs.items()], want)
 
 
+def still_coming(docs, want, commit):
+    """True when whatever is missing is brought by the computers themselves and none of them has given it up for COMMIT."""
+    seen = set()
+    for doc in docs.values():
+        if not isinstance(doc, dict):
+            return False
+        last = (doc.get("update") or {}).get("last_run")
+        for s in doc.get("services") or []:
+            number = re.search(r"\d+\.\d+\.\d+", s.get("version") or "")
+            if not number:
+                continue
+            seen.add(s["id"])
+            if want.get(s["id"], number[0]) == number[0]:
+                continue
+            if s["id"] not in SELF_INSTALLED or not isinstance(last, dict):
+                return False
+            told = (last.get("programs") or {}).get(s["id"]) or {}
+            if last.get("commit") == commit and told.get("result") in ("none", "back", "broken"):
+                return False
+    return all(name in SELF_INSTALLED for name in MEASURED if name not in seen)     # one that just starts has no version
+
+
 def ready(a):
-    why = not_ready({box: read_box(url) for box, url in snv_boxes().items()}, pins())
+    end, since = time.monotonic() + a.wait_min * 60, {}
+    while True:
+        docs, want = {box: read_box(url) for box, url in snv_boxes().items()}, pins()
+        why, now = not_ready(docs, want), time.monotonic()
+        since = {box: since.get(box, now) for box, doc in docs.items() if doc is None}
+        answer = {box: doc for box, doc in docs.items() if doc is not None}
+        if not why or now >= end or any(now - t > SILENT_S for t in since.values()) or not still_coming(answer, want, a.commit):
+            break
+        print("  waiting for the computers to install themselves: " + "; ".join(why), flush=True)
+        time.sleep(a.poll_s)
     for line in why:
         print(f"  {line}")
     print("::error::the release test could only be refused" if why else "every pin of this release runs at SNV")
@@ -181,7 +196,11 @@ def main(argv=None):
     sub = ap.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("start")
     s.set_defaults(fn=start)
-    sub.add_parser("ready").set_defaults(fn=ready)
+    r = sub.add_parser("ready")
+    r.add_argument("--commit", help="the merge whose bundle the computers install")
+    r.add_argument("--wait-min", type=float, default=0)
+    r.add_argument("--poll-s", type=float, default=30)
+    r.set_defaults(fn=ready)
     m = sub.add_parser("measure")
     m.add_argument("--run-id", type=int, required=True)
     m.add_argument("--out", required=True)

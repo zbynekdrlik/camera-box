@@ -29,6 +29,7 @@ scripts/dstack-leg-filter.pin
 scripts/dstack-nic-standard.pin
 scripts/dtray-release.pin
 scripts/e2e_measurement_pins.py
+scripts/github-known-hosts
 scripts/imag-host.sh
 scripts/imag_latency_enforce.py
 scripts/imag_record_encoder.py
@@ -87,6 +88,7 @@ scripts/lib/interkom-audio.sh
 scripts/lib/log-bound.sh
 scripts/lib/log-diet.sh
 scripts/lib/mediabox-dsync.sh
+scripts/lib/mediabox-install.sh
 scripts/lib/mediabox-net.sh
 scripts/lib/mediabox-status.sh
 scripts/lib/mgmt-liveness.sh
@@ -94,6 +96,7 @@ scripts/lib/ndi-alive.sh
 scripts/lib/ndi-discovery.sh
 scripts/lib/ndi-provision.sh
 scripts/lib/nic-standard.sh
+scripts/lib/nstack-release.sh
 scripts/lib/obs-box-background.sh
 scripts/lib/obs-box-write.sh
 scripts/lib/obs-fleet.sh
@@ -164,6 +167,7 @@ scripts/mediabox-boxes/strih-pp.env
 scripts/mediabox-boxes/strih-snv.env
 scripts/mediabox-dante-filter.sh
 scripts/mediabox-dante-lease.py
+scripts/mediabox-install-boxes.txt
 scripts/mediabox-net.sh
 scripts/mediabox-services/bkshading-relay.env
 scripts/mediabox-services/bkshading-service.env
@@ -174,14 +178,18 @@ scripts/mediabox-services/intercom-cambox.env
 scripts/mediabox-services/intercom-hub.env
 scripts/mediabox-services/mediabox-status.env
 scripts/mediabox-services/obs.env
+scripts/mediabox-services/smixer.env
 scripts/mediabox-services/streamer.env
 scripts/mediabox-services/strih-tally.env
 scripts/mediabox-services/vcapture.env
 scripts/mediabox-services/vdisplay.env
 scripts/mediabox-services/vswitcher.env
+scripts/mediabox-update.sh
+scripts/mediabox_install.py
 scripts/mediabox_manifest.py
 scripts/mediabox_status_grade.py
 scripts/ndi-discovery/ndi-config.v1.json
+scripts/nstack-release.pin
 scripts/obs-release.pin
 scripts/obs_box_stream_profile.py
 scripts/obs_fleet_table.py
@@ -235,8 +243,12 @@ systemd/dcontroller-panel-app.service
 systemd/dsync-tray.service
 systemd/dtray.service
 systemd/intercom-tray.service
+systemd/mediabox-install.service
+systemd/mediabox-install.timer
 systemd/mediabox-status.service
 systemd/mediabox-status.sysusers
+systemd/mediabox-update.service
+systemd/mediabox-update.timer
 systemd/power-cut.service
 systemd/program-audio-sampler.strih-snv.service
 systemd/rig-awake.service

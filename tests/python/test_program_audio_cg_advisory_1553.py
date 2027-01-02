@@ -305,7 +305,7 @@ def test_the_fetch_reads_the_mixer_without_a_token(monkeypatch):
 
     monkeypatch.setattr(adv.urllib.request, "urlopen", urlopen)
     assert adv.fetch_mbc_proof(adv.URL_DEFAULT) == PROOF
-    assert seen == {"auth": None, "url": "http://mbc.lan:8490/api/status", "timeout": adv.MBC_PROOF_TIMEOUT_S}
+    assert seen == {"auth": None, "url": "http://stream-snv.lan:8490/api/status", "timeout": adv.MBC_PROOF_TIMEOUT_S}
 
 
 def test_a_failed_fetch_is_unreadable(monkeypatch):

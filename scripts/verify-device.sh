@@ -254,6 +254,8 @@
 #   (bg) who drives the HDMI (vstack issue 51) -- HARD FAIL: a camera that does not declare vdisplay carries
 #       none of it; one that does runs the pinned build on its housekeeping cores, shows one NDI source, and
 #       its running camera-box has no preview (scripts/lib/display-owner.sh: one owner per box).
+#   (bk) the self-install (issue 1791) -- HARD FAIL on a camera of scripts/mediabox-install-boxes.txt
+#   (bl) our own NDI library (issue 1791) -- HARD FAIL: /usr/lib/nstack/libnstack.so is the one of scripts/nstack-release.pin
 #   (bh) the autofocus service (issue 1634) -- HARD FAIL on a camera scripts/autofocus-release.pin names
 #       (no row on any other): binary + unit are the pin's by sha256, enabled + active, its on/off on the
 #       persistent partition, and :8797/api/status names the pinned version. Its on/off is only shown.
@@ -371,6 +373,10 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/lib/cambox-intercom.sh"  # cambox_intercom_mode/_gather_remote_snippet/_verdict -- the (bc) check (issue 1566)
 # shellcheck source=scripts/lib/cambox-intercom-release.sh
 . "$HERE/lib/cambox-intercom-release.sh"  # cambox_intercom_test_note -- (bc) names a TEST build (issue 1566)
+# shellcheck source=scripts/lib/nstack-release.sh
+. "$HERE/lib/nstack-release.sh"  # nstack_grade_row -- the (bl) check (issue 1791)
+# shellcheck source=scripts/lib/mediabox-install.sh
+. "$HERE/lib/mediabox-install.sh"  # mediabox_install_gather_snippet / _grade_row -- the (bk) check (issue 1791)
 # shellcheck source=scripts/lib/mediabox-status.sh
 . "$HERE/lib/mediabox-status.sh"  # mediabox_status_gather_snippet / _rows -- the (bf) check (issue 1602)
 # shellcheck source=scripts/lib/vdisplay-cambox.sh
@@ -1144,6 +1150,9 @@ Checks:
       it does, the pinned build, its cores and config, and a camera-box without its preview
   (bh) the autofocus service (issue 1634), only on the cameras of scripts/autofocus-release.pin: the pinned
       binary + unit, enabled + active, :8797/api/status names the pinned version (its on/off is shown)
+  (bk) the self-install (issue 1791), only on the cameras of scripts/mediabox-install-boxes.txt: the
+      program, its units and its settings are this tree's, the timer is enabled and runs
+  (bl) our own NDI library (issue 1791): /usr/lib/nstack/libnstack.so is the one of scripts/nstack-release.pin
   (bi) the CPU weights (issue 1629): system.slice 1000, user.slice 100, vcapture.service 10000 in the
       live cgroups, and both cpu-weight.conf drop-ins on disk
   (aw) fleet kernel line (issue 1446): linux-lowlatency-hwe-24.04 installed (held reads installed),
@@ -2145,6 +2154,28 @@ else
     *) fail "machine service: $bf_text -- scripts/mediabox-status-deploy.sh --apply --box $CAMERA_NAME (issue 1602)" ;;
     esac
   done <<<"$BF_ROWS"
+fi
+
+# (bk) the self-install (issue 1791) -- HARD FAIL on a camera of scripts/mediabox-install-boxes.txt ------
+bkrc=0
+BK_BLOCK="$(ssh_box "$(mediabox_install_gather_snippet)")" || bkrc=$?
+if [ "$bkrc" -ne 0 ] || [ -z "$BK_BLOCK" ]; then
+  fail "could not read the self-install (ssh rc=$bkrc, issue 1791)"
+else
+  BK_ROW="$(mediabox_install_grade_row "$HERE/.." "$CAMERA_NAME" "$BK_BLOCK")"
+  case "$BK_ROW" in
+  OK\|*) ok "${BK_ROW#*|}" ;;
+  NOTE\|*) warn "${BK_ROW#*|}" ;;
+  *) fail "${BK_ROW#*|} (issue 1791)" ;;
+  esac
+fi
+
+# (bl) our own NDI library (issue 1791) -- HARD FAIL -----------------------------------------------------
+if BL_SHA="$(ssh_box "sha256sum $NSTACK_LIB 2>/dev/null | cut -d' ' -f1")"; then
+  BL_ROW="$(nstack_grade_row "$HERE/.." "$BL_SHA")"
+  case "$BL_ROW" in OK\|*) ok "${BL_ROW#*|}" ;; *) fail "${BL_ROW#*|} (issue 1791)" ;; esac
+else
+  fail "could not read $NSTACK_LIB (ssh, issue 1791)"
 fi
 
 # (bd) dstack's NIC standard (issue 1577) -- HARD FAIL -------------------------------------------------

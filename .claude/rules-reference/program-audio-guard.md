@@ -334,7 +334,7 @@ Goal: SongPlayer no longer needs blanking for YouTube/FB tests. `scripts/program
   the stream box's fact file (`PROGRAM_AUDIO_STREAM_BOX`, default stream-snv -> `mbc`), never a literal.
   Read every 15 s, valid 45 s (`TREE_INTERVAL_S` / `TREE_MAX_AGE_S`). An answer is as old as its
   read's START (a slow read never looks fresh).
-- **(b) the mbc proof**: smixer's `GET http://mbc.lan:8490/api/status` (issue 1720; LAN, no token). Holds when
+- **(b) the mbc proof**: smixer's `GET http://stream-snv.lan:8490/api/status` (issue 1720; LAN, no token). Holds when
   `heard` == `["hand1sync"]`: the strips that can be heard in the stream. A closed strip stays in it until its
   sound has left (up to 1 s, smixer 0.24.1), so ask again for ~2 s after a mute. No `heard` = the mixer does not
   run = unreadable; an empty list = nothing is heard = not the proof. Read every 15 s, valid 45 s.

@@ -1,0 +1,18 @@
+[Unit]
+Description=mediabox-install - install the pinned versions of this computer's programs, and go back when one is not well (issue 1791)
+Documentation=https://github.com/zbynekdrlik/mediabox/issues/1791
+After=network-online.target
+Wants=network-online.target
+
+# What it starts runs in the user's own units, so these limits hold for the download, the unpacking and the checks only.
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/mediabox-install
+# a download of up to 15 min, then there and back; a run that is cut off is undone by the next one
+TimeoutStartSec=45min
+RuntimeDirectory=mediabox-install
+RuntimeDirectoryPreserve=yes
+Nice=19
+CPUWeight=20
+IOSchedulingClass=idle
+SyslogIdentifier=mediabox-install

@@ -198,7 +198,8 @@ def test_the_relay_deploy_guard_never_reads_one_box_without_the_other_row(tmp_pa
     fake_bin = tmp_path / "bkshading-relay"
     fake_bin.write_bytes(b"RELAYBINARYCONTENT")
     args = ["--host", "192.0.2.61", "--binary", str(fake_bin)]
-    env, log = relay._rig_env(str(tmp_path), relay._local_sha(str(fake_bin)))
+    (tmp_path / "box").mkdir()
+    env, log = relay._rig_env(str(tmp_path / "box"), relay._local_sha(str(fake_bin)))
     env.update(relay.pin_for_args(args))
     env["OBS_FLEET"] = fleet
     r = _run(tmp_path, ["bash", SCRIPTS / "bkshading-deploy-relay.sh", *args], env)

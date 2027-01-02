@@ -21,7 +21,7 @@ def _report(**over):
     p = gate.pins()
     doc = {"kind": "release", "venue": "snv", "youtube": True, "verdict": "pass", "steps": [
         {"step": "versions", "ok": True, "lines": [
-            f"cam2: bkshading-relay {p['bkshading-relay']}, cambox-tally {p['cambox-tally']}, dsync 2.0.1, vcapture {p['vcapture']}+g192f9c78eb",
+            f"cam2: bkshading-relay {p['bkshading-relay']}, cambox-tally {p['cambox-tally']}, dsync 2.0.4, vcapture {p['vcapture']}+g192f9c78eb",
             f"cam3: intercom-cambox {p['intercom-cambox']}, vcapture {p['vcapture']}+g192f9c78eb",
             f"strih: intercom-hub {p['intercom-hub']}, obs v{p['obs']}, vswitcher {p['vswitcher']}"]},
         {"step": "video", "ok": True, "lines": ["w01-CAM2: 0 pictures twice, 0 missing"]}]}
@@ -140,6 +140,81 @@ def test_a_box_that_does_not_answer_is_not_ready():
     assert gate.not_ready(docs, gate.pins()) == ["stream-snv does not tell its versions"]
 
 
+COMMIT = "a" * 40
+
+
+def _old_vswitcher(last=None, **over):
+    docs = _boxes(vswitcher="1.0.0", **over)
+    if last is not None:
+        docs["strih-snv"]["update"] = {"last_run": last}
+    return docs
+
+
+@pytest.mark.parametrize("last", [
+    {"commit": "b" * 40, "programs": {"vswitcher": {"result": "none"}}},           # it has not seen this merge yet
+    {"commit": COMMIT, "programs": {"vswitcher": {"result": "waits"}}},            # the computer is not free
+    {"error": "no bundle", "programs": {}},
+])
+def test_a_computer_that_installs_itself_is_waited_for(last):
+    assert gate.still_coming(_old_vswitcher(last), gate.pins(), COMMIT)
+
+
+@pytest.mark.parametrize("docs", [
+    _old_vswitcher(),                                                               # installed by hand
+    _old_vswitcher({"commit": COMMIT, "programs": {"vswitcher": {"result": "back"}}}),
+    _old_vswitcher({"commit": COMMIT, "programs": {"vswitcher": {"result": "broken"}}}),
+    _old_vswitcher({"commit": COMMIT, "programs": {"vswitcher": {"result": "none"}}}),
+    _old_vswitcher({"commit": "b" * 40, "programs": {}}, obs="1.2.2"),              # nobody brings OBS
+    {**_old_vswitcher({"programs": {}}), "cam2": None},
+])
+def test_what_nobody_brings_is_not_waited_for(docs):
+    assert not gate.still_coming(docs, gate.pins(), COMMIT)
+
+
+@pytest.mark.parametrize("program", ["vcapture", "intercom-cambox", "cambox-tally", "bkshading-relay"])
+def test_a_camera_brings_its_programs_itself(program):
+    docs = _boxes(**{program: "1.0.0"})
+    for cam in (d for name, d in docs.items() if name.startswith("cam")):
+        cam["update"] = {"last_run": {"commit": COMMIT, "programs": {program: {"result": "waits"}}}}
+    assert gate.still_coming(docs, gate.pins(), COMMIT)
+
+
+def test_a_program_that_just_restarts_is_waited_for_and_then_it_is_ready(monkeypatch, capsys):
+    starting = _old_vswitcher({"commit": COMMIT, "programs": {}})
+    starting["strih-snv"]["services"][1]["version"] = None
+    rounds = [_old_vswitcher({"programs": {}}), starting, _boxes()]
+    monkeypatch.setattr(gate, "snv_boxes", lambda: {b: b for b in _boxes()})
+    monkeypatch.setattr(gate, "read_box", lambda box: rounds[0][box])
+    monkeypatch.setattr(gate.time, "sleep", lambda s: rounds.pop(0))
+    assert gate.main(["ready", "--commit", COMMIT, "--wait-min", "1"]) == 0
+    assert len(rounds) == 1 and "every pin of this release runs" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("silent_s,rc", [(180, 0), (-1, 1)])
+def test_a_machine_service_that_replaces_itself_is_waited_for_a_moment(monkeypatch, silent_s, rc):
+    coming = _old_vswitcher({"programs": {}})
+    rounds = [coming, {**coming, "strih-snv": None}, {**_boxes(), "cam2": None}, _boxes()]
+    monkeypatch.setattr(gate, "SILENT_S", silent_s)
+    monkeypatch.setattr(gate, "snv_boxes", lambda: {b: b for b in _boxes()})
+    monkeypatch.setattr(gate, "read_box", lambda box: rounds[0][box])
+    monkeypatch.setattr(gate.time, "sleep", lambda s: rounds.pop(0))
+    assert gate.main(["ready", "--commit", COMMIT, "--wait-min", "1"]) == rc
+
+
+def test_the_strih_brings_the_hub_of_the_intercom_itself():
+    docs = _boxes(**{"intercom-hub": "1.0.0"})
+    docs["strih-snv"]["update"] = {"last_run": {"commit": COMMIT, "programs": {"intercom-hub": {"result": "waits"}}}}
+    assert gate.still_coming(docs, gate.pins(), COMMIT)
+
+
+def test_by_hand_it_does_not_wait(monkeypatch):
+    docs = _old_vswitcher({"programs": {}})
+    monkeypatch.setattr(gate, "snv_boxes", lambda: {b: b for b in docs})
+    monkeypatch.setattr(gate, "read_box", docs.get)
+    monkeypatch.setattr(gate.time, "sleep", lambda s: pytest.fail("it waited"))
+    assert gate.main(["ready"]) == 1
+
+
 def test_it_reads_the_two_pcs_and_the_active_cameras_of_snv(monkeypatch):
     monkeypatch.setenv("CAMERA_ACTIVE_SET", "cam2 cam5")
     assert sorted(gate.snv_boxes()) == ["cam2", "cam5", "stream-snv", "strih-snv"]
@@ -149,7 +224,8 @@ def test_it_reads_the_two_pcs_and_the_active_cameras_of_snv(monkeypatch):
 def test_the_deploy_checks_the_pins_so_a_test_is_not_asked_for_in_vain():
     jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
     last = jobs["deploy-fleet"]["steps"][-1]
-    assert last["run"] == "python3 scripts/release_test_gate.py ready"
+    assert last["run"] == 'python3 scripts/release_test_gate.py ready --commit "$GITHUB_SHA" --wait-min 100'
+    assert "candidate" in jobs["deploy-fleet"]["needs"], "nothing to wait for before the bundle is offered"
     assert "if" not in last and "continue-on-error" not in last
 
 

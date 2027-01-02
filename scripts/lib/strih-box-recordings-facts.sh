@@ -50,3 +50,13 @@ _strih_box_vswitcher_screens_ok() {
   echo "strih-box $1: STRIH_VSWITCHER_SCREEN_MODES '$4' must be CONNECTOR=WxH@Hz ... or none, and none on the stream role (issue 1760)" >&2
   return 1
 }
+
+# _strih_box_streamer_bits_ok NAME ROLE BITS -> rc 0 for the rate of streamer's picture, bits a second (issue 1794):
+# 5000000..80000000, or none = the engine's own; none on the strih role, which has no streamer.
+_strih_box_streamer_bits_ok() {
+  local LC_ALL=C
+  if [ "$3" = none ]; then return 0; fi
+  if [ "$2" = stream ] && [[ "$3" =~ ^[123456789][0123456789]{6,7}$ ]] && [ "$3" -ge 5000000 ] && [ "$3" -le 80000000 ]; then return 0; fi
+  echo "strih-box $1: STRIH_STREAMER_PICTURE_BITS '$3' must be 5000000..80000000 or none, and none on the strih role (issue 1794)" >&2
+  return 1
+}

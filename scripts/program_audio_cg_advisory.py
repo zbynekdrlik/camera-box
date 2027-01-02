@@ -51,7 +51,7 @@ import dantesync_fleet as dsf  # noqa: E402  (the fact-file parser)
 import obs_fleet_table as oft  # noqa: E402
 
 URL_ENV = "PROGRAM_AUDIO_SMIXER_URL"
-URL_DEFAULT = "http://mbc.lan:8490/api/status"
+URL_DEFAULT = "http://stream-snv.lan:8490/api/status"
 HAND1_SYNC = "hand1sync"  # smixer's id of the strip
 STREAM_BOX_ENV = "PROGRAM_AUDIO_STREAM_BOX"
 STREAM_PASSWORD_ENV = "PROGRAM_AUDIO_STREAM_OBS_PASSWORD"

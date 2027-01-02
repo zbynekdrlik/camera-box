@@ -435,3 +435,13 @@ def test_the_power_limit_of_a_box_is_a_sane_number(watts, ok):  # issue 1753
                         str(REPO / "scripts/lib/strih-box-recordings-facts.sh"), watts], capture_output=True, text=True)
     assert (r.returncode == 0) is ok
     assert ok or "STRIH_POWER_LIMIT_W" in r.stderr
+
+
+@pytest.mark.parametrize("role,bits,ok", [("stream", "none", True), ("stream", "42000000", True), ("stream", "5000000", True), ("stream", "80000000", True),
+                                          ("stream", "4999999", False), ("stream", "80000001", False), ("stream", "", False), ("stream", "42M", False),
+                                          ("strih", "none", True), ("strih", "42000000", False)])
+def test_the_rate_of_the_broadcast_is_a_sane_number_on_a_stream_computer(role, bits, ok):  # issue 1794
+    r = subprocess.run(["bash", "-c", '. "$1"; _strih_box_streamer_bits_ok box "$2" "$3"', "t",
+                        str(REPO / "scripts/lib/strih-box-recordings-facts.sh"), role, bits], capture_output=True, text=True)
+    assert (r.returncode == 0) is ok
+    assert ok or "STRIH_STREAMER_PICTURE_BITS" in r.stderr

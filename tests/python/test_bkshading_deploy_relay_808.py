@@ -11,37 +11,37 @@ provisioning) could NOT be verified on the live rig because:
 
 This milestone closes both halves: the CI jobs now release-build + upload the relay/service binaries
 (`bkshading-linux-amd64`, `bkshading-windows-amd64`), and `scripts/bkshading-deploy-relay.sh`
-(+ pure lib `scripts/lib/bkshading-deploy-runtime.sh`) deploys the CI-built relay to a cambox with
-the deploy-fleet remount-rw -> scp -> sha256 byte-verify -> remount-ro cycle, ENABLE-ONLY (never
-starts the service — reboot / the post-reboot verify brings it live, per provisioning-scripts.md).
+(+ lib `scripts/lib/bkshading-deploy-runtime.sh`) deploys the CI-built relay to a cambox. Since issue 1791 the
+swap is ONE program that runs on the box: the fake ssh RUNS it there (ro_window_fakes_1407.make_box).
 
 These stdlib-only + pyyaml structural/behavioural tests run in the `python-tests` CI job (no Rust
 toolchain, no root, no real ssh/scp/gh — the impure ops are overridden to fakes into a temp root):
  - the deploy script + lib parse (`bash -n`);
- - the pure lib decisions (artifact name, relay bin name, ENABLE-ONLY should-start=no, sha match);
+ - the pure lib decisions (sha match, the root mode);
  - the CI `bkshading` / `bkshading-windows` jobs release-build + upload the deployable binaries,
    with NO `continue-on-error` added;
  - a `--dry-run` prints the correct plan and touches nothing;
- - a fake `--binary` deploy runs remount-rw -> scp(/usr/local/bin/bkshading-relay) -> remount-ro
-   and NEVER `systemctl start`/`restart` (the enable-only safety invariant);
+ - a fake `--binary` deploy runs scp -> remount-rw -> mv -> remount-ro and never starts a relay that
+   was stopped;
  - a sha256 mismatch fails; a missing --host fails with usage;
  - the deploy tool AGREES with `bkshading-relay-runtime.sh` on the relay bin path;
  - Bluetooth appears NOWHERE (owner hard rule).
 Runnable directly (`python3 tests/python/test_bkshading_deploy_relay_808.py`) or under pytest.
 """
 import os
+import pathlib
 import re
+import shutil
 import stat
 import subprocess
 import sys
 import tempfile
 import time
 
-import yaml
-
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.normpath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from ro_window_fakes_1407 import _LOGGED_NOOP, _write_stub, make_box  # noqa: E402
 from shading_release_fake_1487 import pin_for_args  # noqa: E402
 
 SCRIPT = os.path.join(REPO, "scripts", "bkshading-deploy-relay.sh")
@@ -87,12 +87,6 @@ def test_deploy_script_is_executable():
 # ---------------------------------------------------------------------------------------------
 # pure lib decisions
 # ---------------------------------------------------------------------------------------------
-def test_should_start_is_never_yes_enable_only_invariant():
-    # ENABLE-ONLY: a relay binary deploy NEVER starts the service. This pure predicate is the single
-    # source of truth; pinning it to "no" makes a future accidental start a RED test.
-    assert _bash("bkshading_deploy_should_start") == "no"
-
-
 def test_sha_match_decision():
     assert _bash('bkshading_deploy_sha_match abc123 abc123') == "match"
     assert _bash('bkshading_deploy_sha_match abc123 def456') == "mismatch"
@@ -150,50 +144,45 @@ def _write_fake(path, body):
     os.chmod(path, os.stat(path).st_mode | stat.S_IEXEC | stat.S_IXGRP | stat.S_IXOTH)
 
 
-def _fake_deploy_env(tmp, remote_sha, root_opts="ro,relatime"):
-    """Fake ssh/scp that log argv; ssh's sha256sum echoes remote_sha. Returns (env, logfile).
-
-    The fake box answers the root-mode read (`findmnt -no OPTIONS /`) with `root_opts`: a cambox root
-    is read-only (issue 808 slice B: the deploy remounts only when the target's own root is ro).
-
-    Built with sentinel replacement (not %-formatting) so the literal bash ``%s`` printf specs never
-    collide with Python string interpolation.
-    """
-    log = os.path.join(tmp, "calls.log")
-    # Fake ssh: log the command; if it's a sha256sum, print the injected sha for the relay path.
-    fake_ssh = os.path.join(tmp, "fake-ssh")
-    # The real remote command is `sha256sum <path> | awk '{print $1}'`, so a faithful fake returns
-    # ONLY the sha (the awk'd first field), not the raw `sha256sum` "<sha>  <path>" line. The
-    # `test -x … && echo yes` exec-bit probe is faked as "yes" (a deployed binary is executable).
-    ssh_body = (
-        "#!/usr/bin/env bash\n"
-        'printf "SSH %s\\n" "$*" >> "__LOG__"\n'
-        'cmd="${!#}"\n'
-        "case \"$cmd\" in\n"
-        # issue 808: the deploy reads the relay state first and refuses on an unreadable read, so
-        # the fake box answers it like a real one whose relay is stopped.
-        '  *"uname -n"*) printf "cam9\\n" ;;\n'  # issue 1452: the box names itself (a default-pin box)
-        '  *"is-active"*) printf "inactive\\n" ;;\n'
-        '  *"findmnt"*) printf "__ROOT__\\n" ;;\n'
-        '  *sha256sum*) printf "__SHA__\\n" ;;\n'
-        '  *"test -x"*) printf "yes\\n" ;;\n'
-        "  *) : ;;\n"
-        "esac\n"
-        "exit 0\n"
-    ).replace("__LOG__", log).replace("__SHA__", remote_sha).replace("__ROOT__", root_opts)
-    _write_fake(fake_ssh, ssh_body)
-    # Fake scp: log argv (the last non-flag arg is the remote target root@host:/path).
-    fake_scp = os.path.join(tmp, "fake-scp")
-    scp_body = (
-        "#!/usr/bin/env bash\n"
-        'printf "SCP %s\\n" "$*" >> "__LOG__"\n'
-        "exit 0\n"
-    ).replace("__LOG__", log)
-    _write_fake(fake_scp, scp_body)
+def _fake_deploy_env(tmp, remote_sha, root="ro", was="inactive"):
+    """A fake box with an old relay in state WAS, and the ssh/scp that reach it: ssh RUNS the remote text there, scp
+    copies the file, or other bytes when REMOTE_SHA is not the file's. Returns (env, log); the log has the SSH and SCP
+    calls and every tool the box ran, each with the root mode at that moment."""
+    box = make_box(pathlib.Path(tmp), root=root)
+    log, disk = str(box["state"] / "log"), box["state"] / "fs"
+    for place in ("usr/local/bin", "dev/shm", "run"):
+        (disk / place).mkdir(parents=True)
+    (disk / "usr/local/bin/bkshading-relay").write_text("OLD RELAY")
+    if was != "inactive":
+        for name in ("active", "reads"):
+            (box["state"] / f"{name}-bkshading-relay.service").write_text(was)
+    for tool in ("mkdir", "tee", "hostname"):
+        (box["stub"] / tool).symlink_to(shutil.which(tool, path="/usr/bin:/bin"))
+    for tool in ("networkctl", "ip"):
+        _write_stub(box["stub"], tool, _LOGGED_NOOP)
+    for tool in ("mv", "rm", "chmod"):
+        (box["stub"] / tool).unlink()
+        _write_stub(box["stub"], tool, _LOGGED_NOOP + f"os.execv('/usr/bin/{tool}', sys.argv)\n")
+    fake_ssh, fake_scp = os.path.join(tmp, "fake-ssh"), os.path.join(tmp, "fake-scp")
+    _write_fake(fake_ssh, f"""#!/usr/bin/env bash
+cmd="${{!#}}"
+case "$cmd" in *_bkr_main*) echo "SSH ${{*: -2:1}} the relay's program" ;; *) echo "SSH $*" ;; esac >> "{log}"
+case "$cmd" in
+  *"uname -n"*) printf "cam9\\n"; exit 0 ;;
+esac
+export PATH="{box["stub"]}" BKSHADING_RELAY_ROOT="{disk}" FAKE_STATE="{box["state"]}"
+exec /bin/bash -c "${{cmd//\\/dev\\/shm\\//{disk}/dev/shm/}}"
+""")
+    _write_fake(fake_scp, f"""#!/usr/bin/env bash
+echo "SCP $*" >> "{log}"
+to="{disk}/${{*: -1}}"; to="${{to/root@*:/}}"
+if [ "$(sha256sum "${{*: -2:1}}" | cut -d' ' -f1)" = "{remote_sha}" ]; then cp "${{*: -2:1}}" "$to"; else echo BROKEN > "$to"; fi
+""")
     env = {
         "BKSHADING_DEPLOY_SSH": fake_ssh,
         "BKSHADING_DEPLOY_SCP": fake_scp,
         "BKSHADING_DEPLOY_SSHPASS_PREFIX": "",  # bypass sshpass -> fakes run bare
+        "BKSHADING_CAMERA_LINK_PATH": str(disk / "etc/05-bkshading-camera.network"),
     }
     # Rig-busy guard hermeticity (2026-09-13 escalation): the deploy now runs a rig-busy PREFLIGHT
     # before the first ssh/scp. Point it at a fake IDLE obs_phase2.py so a fake-deploy test never
@@ -219,22 +208,18 @@ def test_fake_deploy_sequence_and_enable_only():
         r = _run_script(["--host", "10.77.9.201", "--binary", fake_bin], env=env)
         assert r.returncode == 0, "deploy should succeed on matching sha: %s%s" % (r.stdout, r.stderr)
         calls = open(log).read()
-        # Full ro-root swap cycle in order: remount,rw  <  scp  <  byte-verify(sha read)  <  remount,ro.
-        scp_target = "root@10.77.9.201:" + RELAY_BIN_PATH
-        assert "remount,rw /" in calls, "must remount rw before scp"
-        assert "remount,ro /" in calls, "must remount ro after the swap"
-        assert scp_target in calls, "must scp to the relay bin path"
-        assert "sha256sum" in calls, "must byte-verify (remote sha read)"
-        i_rw = calls.index("remount,rw /")
-        i_scp = calls.index(scp_target)
-        i_sha = calls.index("sha256sum")
-        i_ro = calls.index("remount,ro /")
-        assert i_rw < i_scp < i_ro, "swap order must be remount,rw -> scp -> remount,ro"
-        assert i_sha < i_ro, "byte-verify must read the fresh file before remounting ro"
-        # ENABLE-ONLY: NEVER start/restart the service.
-        assert "systemctl start" not in calls, "deploy must never start the service"
-        assert "systemctl restart" not in calls, "deploy must never restart the service"
-        assert "enable --now" not in calls, "deploy must never enable --now the service"
+        # scp into the box's memory, then the whole ro-root swap in order; the box ran the real program.
+        order = ["SCP ", "remount,rw /", "chmod 0755", "mv -f ", "remount,ro /"]
+        assert [calls.index(c) for c in order] == sorted(calls.index(c) for c in order), calls
+        assert "root@10.77.9.201:/dev/shm/bkshading-relay.deploy." in calls, calls
+        assert _relay(tmp).read_bytes() == b"RELAYBINARYCONTENT" and os.access(_relay(tmp), os.X_OK)
+        # never start/restart or enable a relay that did not run
+        assert not re.search(r"systemctl (start|restart|enable)", calls), calls
+        assert not list(_relay(tmp).parent.glob("*.deploy.*")) and not os.listdir(tmp + "/state/fs/dev/shm")
+
+
+def _relay(tmp):
+    return pathlib.Path(tmp) / "state/fs/usr/local/bin/bkshading-relay"
 
 
 # ---------------------------------------------------------------------------------------------
@@ -270,15 +255,15 @@ def test_fake_deploy_to_a_rw_root_never_remounts():
         fake_bin = os.path.join(tmp, "bkshading-relay")
         with open(fake_bin, "wb") as f:
             f.write(b"RELAYBINARYCONTENT")
-        env, log = _fake_deploy_env(tmp, _local_sha(fake_bin), root_opts="rw,relatime")
+        env, log = _fake_deploy_env(tmp, _local_sha(fake_bin), root="rw")
         r = _run_script(["--host", "10.77.9.60", "--binary", fake_bin], env=env)
         assert r.returncode == 0, r.stdout + r.stderr
         calls = open(log).read()
-        assert "findmnt" in calls and ("root@10.77.9.60:" + RELAY_BIN_PATH) in calls, calls
+        assert "findmnt" in calls and _relay(tmp).read_bytes() == b"RELAYBINARYCONTENT", calls
         assert "remount" not in calls, "an rw root is never remounted:\n" + calls
         assert "root back to read-only" not in r.stdout
         # a cambox (the amd64 default) always runs read-only: an rw one is reported loudly
-        assert "WARNING: the root on 10.77.9.60 is read-WRITE" in r.stderr, r.stderr
+        assert "WARNING: the root on 10.77.9.60 was read-WRITE" in r.stderr, r.stderr
 
 
 def test_unreadable_root_refuses_before_touching_the_box():
@@ -287,12 +272,13 @@ def test_unreadable_root_refuses_before_touching_the_box():
             fake_bin = os.path.join(tmp, "bkshading-relay")
             with open(fake_bin, "wb") as f:
                 f.write(b"RELAYBINARYCONTENT")
-            env, log = _fake_deploy_env(tmp, _local_sha(fake_bin), root_opts=opts)
+            env, log = _fake_deploy_env(tmp, _local_sha(fake_bin), root=opts, was="active")
             r = _run_script(["--host", "10.77.9.201", "--binary", fake_bin], env=env)
             assert r.returncode == 1, (opts, r.returncode, r.stdout, r.stderr)
-            assert "could not read the root mount options" in r.stderr, r.stderr
+            assert "could not read the root mount options" in r.stdout, r.stdout
             calls = open(log).read()
-            assert "remount" not in calls and "SCP" not in calls and "systemctl stop" not in calls, calls
+            assert "remount" not in calls and "systemctl stop" not in calls, calls
+            assert _relay(tmp).read_text() == "OLD RELAY" and "nothing was changed" in r.stdout, r.stdout
 
 
 def test_no_remount_flag_is_refused():
@@ -346,7 +332,7 @@ def test_no_bluetooth_anywhere():
 # on the single shared xHCI controller). So the deploy MUST refuse while strih/stream are
 # broadcasting (reusing the SAME shared obs_phase2.py rig-busy-check guard recording-e2e.sh uses),
 # unless an explicit --force-live supervisor override is passed; and it MUST scp to a temp path +
-# atomic `mv` (scp onto a RUNNING relay binary fails ETXTBSY), never directly onto the running exe.
+# atomic `mv` (a write onto a RUNNING relay binary fails ETXTBSY), never directly onto the running exe.
 # ---------------------------------------------------------------------------------------------
 def _write_fake_obs_phase2(dirpath, mode):
     """Write a fake obs_phase2.py answering rig-busy-check + stream-detail.
@@ -380,25 +366,13 @@ def _write_fake_obs_phase2(dirpath, mode):
 
 
 def _rig_env(tmp, remote_sha, obs_mode="idle", scp_fail=False):
-    """Fake ssh/scp/obs_phase2 for the escalation tests. Returns (env, logfile).
-
-    Reuses _fake_deploy_env for the ssh/scp fakes (ssh echoes remote_sha for sha256sum, 'yes' for
-    the exec-bit probe), then adds a fake obs_phase2.py (via BKSHADING_DEPLOY_OBS_PHASE2_DIR) so the
-    shared rig-busy guard is driven deterministically WITHOUT a rig. scp_fail=True makes the fake
-    scp exit non-zero (to exercise the ro-restore + stage-cleanup failure path).
-    """
+    """_fake_deploy_env with a fake obs_phase2.py in OBS_MODE, so the shared rig-busy guard is driven without a rig.
+    scp_fail=True breaks the copy off half-way."""
     env, log = _fake_deploy_env(tmp, remote_sha)
     _write_fake_obs_phase2(tmp, obs_mode)
-    env["BKSHADING_DEPLOY_OBS_PHASE2_DIR"] = tmp
     if scp_fail:
-        fake_scp = os.path.join(tmp, "fake-scp")
-        scp_body = (
-            "#!/usr/bin/env bash\n"
-            'printf "SCP %s\\n" "$*" >> "__LOG__"\n'
-            "exit 7\n"
-        ).replace("__LOG__", log)
-        _write_fake(fake_scp, scp_body)
-        env["BKSHADING_DEPLOY_SCP"] = fake_scp
+        with open(env["BKSHADING_DEPLOY_SCP"], "a") as f:
+            f.write('echo HALF > "$to"; exit 7\n')
     return env, log
 
 
@@ -458,49 +432,17 @@ def test_deploy_proceeds_when_rig_unreadable_fail_open():
         assert "SCP" in calls, "fail-open must proceed with the deploy"
 
 
-def test_deploy_stages_via_temp_then_atomic_mv():
-    # ETXTBSY fix: scp to a temp path in the SAME dir, then atomic `mv -f` over the running binary —
-    # never scp directly onto the running executable.
+def test_a_copy_that_breaks_changes_nothing_on_the_box():
     with tempfile.TemporaryDirectory() as tmp:
         fake_bin = os.path.join(tmp, "bkshading-relay")
         with open(fake_bin, "wb") as f:
             f.write(b"RELAYBINARYCONTENT")
-        env, log = _rig_env(tmp, _local_sha(fake_bin), obs_mode="idle")
+        env, log = _rig_env(tmp, _local_sha(fake_bin), scp_fail=True)
         r = _run_script(["--host", "10.77.9.201", "--binary", fake_bin], env=env)
-        assert r.returncode == 0, "an idle rig deploy should succeed: %s%s" % (r.stdout, r.stderr)
+        assert r.returncode == 1 and "nothing changed on the box" in r.stderr, r.stdout + r.stderr
         calls = open(log).read()
-        stage_prefix = RELAY_BIN_PATH + ".deploy."
-        # scp must target a STAGING path (dest + .deploy.<pid>), never the running binary directly.
-        scp_lines = [ln for ln in calls.splitlines() if ln.startswith("SCP ")]
-        assert scp_lines, "expected an scp call"
-        assert any(stage_prefix in ln for ln in scp_lines), \
-            "scp must target a staged temp path (%s...), got: %s" % (stage_prefix, scp_lines)
-        # then an atomic mv of the stage over the real dest.
-        assert "mv -f " in calls, "must atomic-mv the staged binary over the running one"
-        assert stage_prefix in calls and RELAY_BIN_PATH + " " in (calls + " "), \
-            "the mv must move the stage onto the real relay path"
-        # ordering: scp(stage) < mv < byte-verify(sha read) < remount,ro.
-        i_scp = calls.index(stage_prefix)
-        i_mv = calls.index("mv -f ")
-        i_ro = calls.index("remount,ro /")
-        assert i_scp < i_mv < i_ro, "order must be scp(stage) -> mv -> remount,ro"
-
-
-def test_ro_root_restored_and_stage_cleaned_on_scp_failure():
-    # An scp failure must still ALWAYS restore the read-only root AND clean up the staged temp file
-    # (never leave a half-written .deploy.<pid> behind on the appliance).
-    with tempfile.TemporaryDirectory() as tmp:
-        fake_bin = os.path.join(tmp, "bkshading-relay")
-        with open(fake_bin, "wb") as f:
-            f.write(b"RELAYBINARYCONTENT")
-        env, log = _rig_env(tmp, _local_sha(fake_bin), obs_mode="idle", scp_fail=True)
-        r = _run_script(["--host", "10.77.9.201", "--binary", fake_bin], env=env)
-        assert r.returncode != 0, "a failing scp must fail the deploy"
-        calls = open(log).read()
-        assert "remount,rw /" in calls, "must have remounted rw before the failed scp"
-        assert "remount,ro /" in calls, "must ALWAYS restore ro root even on scp failure"
-        assert re.search(r"rm -f .*\.deploy\.", calls), \
-            "must clean up the staged temp file on scp failure"
+        assert "remount" not in calls and "systemctl" not in calls, calls
+        assert _relay(tmp).read_text() == "OLD RELAY" and not os.listdir(tmp + "/state/fs/dev/shm")
 
 
 if __name__ == "__main__":

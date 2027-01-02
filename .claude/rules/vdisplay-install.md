@@ -123,7 +123,7 @@ The first box: `mediabox-besiedka-snv` (NUC7CJYHN, Ubuntu 26.04, i915 `card1`, H
 - **A wall is the exception** (cam3, dcontroller issue 464, 31.12.2026): the row's source is `wall 40: A; B; C`, one source per
   named port (`A @WxH+X+Y` = only that part of it), the number = `wall_reserve_ms`, 1920x1080@60, no sound. `--verify` still fails more than 1 lost captured picture per 10000.
   When Arena moves to another PC, change the row and `--apply`: a source changed over the API is gone at the next start.
-- **nstack comes from `/usr/lib/nstack`** on a camera box (the one vcapture uses, `NSTACK_DIR` in our drop-in).
+- **nstack comes from `/usr/lib/nstack`** on a camera box (the one vcapture uses, `NSTACK_DIR` in our drop-in): a new library restarts both (issue 1791).
 - **Cores:** `housekeeping` = `cambox_hk_cpus` on the box (0,1 of a 4-core box), in the unit's `CPUAffinity` AND in the
   config's `cpus`: vdisplay sets its threads to `cpus` every 5 s, which would beat the unit. A `cpus` saved over the API can
   still name another core: `--verify` / verify-device FAIL it by the threads' own masks.

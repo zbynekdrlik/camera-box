@@ -80,6 +80,8 @@ fail() { echo -e "${RED}FAIL: $1${NC}" >&2; exit 1; }
 . "${HERE}/lib/strih-obs-rig.sh"   # issue 1561: step 8, the on/off of OBS (obs-rig)
 . "${HERE}/lib/obs-box-nstack.sh"   # issue 1667: step 8, our own NDI library on the stream computer
 . "${HERE}/lib/mediabox-status.sh"   # issue 1602: step 16n, the machine service (:8893)
+. "${HERE}/lib/nstack-release.sh"   # issue 1791: step 8, the library itself
+. "${HERE}/lib/mediabox-install.sh"   # issue 1791: step 16q, it installs the pinned versions itself
 
 # --- issue 1361: select + load the box facts BEFORE the source-guard, so a sourced setup (the unit
 # tests) sees exactly the facts the real run uses. Any invalid / TODO_OWNER fact refuses here.
@@ -134,6 +136,7 @@ fi
 step "1c" "Rig NIC stable name (issue 1502: a systemd .link from STRIH_NIC_RENAME, never a live rename)"
 strih_nic_rename_apply "$(strih_lx_nic_rename)" "$(strih_lx_nic_driver)" || fail "rig NIC rename: the .link file could not be written (above)"
 strih_nic_ring_apply /sys "$(ip -o -4 addr show 2>/dev/null || true)" || fail "rig NIC RX ring (issue 1534): not set (above)"
+strih_nic_copybreak_apply /sys "$(ip -o -4 addr show 2>/dev/null || true)" || fail "rig NIC rx-copybreak (issue 1790): not set (above)"
 strih_nic_lpm_apply /sys "$(ip -o -4 addr show 2>/dev/null || true)" || fail "rig NIC USB3 LPM (issue 1534): not set (above)"
 
 # ---------------------------------------------------------------------------------------------
@@ -504,6 +507,7 @@ strih_obs_box_facts_dropin_text > "${USER_HOME}/.config/systemd/user/strih-obs.s
 chown -R "$DESKTOP_USER":"$DESKTOP_USER" "${USER_HOME}/.config/systemd/user/strih-obs.service.d" 2>/dev/null || true
 echo "  strih-obs.service.d/10-box-facts.conf: OBS profile '$(strih_lx_obs_profile)', collection '$(strih_lx_obs_collection)'"
 strih_obs_rig_install "$USER_HOME" "$DESKTOP_USER" || fail "obs-rig (the on/off of OBS) not installed (above)"
+nstack_setup "${HERE}/.." "$STRIH_FACT_BOX" || fail "issue 1791: nstack could not be installed (above)"
 obs_box_nstack_install "$USER_HOME" "$DESKTOP_USER" || fail "issue 1667: nstack for OBS and the sampler not set (above)"
 sudo -u "$DESKTOP_USER" XDG_RUNTIME_DIR="/run/user/$(id -u "$DESKTOP_USER")" systemctl --user enable strih-obs.service 2>/dev/null \
   || warn "  enable strih-obs.service by hand once the user session bus is up"
@@ -953,6 +957,8 @@ strih_intercom_vswitcher_install "${HERE}/.." || fail "issue 1658: the intercom 
 strih_bkshading_picture_install "${HERE}/.." "$DESKTOP_USER" || fail "issue 1660: shading's picture program could not be installed (above)"
 step "16p" "streamer (issue 1744): the pinned release beside OBS, switched off -- stream role"
 stream_streamer_install "${HERE}/.." "$USER_HOME" "$DESKTOP_USER" || fail "issue 1744: streamer could not be installed (above)"
+step "16q" "Installing the pinned versions by itself (issue 1791): mediabox-install and its timer, on the computers of mediabox-install-boxes.txt"
+mediabox_install_setup "${HERE}/.." "$STRIH_FACT_BOX" || fail "issue 1791: mediabox-install could not be set up (above)"
 
 step 17 "Final verification (verify-strih.sh acceptance gate)"
 if [ -x "${HERE}/verify-strih.sh" ]; then

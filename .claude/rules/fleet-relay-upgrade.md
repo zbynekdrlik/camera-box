@@ -24,7 +24,7 @@ values. Now ONE fleet upgrade brings camera-box AND the pinned relay (issue 1487
 - **The swap is `scripts/bkshading-deploy-relay.sh --host <ip> --binary <relay>`, per box, as a
   subprocess.** Never a copy of it: it owns the rig-lease preflight, the rig-busy guard, the relay
   stop + previous-state restore, the staged copy + atomic rename, the byte-verify and the verified ro
-  close (`ro-window.md`).
+  close (`ro-window.md`), in one program a camera also runs by itself (issue 1791).
 - **The relay phase runs after the camera-box loop (and the painter), over every box that answered**
   (`REACHED`). One ssh read per box gives both versions and the root's mount options
   (`bkshading_relay_versions_cmd`):
