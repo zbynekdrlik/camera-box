@@ -112,6 +112,7 @@ scripts/lib/shading-release.sh
 scripts/lib/shell-quote.sh
 scripts/lib/stray-session-check.sh
 scripts/lib/stream-box.sh
+scripts/lib/stream-operator-audio.sh
 scripts/lib/strih-box-dante-facts.sh
 scripts/lib/strih-box-display-facts.sh
 scripts/lib/strih-box-facts.sh
@@ -130,7 +131,6 @@ scripts/lib/strih-jxs-verify.sh
 scripts/lib/strih-platform.sh
 scripts/lib/strih-program-audio.sh
 scripts/lib/strih-session-apps.sh
-scripts/lib/strih-stream-monitor.sh
 scripts/lib/strih-user-home.sh
 scripts/lib/strih-vban-leg-move.sh
 scripts/lib/strih-vban-leg.sh
@@ -210,6 +210,8 @@ scripts/shading-release-rest.pin
 scripts/shading-release.pin
 scripts/stream_dev_safe.py
 scripts/stream_dev_scene.py
+scripts/stream_operator_audio.py
+scripts/stream_operator_volume.py
 scripts/stream_output_verdict.py
 scripts/strih-boxes/stream-pp.env
 scripts/strih-boxes/stream-snv.env
@@ -220,7 +222,6 @@ scripts/strih_browser_keeper.py
 scripts/strih_display_watch.py
 scripts/strih_satellite_watch.py
 scripts/strih_scenes.py
-scripts/strih_stream_monitor.py
 scripts/tally-release.pin
 scripts/vdisplay-install.sh
 scripts/vdisplay-release.pin
@@ -247,7 +248,6 @@ systemd/strih-browser-keeper.service
 systemd/strih-display-watch.service
 systemd/strih-satellite-watch.service
 systemd/strih-satellite-watch.timer
-systemd/strih-stream-monitor.service
 systemd/vswitcher-page-app.service
 vendor/README.md
 vendor/av-sync-dock/src/camera-box-audio.hpp
