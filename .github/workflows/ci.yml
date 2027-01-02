@@ -526,12 +526,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # the machine service has no release of its own: the bundle carries what this run built
+      - name: Download mediabox-status (this run's build job)
+        uses: actions/download-artifact@v4
+        with:
+          name: mediabox-status-linux-amd64
+          path: dist-status
+
       - name: Build it and put it in place
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          bash scripts/mediabox-box-bundle.sh dist-box
+          bash scripts/mediabox-box-bundle.sh dist-box dist-status/mediabox-status
           gh release view candidate >/dev/null 2>&1 \
             || gh release create candidate --prerelease --target "$GITHUB_SHA" --title "candidate" \
                  --notes "The bundle of the newest merge, before its release test. No release: see the versions."
@@ -630,7 +637,8 @@ jobs:
       # issue 1754: a pin that is not installed ends here in seconds, before the test takes the rig for it. Install it,
       # then start the failed jobs again. issue 1791: strih-snv and stream-snv install vswitcher and streamer themselves:
       # they look every 15 min, fetch at a limited rate, and one switch with its way back takes at most 15 min. A camera
-      # changes one program in a run: vcapture, the intercom, the tally light and the relay take four, about 22 min each.
+      # changes one program in a run: vcapture, the intercom, the tally light and the relay take four, about 22 min each;
+      # strih-snv has three (vswitcher, the intercom's hub, the tally). The machine service comes last and is not waited for.
       - name: Every pin of this release runs at SNV
         run: python3 scripts/release_test_gate.py ready --commit "$GITHUB_SHA" --wait-min 100
 

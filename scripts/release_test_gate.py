@@ -30,7 +30,9 @@ SCRIPTS = Path(__file__).resolve().parent
 # what the test must have read, or the pass says nothing about this release
 MEASURED = ("vcapture", "bkshading-relay", "cambox-tally", "intercom-cambox", "intercom-hub", "obs", "vswitcher")
 # by scripts/mediabox_install.py, on the computers that say a `last_run`
-SELF_INSTALLED = ("vswitcher", "streamer", "vcapture", "intercom-cambox", "cambox-tally", "bkshading-relay")
+SELF_INSTALLED = ("vswitcher", "streamer", "vcapture", "intercom-cambox", "cambox-tally", "bkshading-relay", "intercom-hub",
+                  "strih-tally")
+SILENT_S = 180          # the machine service installs itself too, and while it is changed it does not answer
 
 
 def judge(report, conclusion, want):
@@ -108,11 +110,13 @@ def still_coming(docs, want, commit):
 
 
 def ready(a):
-    end = time.monotonic() + a.wait_min * 60
+    end, since = time.monotonic() + a.wait_min * 60, {}
     while True:
         docs, want = {box: read_box(url) for box, url in snv_boxes().items()}, pins()
-        why = not_ready(docs, want)
-        if not why or time.monotonic() >= end or not still_coming(docs, want, a.commit):
+        why, now = not_ready(docs, want), time.monotonic()
+        since = {box: since.get(box, now) for box, doc in docs.items() if doc is None}
+        answer = {box: doc for box, doc in docs.items() if doc is not None}
+        if not why or now >= end or any(now - t > SILENT_S for t in since.values()) or not still_coming(answer, want, a.commit):
             break
         print("  waiting for the computers to install themselves: " + "; ".join(why), flush=True)
         time.sleep(a.poll_s)

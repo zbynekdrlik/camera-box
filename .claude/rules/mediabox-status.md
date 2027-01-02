@@ -138,6 +138,9 @@ drop would wait for a read hung on its file).
 
 ## Installing it (step 4, 15.12.2026)
 
+- **A computer of `scripts/mediabox-install-boxes.txt` brings it itself** (issue 1791): the bundle carries the binary of the
+  same CI run, whose version is the bundle's; `mediabox_status_changes` and the version on `:8893` judge it. The command below
+  is for a first install, a repair and every other box.
 - **One live command for every kind of box:**
   `scripts/mediabox-status-deploy.sh --plan|--apply|--verify --box NAME [--run ID | --branch main|dev | --binary PATH]`.
   The address and login are the box's dsync fleet row. The unit and the facts are HEAD's (`git archive`). The

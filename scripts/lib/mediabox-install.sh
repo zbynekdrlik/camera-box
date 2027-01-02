@@ -25,11 +25,40 @@ mediabox_install_config() {
   printf '{"bundle": "%s", "may_change": "%s"}\n' "$1" "$MEDIABOX_MAY_CHANGE_URL"
 }
 
-# mediabox_install_setup ROOT BOX [enable] -> installs it and starts the timer, or takes it off; `enable` = the timer comes
-# with the next start of the computer. A read-only root is written in one window. rc 1 + a line on a failure.
+# _mediabox_install_files -> FILE OF THE TREE, WHERE IT LIES, MODE; the program is the last one written.
+_mediabox_install_files() {
+  printf '%s %s %s\n' \
+    systemd/mediabox-install.service /etc/systemd/system/mediabox-install.service 0644 \
+    systemd/mediabox-install.timer /etc/systemd/system/mediabox-install.timer 0644 \
+    scripts/mediabox_install.py /usr/local/sbin/mediabox-install 0755
+}
+
+# mediabox_install_changes ROOT BOX -> what of it is not as ROOT says, one line of names; nothing on a computer that is not in
+# the list. Whether its timer runs is the business of who switched it.
+mediabox_install_changes() {
+  local root="${1%/}" fs="${MEDIABOX_INSTALL_ROOT:-}" from file to out=""
+  from="$(mediabox_install_from "$root" "$2")" || return 1
+  [ -n "$from" ] || return 0
+  while read -r file to _; do
+    cmp -s "$root/$file" "$fs$to" || out="$out ${to##*/}"
+  done <<<"$(_mediabox_install_files)"
+  [ "$(cat "$fs/etc/mediabox/install.json" 2>/dev/null || true)" = "$(mediabox_install_config "$from")" ] || out="$out install.json"
+  echo "${out# }"
+}
+
+# _mediabox_install_put FROM TO MODE -> a whole new file under the name: a program that runs goes on in its former one, and
+# a cut leaves the one or the other.
+_mediabox_install_put() {
+  install -m "$3" "$1" "$2.new" && sync -f "$2.new" && mv -f "$2.new" "$2"
+}
+
+# mediabox_install_setup ROOT BOX [enable|renew] -> installs it and starts the timer, or takes it off; `enable` = the timer
+# comes with the next start of the computer. `renew` = called by mediabox-install itself: files only, its timer is not touched,
+# and a computer that is not in the list stays as it is. A read-only root is written in one window. rc 1 + a line on a failure.
 mediabox_install_setup() (
   root="${1:?tree required}" box="${2:?box required}" fs="${MEDIABOX_INSTALL_ROOT:-}"
-  from="$(mediabox_install_from "$root" "$box")" || exit 1
+  from="$(mediabox_install_from "$root" "$box")" && changed="$(mediabox_install_changes "$root" "$box")" || exit 1
+  if [ "${3:-}" = renew ] && [ -z "$changed" ]; then exit 0; fi
   if [ -z "$from" ] && [ ! -e "$fs/etc/mediabox/install.json" ]; then
     echo "  ${box} does not install by itself (scripts/mediabox-install-boxes.txt)"
     exit 0
@@ -46,13 +75,19 @@ mediabox_install_setup() (
     exit 0
   fi
   install -d "$fs/etc/mediabox" "$fs/etc/systemd/system" "$fs/usr/local/sbin" \
-    && install -m 0755 "${root%/}/scripts/mediabox_install.py" "$fs/usr/local/sbin/mediabox-install" \
-    && install -m 0644 "${root%/}/systemd/mediabox-install.service" "${root%/}/systemd/mediabox-install.timer" "$fs/etc/systemd/system/" \
-    && mediabox_install_config "$from" > "$fs/etc/mediabox/install.json" \
-    && systemctl daemon-reload && systemctl enable mediabox-install.timer \
+    && _mediabox_install_put <(mediabox_install_config "$from") "$fs/etc/mediabox/install.json" 0644 \
+    && while read -r file to mode; do
+      _mediabox_install_put "${root%/}/$file" "$fs$to" "$mode" || exit 1
+    done <<<"$(_mediabox_install_files)" \
     || { echo "mediabox-install: it could not be installed" >&2; exit 1; }
+  if [ "${3:-}" != renew ] || [[ "$changed" == *.service* || "$changed" == *.timer* ]]; then
+    systemctl daemon-reload || { echo "mediabox-install: systemd did not read its units" >&2; exit 1; }
+  fi
+  if [ "${3:-}" != renew ]; then
+    systemctl enable mediabox-install.timer || { echo "mediabox-install: its timer could not be enabled" >&2; exit 1; }
+  fi
   rw_close
-  if [ "${3:-}" != enable ]; then
+  if [ -z "${3:-}" ]; then
     systemctl restart mediabox-install.timer || { echo "mediabox-install: its timer does not run" >&2; exit 1; }
   fi
   echo "  ${box} installs the pinned versions itself, from ${from}"
@@ -74,7 +109,7 @@ EOF
 # mediabox_install_grade_row ROOT BOX [BLOCK] -> one `OK|FAIL|NOTE|text`; BLOCK = what the snippet printed on BOX, read here
 # when it is not given. Always rc 0.
 mediabox_install_grade_row() {
-  local root="${1%/}" from block want bad="" key sha line
+  local root="${1%/}" from block want bad="" file key sha line
   from="$(mediabox_install_from "$root" "$2" 2>/dev/null)" || { echo "FAIL|(self-install) scripts/mediabox-install-boxes.txt is unreadable"; return 0; }
   if [ "$#" -ge 3 ]; then block="$3"; else block="$(bash -c "$(mediabox_install_gather_snippet)")"; fi
   if [ -z "$from" ]; then
@@ -83,13 +118,9 @@ mediabox_install_grade_row() {
     return 0
   fi
   want="$(
-    while read -r key file; do
-      sha="$(sha256sum < "$root/$file")" && echo "$key ${sha%% *}"
-    done <<'EOF'
-mediabox-install scripts/mediabox_install.py
-mediabox-install.service systemd/mediabox-install.service
-mediabox-install.timer systemd/mediabox-install.timer
-EOF
+    while read -r file key _; do
+      sha="$(sha256sum < "$root/$file")" && echo "${key##*/} ${sha%% *}"
+    done <<<"$(_mediabox_install_files)"
     echo "settings $(mediabox_install_config "$from")"
     printf '%s\n' "enabled yes" "running yes"
   )"
