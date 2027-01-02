@@ -8,6 +8,7 @@ import hashlib
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -237,8 +238,23 @@ def test_every_answer_but_a_plain_yes_changes_nothing(computer, no):
     else:
         computer.may = "yes"
     rc, said = computer.run()
-    assert (rc, said["result"], said["runs"]) == (0, "waits", "1.1.0")
+    assert rc == 0 and (said is None or (said["result"], said["runs"]) == ("waits", "1.1.0"))
+    assert os.readlink(computer.link) == "vswitcher-v1.1.0"
     assert computer.installs() == [] and computer.calls == []
+
+
+def test_while_dcontroller_says_no_nothing_is_downloaded(computer, monkeypatch):
+    """An event on the computer: the sha256 of the offer (86 bytes) may be read, no bundle and no archive."""
+    computer.release("1.2.0")
+    shutil.rmtree(mi.STATE / "archives/vswitcher/v1.2.0")
+    computer.may = {"may": False, "why": "an event from 08:00"}
+    got = []
+    real = mi.download
+    monkeypatch.setattr(mi, "download", lambda url, to: (got.append(url.rsplit("/", 1)[1]), real(url, to)))
+    assert mi.main([]) == 0
+    assert got == [f"{mi.BUNDLE}.sha256"]
+    told = json.loads((mi.RUN / "last.json").read_text())
+    assert told["waits"] == "dcontroller: an event from 08:00"
 
 
 def test_without_a_version_known_to_be_well_nothing_is_switched(tmp_path, monkeypatch):
