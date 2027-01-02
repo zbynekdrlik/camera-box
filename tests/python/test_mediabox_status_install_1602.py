@@ -579,7 +579,7 @@ def _slice(path, start, end):
 
 
 def test_verify_device_bf_fails_by_name_and_passes(tmp_path):
-    body = _slice(SCRIPTS / "verify-device.sh", "# (bf) the machine service", "# (bd) dstack's NIC standard")
+    body = _slice(SCRIPTS / "verify-device.sh", "# (bf) the machine service", "# (bk) the self-install")
     pre = ('HERE="$1"; CAMERA_NAME=cam5; FAILS=0; ok() { echo "OK $1"; }; warn() { echo "WARN $1"; }\n'
            'fail() { echo "FAIL $1"; FAILS=$((FAILS + 1)); }; ssh_box() { bash -c "$1"; }\n')
     box = _installed(tmp_path, "cam5")

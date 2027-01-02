@@ -10,7 +10,6 @@ Type=oneshot
 ExecStart=/usr/local/sbin/mediabox-install
 # a download of up to 15 min, then there and back; a run that is cut off is undone by the next one
 TimeoutStartSec=45min
-StateDirectory=mediabox-install
 RuntimeDirectory=mediabox-install
 RuntimeDirectoryPreserve=yes
 Nice=19

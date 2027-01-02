@@ -4,3 +4,6 @@
 # here is installed by hand. Poprad comes here after Spisska managed two releases by itself (owner 1.1.2027).
 strih-snv | https://github.com/zbynekdrlik/mediabox/releases/download/candidate
 stream-snv | https://github.com/zbynekdrlik/mediabox/releases/download/candidate
+cam2 | https://github.com/zbynekdrlik/mediabox/releases/download/candidate
+cam3 | https://github.com/zbynekdrlik/mediabox/releases/download/candidate
+cam5 | https://github.com/zbynekdrlik/mediabox/releases/download/candidate
