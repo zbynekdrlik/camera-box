@@ -11,6 +11,7 @@ import subprocess
 import sys
 
 import pytest
+from snv_facts_1584 import STREAM_SNV
 from test_cambox_self_install_1791 import REPO, UNREAD, WINDOW, Camera, mi
 from test_cambox_self_install_1791 import STUBS as CAMERA_STUBS
 
@@ -128,7 +129,7 @@ def said(version, locked=True):
     return {"version": version, "is_locked": locked, "settled": locked}
 
 
-CAM2, CAM3, CAM5, STREAM = "10.77.9.62", "10.77.9.63", "10.77.9.65", "10.77.9.24"
+CAM2, CAM3, CAM5, STREAM = "10.77.9.62", "10.77.9.63", "10.77.9.65", STREAM_SNV
 
 
 def test_the_clock_is_one_of_the_programs_and_its_pin_is_the_one_there_is():
