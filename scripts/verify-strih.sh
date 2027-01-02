@@ -151,7 +151,7 @@ if [ "$CUTTER" = vswitcher ]; then
   strih_vswitcher_cameras_grade "$(curl -fsS --max-time 5 http://127.0.0.1:8780/api/v1/cameras 2>/dev/null || true)" "$(strih_box_fact STRIH_CAMERAS)"
   strih_intercom_picture_live_grade "$(curl -fsS --max-time 5 http://127.0.0.1:8790/api/state 2>/dev/null || true)"   # issue 1658
 elif [ "$CUTTER" = streamer ]; then
-  if obs_running; then bad "streamer is chosen and OBS runs next to it -- stream-program status"; else ok "OBS is off, streamer makes the broadcast"; fi; stream_streamer_live_grade "$(curl -fsS --max-time 5 http://127.0.0.1:8785/api/status 2>/dev/null || true)" "$(released_app_tag streamer "${HERE}/.." 2>/dev/null || true)"
+  if obs_running; then bad "streamer is chosen and OBS runs next to it -- stream-program status"; else ok "OBS is off, streamer makes the broadcast"; fi; stream_streamer_live_grade "$(curl -fsS --max-time 5 http://127.0.0.1:8785/api/status 2>/dev/null || true)" "$(released_app_tag streamer "${HERE}/.." 2>/dev/null || true)"; stream_streamer_rate_grade "$(curl -fsS --max-time 5 http://127.0.0.1:8785/api/v1/outputs 2>/dev/null || true)" "$(strih_box_fact STRIH_STREAMER_PICTURE_BITS)"
 elif obs_running; then
   ok "OBS running (strih-obs.service / obs process)"
 else

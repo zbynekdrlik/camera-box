@@ -49,3 +49,5 @@ streamer (its own repository) takes over the broadcast from OBS (owner 28.12.202
   source. EVENT ends a broadcast or recording that a test left; what people began streamer refuses to a tool, and EVENT fails by name.
 - **smixer makes the sound of the broadcast on stream-snv itself** (issue 1793, from 3.1.2027; its own session installs it). A
   restart of that computer, of dsync or of the network card silences the stream: one line on dcontroller#375 before.
+- **The rate of its picture is the fact `STRIH_STREAMER_PICTURE_BITS`** (issue 1794). The engine refuses the option twice, so the
+  install removes streamer's trial file `90-rate-trial.conf`, which its session puts beside the unit to measure a new rate.

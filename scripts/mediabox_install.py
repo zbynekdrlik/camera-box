@@ -54,6 +54,7 @@ FORMER = Path("/usr/local/sbin/mediabox-install.former")     # written by mediab
 FAILED = "MEDIABOX_INSTALL_FAILED"      # set for the former program: why the new one did not do this run
 BUNDLE = "mediabox-box.tar.gz"
 USER, HOME = "newlevel", "/home/newlevel"
+WHO = "zbynekdrlik/mediabox"
 HOLD_MIN = 15           # minutes asked of dcontroller; the hold ends by itself after them
 INSTALL_S = 180         # an installer that takes longer is stopped; there and back fit into the hold
 PREPARE_S = 900         # the download of a program that fetches itself, before the hold
@@ -550,7 +551,7 @@ def off_air():
 def ask(may_change, box):
     """NotNow unless dcontroller plainly says that this computer may change."""
     try:
-        answer = http(f"{may_change}/{box}")
+        answer = http(f"{may_change}/{box}?who={WHO}")      # a running booking of ours is a yes only for the one who says so
     except No as e:
         raise NotNow(str(e)) from e
     if not isinstance(answer, dict) or answer.get("may") is not True:
@@ -561,7 +562,7 @@ def ask(may_change, box):
 def take(may_change, box, what):
     """dcontroller's hold for this computer; No unless it plainly gives one."""
     ask(may_change, box)
-    lease = http(f"{may_change}/{box}/take", {"minutes": HOLD_MIN, "who": "zbynekdrlik/mediabox", "reason": what}).get("lease")
+    lease = http(f"{may_change}/{box}/take", {"minutes": HOLD_MIN, "who": WHO, "reason": what}).get("lease")
     if not lease:
         raise No("dcontroller gave no hold")
     return lease
