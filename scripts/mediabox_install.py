@@ -18,6 +18,7 @@ window, before a switch and after it; a camera has no `free` of its own, dcontro
 well when it lost nothing it had: its picture may have been black before. Its small programs bring installers of their own,
 with a window of their own; one that is off or not meant for this camera is left alone. While the intercom stands aside for
 the rig's TEST only its files are changed; `aside` names that bundle until the intercom runs: then it is judged, and goes back.
+Without any `good` the files found in place during a TEST become it: they are the only way back there is.
 
 State: /var/lib/mediabox-install (bundles/, archives/, state.json); the last run: /run/mediabox-install/last.json, which the
 machine service shows (:8893, `update`). Settings: /etc/mediabox/install.json {"bundle": the address of the folder
@@ -53,6 +54,7 @@ WELL_WITHIN_S = 120     # the program has to be well within this time after its 
 WELL_FOR_S = 30         # and to stay so for this long
 LOOK_S = 5
 UNTOUCHED = "nothing was changed"       # what an installer of a small program says when it refused before its first change
+ASIDE = "the rig took the card for its TEST: it is judged when it runs again"
 RATE = "4M"             # bytes a second of a download; the card carries the picture
 
 # program -> where it speaks, and the user's unit that is enabled when it is the chosen one of its computer. A program that is
@@ -465,9 +467,9 @@ def fetch_archive(bundle, program, may_change, box):
         part.unlink(missing_ok=True)
 
 
-def free_or_no(bundle, program, box, aside=False):
+def free_or_no(bundle, program, box, aside=False, unjudged=None):
     if "contract" in PROGRAMS[program]:
-        kind, why = left_alone(bundle, program, box, None) or (None, "it runs again")
+        kind, why = left_alone(bundle, program, box, None, unjudged) or (None, "it runs again")
         if kind != ("aside" if aside else None):
             raise No(why if kind != "aside" else "it stands aside now")
     if "target" not in PROGRAMS[program] or not chosen(program):
@@ -499,7 +501,7 @@ def take(may_change, box, what):
 
 def judge(bundle, program, box, before, aside=False):
     """None when the program is well and stays so; the reason otherwise. BEFORE is (works, excused) from before the change.
-    One that stands ASIDE is judged by its files."""
+    One that stands aside is judged by its files; one that came to it only now is not judged (the reason is ASIDE)."""
     want = pinned(bundle, program)
     until, since, rows, was_on = time.monotonic() + WELL_WITHIN_S, None, None, False
     while True:
@@ -515,7 +517,8 @@ def judge(bundle, program, box, before, aside=False):
         if why:
             since = None
             if now >= until:
-                return why
+                small = not aside and "contract" in PROGRAMS[program]
+                return ASIDE if small and (left_alone(bundle, program, box, None) or ("",))[0] == "aside" else why
             if not_well(program, want, None, rows, chosen=False):
                 rows = None
         elif since is None:
@@ -544,8 +547,9 @@ def switch(bundle, good, program, box, may_change, begin, end, sick=None, aside=
     """(result, text) of one switch; result is `done`, `back` (the former version again) or `broken`.
 
     BEGIN() writes down that a switch has begun, before the first change. A run that dies in between leaves it there, and
-    the next one goes back without trying the version again: SICK says why, and there is no BEGIN. END(result) writes the
-    outcome, while the hold lasts. ASIDE: only the files change.
+    the next one goes back without trying the version again: SICK says why, and there is no BEGIN. With a BEGIN, SICK is what
+    was wrong in the first run of files that came during a TEST. END(result) writes the outcome, while the hold lasts.
+    ASIDE: only the files change.
     """
     want = pinned(bundle, program)
     if not sick:
@@ -560,6 +564,8 @@ def switch(bundle, good, program, box, may_change, begin, end, sick=None, aside=
         if not sick:
             free_or_no(good, program, box, aside)       # again: it may have gone on the air in between
             before = (works(program), excused(program))
+        elif begin:
+            free_or_no(good, program, box, unjudged=bundle)
         if begin:
             begin()
         if not sick:
@@ -568,12 +574,19 @@ def switch(bundle, good, program, box, may_change, begin, end, sick=None, aside=
             if why is None:
                 end("done")
                 return "done", f"{want} is in place and will be judged when it runs" if aside else f"{want} is well"
+            if why == ASIDE:
+                end("aside")
+                return "done", f"{want} is in place; {ASIDE}"
             if why.startswith(UNTOUCHED):
                 end("waits")
                 raise No(why)
         log(f"{program} {want} is not well: {why}; back to {pinned(good, program)}")
         worse = put(good, program, box, before, aside)
-        end("broken" if worse else "back")
+        if worse == ASIDE:
+            worse = None
+        # what the former version complains of too is not the fault of the new one: it is tried again, and excused it then
+        fault = not (sick and begin and before[1]) or set(before[1]) - set(excused(program))
+        end("broken" if worse else "back" if fault else "around")
         if worse is None:
             return "back", f"{want} was not well ({why}); {pinned(good, program)} runs again"
         return "broken", f"{want} was not well ({why}), and {pinned(good, program)} is not either: {worse}"
@@ -663,13 +676,14 @@ def run(look):
                 raise
 
         def end(result, program=program, mine=mine, new=new, small="contract" in about, aside=aside):
+            """RESULT as switch() gives it; `aside`: in place and not judged; `around`: back, and not to blame."""
             if result != "broken" or not small:     # a small program that is down for now has to come back by the next run
                 mine["trying"] = None
             if result != "waits":
                 mine.pop("aside", None)
-            if result == "done":
-                mine["aside" if aside else "good"] = new.name
-            elif result != "waits":
+            if result in ("done", "aside"):
+                mine["aside" if aside or result == "aside" else "good"] = new.name
+            elif result not in ("waits", "around"):
                 mine["refused"] = sorted({*mine["refused"], pinned(new, program)})
             write_json(STATE / "state.json", state)
             sweep(state)
@@ -683,7 +697,9 @@ def run(look):
             try:
                 if what == "judge":
                     sick = judge(new, program, box, ([], []))
-                    if sick:
+                    if sick == ASIDE:
+                        why, result = sick, "waits"
+                    elif sick:
                         what, result = "switch", "waits"
                     else:
                         mine["good"], result = new.name, "good"
@@ -697,8 +713,11 @@ def run(look):
                         bad = "no link of it works"
                     if bad:
                         raise No(f"it runs {want} and is not well, so this is no way back: {bad}")
-                    mine["good"], result = bundle.name, "good"
-                    mine.pop("aside", None)
+                    if aside and mine["good"] and pinned(STATE / "bundles" / mine["good"], program) != want:
+                        mine["aside"], why = bundle.name, "right, and judged when it runs"      # put there by hand
+                    else:
+                        mine["good"], result = bundle.name, "good"
+                        mine.pop("aside", None)
                 elif what == "switch":
                     result, why = switch(new, STATE / "bundles" / mine["good"], program, box, config["may_change"],
                                          None if tried else begin, end, sick, aside)

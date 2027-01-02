@@ -218,6 +218,13 @@ def test_deploy_relay_on_a_rest_pin_puts_the_camera_link_in_place_after_the_swap
     assert rest.exists()
 
 
+def test_deploy_relay_closes_a_writable_cambox_with_the_link_file(tmp_path):
+    r, calls = _deploy_relay(tmp_path, "cam3", ["--box", "cam3"], {"SHADING_RELEASE_BOXES_FILE": str(tmp_path / "boxes.txt")},
+                             rest_bytes_pinned=True, on_box=lambda: (tmp_path / "state/root").write_text("rw"))
+    assert r.returncode == 0 and "was read-WRITE" in r.stderr and "When 'findmnt" in r.stderr, r.stdout + r.stderr
+    assert (tmp_path / "state/root").read_text().strip() == "ro" and "remount,ro" in calls
+
+
 @pytest.mark.parametrize("fault", ["networkd does not take it", "the root does not close after it"])
 def test_deploy_relay_says_when_the_link_did_not_land_and_starts_only_on_a_read_only_root(tmp_path, fault):
     def on_box():

@@ -197,20 +197,19 @@ cambox_self_prepare() {
     intercom-cambox) CAMBOX_INTERCOM_CACHE="$4" cambox_intercom_expect "$root" "$box" >/dev/null ;;
     cambox-tally) TALLY_RELEASE_CACHE="$4" tally_release_ensure "$root" >/dev/null ;;
     autofocus) tag="$(autofocus_pin_tag "$root")" && autofocus_fetch "$root" "$4/$tag" ;;
-    bkshading-relay) _csi_relay "$root" "$box" "$4" && shading_release_relay "$root" amd64 >/dev/null ;;
+    bkshading-relay) _csi_relay "$root" "$box" "$4" && shading_release_fetch "$root" "${file##*/}" >/dev/null ;;   # not run: /run is noexec
   esac
 }
 
-# _csi_stage ROOT PROGRAM BOX CACHE DIR -> what the program's own deploy script puts on a camera, in DIR, from CACHE, and
+# _csi_stage ROOT PROGRAM BOX CACHE DIR PHASE (`provision`: the intercom's files only) -> what the program's own deploy script puts on a camera, in DIR, from CACHE, and
 # on stdout the on-box program it then runs. No secret is staged: the camera keeps those it has.
 _csi_stage() {
-  local root="$1" program="$2" box="$3" cache="$4" dir="$5" facts phase=live file sha
+  local root="$1" program="$2" box="$3" cache="$4" dir="$5" facts file sha
   cambox_self_kept "$root" "$program" "$box" "$cache" || { echo "$program: $cache holds no whole release; nothing was changed" >&2; return 1; }
   case "$program" in
     intercom-cambox)
       facts="$(CAMBOX_INTERCOM_CACHE="$cache" cambox_intercom_stage "$root" "$box" "$dir")" || return 1
-      if _csi_aside "$program"; then phase=provision; fi
-      cambox_intercom_program "$phase" "$box" "$facts" "$dir"
+      cambox_intercom_program "$6" "$box" "$facts" "$dir"
       ;;
     cambox-tally)
       export TALLY_RELEASE_CACHE="$cache"
@@ -238,11 +237,13 @@ cambox_self_install() (
   set -euo pipefail
   program="$2"
   _csi_libs "$program"
-  _csi_window "$program was not changed."
+  phase=live left="$program was not changed."
+  if _csi_aside "$program"; then phase=provision left="Nothing of $program was started, its files may be changed."; fi
+  _csi_window "$left"
   dir="$(mktemp -d)"
   trap 'rc=$?; rm -rf -- "$dir"; rw_end "$rc"' EXIT
-  text="$(_csi_stage "$1" "$program" "$3" "$4" "$dir")"
-  if _csi_aside "$program"; then      # files in a window of ours; nothing starts, and systemd reads the unit for the day it does
+  text="$(_csi_stage "$1" "$program" "$3" "$4" "$dir" "$phase")"
+  if [ "$phase" = provision ]; then      # files in a window of ours; nothing starts, and systemd reads the unit for the day it does
     rc=0
     _csi_open
     bash -s <<<"$text" || rc=$?

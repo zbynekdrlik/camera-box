@@ -97,7 +97,8 @@ class SmallCamera(Camera):
 
     def offer_small(self, version, tree="1"):
         """A release of the program, served, and a bundle that pins it; vcapture stays as it is."""
-        text = f"#!/bin/sh\n# version {version}\necho '{self.which} {version}'\n"
+        text = (f"#!/bin/sh\n# version {version}\ncase $(readlink -f $0) in */archives/*|*/.prepare/*) exit 126 ;; esac\n"   # /run: noexec
+                f"echo '{self.which} {version}'\n")
         if self.which == TALLY:
             env = fake_release_env(self.dir, version, service={"scripts/cambox_tally.py": text}, name=f"tally-{version}-{tree}")
             shutil.copytree(self.dir / f"tally-{version}-{tree}/v{version}", self.served / f"v{version}", dirs_exist_ok=True)
@@ -367,7 +368,7 @@ class IntercomCamera(Camera):
     BUNDLED = (*Camera.BUNDLED, "camera-set.sh")
 
     def __init__(self, tmp_path, monkeypatch):
-        about = mi.PROGRAMS[PROGRAM]
+        about, self.on_look = mi.PROGRAMS[PROGRAM], lambda: None
         super().__init__(tmp_path, monkeypatch)
         self.box = Box(tmp_path, mode="service", name="CAM2")
         persistent(self.box)
@@ -396,6 +397,7 @@ class IntercomCamera(Camera):
         return subprocess.run([self.file, "--version"], capture_output=True, text=True, check=True).stdout.split()[1]
 
     def page(self, path):
+        self.on_look()
         if self.box.machine()["svc"]["active"] != "active":
             return {}, 503
         problems = self.sick.get(self.version(), [])
@@ -441,7 +443,9 @@ def test_the_files_come_while_the_rig_tests_and_the_first_run_after_it_judges_th
     cam2.offer("2.1.0")
     rc, said = cam2.run(PROGRAM)
     assert (rc, said["result"], said["runs"], cam2.version()) == (0, "done", "2.1.0", "2.1.0") and "judged when it runs" in said["why"]
-    assert not [x for x in cam2.changed() if x.startswith(("systemctl start", "systemctl restart", "systemctl stop", "CONFLICT"))]
+    calls = cam2.changed()
+    assert not [x for x in calls if x.startswith(("systemctl start", "systemctl restart", "systemctl stop", "CONFLICT"))]
+    assert "systemctl daemon-reload root=ro" in calls, calls
     state = cam2.on_disk(PROGRAM)
     assert state["good"] == was != state["aside"] and state["trying"] is None and cam2.box.machine()["svc"]["active"] == "inactive"
     assert (cam2.box.state / "root").read_text() == "ro\n" and cam2.holds == ["take", "give"]
@@ -482,3 +486,77 @@ def test_files_that_did_not_all_come_go_back_while_the_rig_tests(cam2, fault, mo
     assert (rc, said["result"], cam2.version()) == (1, "back", "2.0.0")
     assert cam2.on_disk(PROGRAM)["trying"] is None and "aside" not in cam2.on_disk(PROGRAM)
     assert cam2.box.machine()["svc"]["active"] == "inactive" and (cam2.box.state / "root").read_text() == "ro\n"
+
+
+@pytest.mark.parametrize("came", ["during a test", "while it ran"])
+def test_a_rig_that_goes_back_to_test_while_it_is_judged_leaves_it_unjudged(cam2, came):
+    was = cam2.on_disk(PROGRAM)["good"]
+    if came == "during a test":
+        cam2.rig("test")
+    cam2.offer("2.1.0")
+    if came == "during a test":
+        assert cam2.run(PROGRAM)[1]["result"] == "done"
+        cam2.rig("event")
+
+    def back_to_test():
+        if cam2.version() == "2.1.0":
+            cam2.on_look = lambda: None
+            cam2.rig("test")
+    cam2.on_look = back_to_test
+    rc, said = cam2.run(PROGRAM)
+    assert (rc, said["result"], cam2.version()) == (0, "waits" if came == "during a test" else "done", "2.1.0")
+    state = cam2.on_disk(PROGRAM)
+    assert (state["good"], state["refused"], state["trying"]) == (was, [], None) and state["aside"] != was
+    cam2.rig("event")
+    assert cam2.run(PROGRAM)[1]["result"] == "good" and cam2.on_disk(PROGRAM)["good"] == state["aside"]
+
+
+def test_a_fault_that_the_former_version_has_too_is_not_held_against_the_new_one(cam2):
+    cam2.rig("test")
+    cam2.offer("2.1.0")
+    cam2.run(PROGRAM)
+    cam2.sick = {v: ["it does not hear the hub"] for v in ("2.0.0", "2.1.0")}
+    cam2.rig("event")
+    assert cam2.run(PROGRAM)[1]["result"] == "back" and cam2.version() == "2.0.0"
+    assert cam2.on_disk(PROGRAM)["refused"] == [] and "aside" not in cam2.on_disk(PROGRAM)
+    assert cam2.run(PROGRAM)[1]["result"] == "done" and cam2.version() == "2.1.0"
+
+
+def test_files_put_there_by_hand_during_a_test_do_not_replace_the_way_back(cam2, tmp_path):
+    was = cam2.on_disk(PROGRAM)["good"]
+    cam2.rig("test")
+    cam2.offer("2.1.0")
+    with tarfile.open(tmp_path / "offer" / mi.BUNDLE) as tar:
+        tar.extractall(tmp_path / "hand", filter="data")
+    for verb in ("prepare", "install"):
+        subprocess.run(["bash", str(tmp_path / "hand/scripts/mediabox-install-rows.sh"), verb, PROGRAM, "cam2"], check=True,
+                       env={**os.environ, "CAMBOX_SELF_MARK": str(tmp_path / "mark"), "INTERCOM_CAMBOX_RELEASE_CACHE": str(tmp_path / "by-hand")})
+    assert cam2.run(PROGRAM)[1]["result"] == "none"
+    state = cam2.on_disk(PROGRAM)
+    assert state["good"] == was != state["aside"]
+
+
+def test_a_pin_that_moves_twice_during_a_test_still_goes_back_to_the_last_one_that_ran(cam2):
+    cam2.rig("test")
+    for version in ("2.1.0", "2.2.0"):
+        cam2.offer(version)
+        assert cam2.run(PROGRAM)[1]["result"] == "done" and cam2.version() == version
+    cam2.offer("2.3.0")
+    shutil.rmtree(cam2.dir / "served/v2.3.0")       # its bundle came, its release did not
+    for _ in range(2):
+        assert cam2.run(PROGRAM)[1]["result"] == "waits" and cam2.version() == "2.2.0"
+    for place in (mi.STATE, mi.DISK):
+        assert {d.name for d in (place / "archives" / PROGRAM).iterdir()} == {"v2.0.0", "v2.2.0"}
+    cam2.sick["2.2.0"] = ["it has no card"]
+    cam2.rig("event")
+    assert cam2.run(PROGRAM)[1]["result"] == "back" and cam2.version() == "2.0.0"
+
+
+def test_an_intercom_that_runs_again_before_the_hold_keeps_its_files(cam2, monkeypatch):
+    cam2.rig("test")
+    cam2.offer("2.1.0")
+    real = mi.take
+    monkeypatch.setattr(mi, "take", lambda *a: (cam2.rig("event"), real(*a))[1])
+    rc, said = cam2.run(PROGRAM)
+    assert (rc, said["result"], said["why"], cam2.version()) == (0, "waits", "it runs again", "2.0.0")
+    assert not [x for x in cam2.changed() if x.startswith("systemctl st")]

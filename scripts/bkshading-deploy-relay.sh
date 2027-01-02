@@ -14,7 +14,7 @@ set -euo pipefail
 # bkshading_relay_live_program of scripts/lib/bkshading-deploy-runtime.sh, the same one a camera runs when it
 # installs its pin itself (issue 1791). An ACTIVE relay is stopped for the swap and started again after the
 # verified read-only close; a stopped one stays stopped (issue 1311) and a disabled one disabled. A read-write
-# root (an SBC before its first read-only reboot) is never remounted. A lost ssh does not stop the program.
+# root (an SBC before its first read-only reboot) is never remounted for it; the link file of a REST cambox closes the root it was given. A lost ssh does not stop the program.
 # USB / USB-Ethernet transports only —
 # no wireless-pairing transport (owner hard rule). Per approval-scope.md the binary deploy + the ro-root remount it
 # performs are the standing-approved WORK — this script does NOT ask permission and does NOT gate on
@@ -285,10 +285,10 @@ OUT="$(ssh_box "$HOST" "trap 'rm -f $RELAY_STAGE || true' EXIT
 $PROGRAM" 2>&1)" || RC=$?
 printf '%s\n' "${OUT:-<no output>}" | sed 's/^/       /'
 # A cambox (the amd64 relay) always runs read-only (setup-device.sh STEP 18). An rw cambox root is a
-# leftover (the 25.9.2026 cam6/cam7 class): the deploy follows the box and leaves it rw, but says so.
+# leftover (the 25.9.2026 cam6/cam7 class): the swap leaves it rw (the link file of a REST pin closes it) and says so.
 if [ "$ARCH" = amd64 ] && [[ "$OUT" == *"root before the swap: rw"* ]]; then
-  echo "WARNING: the root on $HOST is read-WRITE -- a cambox runs read-only (setup-device.sh STEP 18)." >&2
-  echo "         The deploy leaves it as it is; find the writer ('fuser -vm /') and run 'mount -o remount,ro /' on $HOST." >&2
+  echo "WARNING: the root on $HOST was read-WRITE -- a cambox runs read-only (setup-device.sh STEP 18)." >&2
+  echo "         When 'findmnt -no OPTIONS /' still says rw there, find the writer ('fuser -vm /') and run 'mount -o remount,ro /'." >&2
 fi
 if [ "$RC" -gt 1 ]; then   # the program ends only with 0 or 1: this is the transport (ssh 255, sshpass 5/6)
   echo "ERROR: ssh to $HOST FAILED during the swap (rc $RC). The program goes on there by itself: read /run/bkshading-relay-deploy.*.log on the box, 'findmnt -no OPTIONS /' must say ro" >&2

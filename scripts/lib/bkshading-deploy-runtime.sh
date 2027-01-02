@@ -74,8 +74,8 @@ bkshading_deploy_restore_action() {  # $1 = `systemctl is-active` output read be
 # at STAGE in place. `rest` = the camera link file comes with it (a cambox on a REST pin, issue 1452); `start` = the
 # relay has to run afterwards whatever it does now (a camera that brings back one its own run left down); without it
 # the relay's former state comes back. Order: read and prove everything, stop an active relay, ONE rw window (a copy
-# beside, the rename, sha256 + exec bit), the verified close, the link file, the start. A read-write root is never
-# remounted. It never enables or disables. Nothing starts on a root that did not close or on bytes that are not the
+# beside, the rename, sha256 + exec bit), the verified close, the link file, the start. It never remounts a
+# read-write root; the link file's own program (only a cambox gets it) leaves every root read-only. It never enables or disables. Nothing starts on a root that did not close or on bytes that are not the
 # pinned ones. Exit 0 = all of it; 1 = failed by name, with "nothing was changed" when that is so.
 # Seam (tests): BKSHADING_RELAY_ROOT, a prefix of the box's paths.
 bkshading_relay_live_program() {
@@ -113,8 +113,8 @@ if [ "$_bkr_do" = start ] && ! systemctl stop "$_bkr_unit"; then
 fi
 if [ "$_bkr_remount" = remount ] && ! mount -o remount,rw /; then
   _bkr_fail "the rw remount was refused; nothing was changed"
-elif ! { cp -f "$_bkr_stage" "$_bkr_bin.deploy.$$" && chmod 0755 "$_bkr_bin.deploy.$$" && mv -f "$_bkr_bin.deploy.$$" "$_bkr_bin"; }; then
-  rm -f "$_bkr_bin.deploy.$$" || true
+elif ! { cp -f "$_bkr_stage" "$_bkr_bin.deploy" && chmod 0755 "$_bkr_bin.deploy" && mv -f "$_bkr_bin.deploy" "$_bkr_bin"; }; then
+  rm -f "$_bkr_bin.deploy" || true
   _bkr_fail "the relay could not be put in place, the former one is still there"
 elif ! _bkr_proved "$_bkr_bin" || ! [ -x "$_bkr_bin" ]; then
   _bkr_fail "sha256 mismatch or no exec bit after the swap: $_bkr_unit is left STOPPED, deploy it again"
