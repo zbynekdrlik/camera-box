@@ -313,8 +313,8 @@ def test_a_computer_without_the_settings_does_nothing(computer):
 
 
 def test_the_pins_of_this_tree_are_read():
-    for program in ("vswitcher", "streamer"):
-        assert mi.pinned(REPO, program)
+    for program in mi.PROGRAMS:
+        assert mi.pinned(REPO, program) and mi.pin_value(REPO, program, "sha256", "([0-9a-f]{64})")
 
 
 # --- the bundle and the install on a computer ---------------------------------------------------------------------
@@ -352,7 +352,7 @@ def test_only_a_computer_of_the_list_gets_it_and_leaving_the_list_takes_it_off(t
     _lib(tmp_path, f'mediabox_install_setup "{REPO}" strih-snv')
     config = json.loads((tmp_path / "fs/etc/mediabox/install.json").read_text())
     assert config["bundle"].endswith("/candidate") and config["may_change"] == "https://dcontroller.newlevel.media/api/may-change"
-    assert "enable --now mediabox-install.timer" in (tmp_path / "calls").read_text()
+    assert "enable mediabox-install.timer\nrestart mediabox-install.timer" in (tmp_path / "calls").read_text()
     assert _lib(tmp_path, f'mediabox_install_grade_row "{REPO}" strih-snv').startswith("OK|")
     assert _lib(tmp_path, f'mediabox_install_grade_row "{REPO}" strih-pp').startswith("FAIL|")
     _lib(tmp_path, f'mediabox_install_setup "{REPO}" strih-pp')

@@ -32,11 +32,20 @@ and installs it. A capture bug is a vstack issue, never a change here.
 
 ## Deploying the pin to a camera
 
+- **A camera of `scripts/mediabox-install-boxes.txt` installs the pin itself** (issue 1791, `mediabox-install`, every 15 min). To
+  stop it there: `systemctl stop mediabox-install.timer`; what it did is in `/run/mediabox-install/last.json` and under
+  `update` on `:8893`. A version you put there by hand that is not the pin of `candidate` is replaced by the pinned one. Putting
+  the program itself on a camera: a `git archive HEAD scripts systemd` unpacked in `/run` there, then
+  `bash scripts/mediabox-install-rows.sh self camN`.
+
 - `scripts/deploy-fleet.sh` with no `--binary` installs the artifact of the **main** head's ci.yml run, i.e. main's pin.
   While dev's pin is ahead of main (a release PR not merged yet) that is an OLDER vcapture: 21.12.2026 cam5 went
   1.9.19 -> 1.9.15 for ~3 min. Deploy dev's pin this way:
   `bash -c '. scripts/lib/capture-release.sh; capture_release_fetch "$PWD" linux "$1"' _ <dir>` then
   `CAMERA_SET=camN scripts/deploy-fleet.sh --binary <dir>/vcapture --no-relay`, and check the `version a -> b` line.
+- **When vstack raises the version byte of the picture's datagram** (`VERSION` in `jxs_link.rs`, 1 so far), pin it in two releases:
+  first the receivers that read both (vswitcher, streamer), then vcapture. The computers install at different hours, and a
+  camera's link can read `ok` while the strih cannot decode it (issue 1791).
 - **NDI output off (vcapture 2.1.0, issue 1599):** `PUT :8896/api/config` with `"ndi": {"output": false}` beside the keys that
   are there; the camera saves it, `/api/status` says `ndi_output: false`, and `verify-device` (h) then wants no NDI source on avahi.
   SNV cameras run so (owner 25.12.2026), after `[preview] ndi = false` is possible in shading 1.1.0; Poprad runs so too.

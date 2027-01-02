@@ -87,6 +87,7 @@ scripts/lib/interkom-audio.sh
 scripts/lib/log-bound.sh
 scripts/lib/log-diet.sh
 scripts/lib/mediabox-dsync.sh
+scripts/lib/mediabox-install.sh
 scripts/lib/mediabox-net.sh
 scripts/lib/mediabox-status.sh
 scripts/lib/mgmt-liveness.sh
@@ -164,6 +165,7 @@ scripts/mediabox-boxes/strih-pp.env
 scripts/mediabox-boxes/strih-snv.env
 scripts/mediabox-dante-filter.sh
 scripts/mediabox-dante-lease.py
+scripts/mediabox-install-boxes.txt
 scripts/mediabox-net.sh
 scripts/mediabox-services/bkshading-relay.env
 scripts/mediabox-services/bkshading-service.env
@@ -180,6 +182,7 @@ scripts/mediabox-services/vcapture.env
 scripts/mediabox-services/vdisplay.env
 scripts/mediabox-services/vswitcher.env
 scripts/mediabox-update.sh
+scripts/mediabox_install.py
 scripts/mediabox_manifest.py
 scripts/mediabox_status_grade.py
 scripts/ndi-discovery/ndi-config.v1.json
@@ -236,6 +239,8 @@ systemd/dcontroller-panel-app.service
 systemd/dsync-tray.service
 systemd/dtray.service
 systemd/intercom-tray.service
+systemd/mediabox-install.service
+systemd/mediabox-install.timer
 systemd/mediabox-status.service
 systemd/mediabox-status.sysusers
 systemd/mediabox-update.service

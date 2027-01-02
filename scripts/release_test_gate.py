@@ -29,7 +29,7 @@ WAIT_MIN = 120          # how long the test waits for a free rig; with YouTube i
 SCRIPTS = Path(__file__).resolve().parent
 # what the test must have read, or the pass says nothing about this release
 MEASURED = ("vcapture", "bkshading-relay", "cambox-tally", "intercom-cambox", "intercom-hub", "obs", "vswitcher")
-SELF_INSTALLED = ("vswitcher", "streamer")     # by scripts/mediabox_install.py, on the computers that say a `last_run`
+SELF_INSTALLED = ("vswitcher", "streamer", "vcapture")     # by scripts/mediabox_install.py, on the computers that say a `last_run`
 
 
 def judge(report, conclusion, want):

@@ -128,6 +128,8 @@ fail() {
 . "$HERE/lib/cambox-state.sh"  # issue 1643: vcapture.service.d/state.conf (vcapture keeps its settings)
 . "$HERE/lib/vcapture-core-dump.sh"  # issue 1638: vcapture.service.d/core-dump.conf (a core on abort)
 . "$HERE/lib/vcapture-cpu-weight.sh"  # issue 1629: the CPU weights (vcapture first)
+# shellcheck source=scripts/lib/mediabox-install.sh
+. "$HERE/lib/mediabox-install.sh"  # issue 1791: the [self-install] sub-step
 # shellcheck source=scripts/lib/mediabox-status.sh
 . "$HERE/lib/mediabox-status.sh"  # issue 1602: the [mediabox-status] sub-step (the machine service, :8893)
 # shellcheck source=scripts/lib/cambox-intercom-switch.sh
@@ -1821,6 +1823,15 @@ echo ""
 echo -e "${GREEN}[mediabox-status] Installing the machine service (issue 1602)...${NC}"
 mediabox_status_setup "$HERE/.." "$CAMERA_NAME" enable \
     || fail "mediabox-status could not be installed (above, issue 1602)"
+
+# =============================================================================
+# [self-install]: the box brings itself to the pinned versions (issue 1791, unnumbered sub-step, ENABLE-only)
+# =============================================================================
+# Only on the cameras of scripts/mediabox-install-boxes.txt. In the rw window, before STEP 18; verify-device.sh (bk) grades it.
+echo ""
+echo -e "${GREEN}[self-install] Installing mediabox-install where the list asks for it (issue 1791)...${NC}"
+mediabox_install_setup "$HERE/.." "$CAMERA_NAME" enable \
+    || fail "mediabox-install could not be installed (above, issue 1791)"
 
 # =============================================================================
 # [zram-swap]: swap on compressed RAM (issue 1428, unnumbered sub-step, ENABLE-only)

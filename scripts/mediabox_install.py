@@ -13,6 +13,10 @@ Nothing is downloaded while dcontroller says no. A program is switched only when
 recorded, and dcontroller gives a hold for this computer (dcontroller#478). Every answer that is not a plain yes is a no,
 and the next run asks again. A version that was not well is written down and not tried again until its pin moves.
 
+On a read-only root (a camera) the run works in /run/mediabox-install/work and the disk gets a copy of it in a short write
+window, before a switch and after it; a camera has no `free` of its own, dcontroller's hold is the whole answer, and it is
+well when it lost nothing it had: its picture may have been black before.
+
 State: /var/lib/mediabox-install (bundles/, archives/, state.json); the last run: /run/mediabox-install/last.json, which the
 machine service shows (:8893, `update`). Settings: /etc/mediabox/install.json {"bundle": the address of the folder
 with the bundle, "may_change": dcontroller's address}; without that file it ends at once. Tests: tests/python/test_mediabox_install_1791.py.
@@ -33,6 +37,7 @@ import urllib.request
 from pathlib import Path
 
 STATE = Path("/var/lib/mediabox-install")
+DISK = None             # on a read-only root: the STATE on the disk, while STATE is the copy in memory
 RUN = Path("/run/mediabox-install")
 CONFIG = Path("/etc/mediabox/install.json")
 MACHINE = Path("/etc/mediabox/machine.json")
@@ -45,10 +50,14 @@ WELL_FOR_S = 30         # and to stay so for this long
 LOOK_S = 5
 RATE = "4M"             # bytes a second of a download; the card carries the picture
 
-# program -> where it speaks, the pin, and the user's unit that is enabled when it is the chosen one of its computer
+# program -> where it speaks, and the user's unit that is enabled when it is the chosen one of its computer. A program that is
+# one `file` also names its pin and where its archive is; the others follow their name.
 PROGRAMS = {
     "vswitcher": {"url": "http://127.0.0.1:8780", "target": "vswitcher.target"},
     "streamer": {"url": "http://127.0.0.1:8785", "target": "streamer.target"},
+    "vcapture": {"url": "http://127.0.0.1:8896", "file": "/usr/local/bin/vcapture", "pin": "capture-release.pin",
+                 "tag": "CAPTURE_RELEASE_TAG", "sha256": "CAPTURE_LINUX_SHA256", "repo": "vstack",
+                 "archive": "vcapture-linux-amd64.tar.gz"},
 }
 
 
@@ -63,14 +72,21 @@ class NotNow(No):
 # --- decisions (pure) -------------------------------------------------------------------------------------------
 
 
-def pinned(bundle, program):
-    """The version X.Y.Z that BUNDLE pins for PROGRAM; None when it names none."""
+def pin_value(bundle, program, key, form):
+    """The value of KEY (`tag` or `sha256`) in the pin of PROGRAM; None when it is not there in this FORM."""
+    about = PROGRAMS.get(program, {})
+    name = about.get(key) or f"{program.upper()}_{'RELEASE_TAG' if key == 'tag' else 'LINUX_AMD64_SHA256'}"
     try:
-        text = (Path(bundle) / "scripts" / f"{program}-release.pin").read_text()
+        text = (Path(bundle) / "scripts" / about.get("pin", f"{program}-release.pin")).read_text()
     except OSError:
         return None
-    m = re.search(rf"^{program.upper()}_RELEASE_TAG=v([0-9]+\.[0-9]+\.[0-9]+)$", text, re.M)
+    m = re.search(rf"^{name}={form}$", text, re.M)
     return m.group(1) if m else None
+
+
+def pinned(bundle, program):
+    """The version X.Y.Z that BUNDLE pins for PROGRAM; None when it names none."""
+    return pin_value(bundle, program, "tag", r"v([0-9]+\.[0-9]+\.[0-9]+)")
 
 
 def not_free(program, state):
@@ -89,8 +105,9 @@ def not_free(program, state):
     return None
 
 
-def not_well(program, want, status, rows, cameras_before=(), cameras=None, chosen=True):
-    """Why PROGRAM is not well on version WANT; None when it is."""
+def not_well(program, want, status, rows, had=(), has=None, chosen=True, excused=()):
+    """Why PROGRAM is not well on version WANT; None when it is. HAD and HAS are what works() said before and says now;
+    EXCUSED are the problems it had before, and only those do not count."""
     bad = [r.split("|", 1)[1] for r in rows if r.startswith("FAIL|(" + program)]
     if not any(r.startswith(f"OK|({program}-release)") for r in rows):
         bad = bad or ["its files were not graded"]
@@ -100,14 +117,21 @@ def not_well(program, want, status, rows, cameras_before=(), cameras=None, chose
         return None
     if not isinstance(status, dict):
         return "no status"
-    if status.get("version") != want:
+    if str(status.get("version")).split("+")[0] != want:
         return f"it runs {status.get('version')}, not {want}"
     if status.get("state") != "on":
         return f"it is {status.get('state')}"
-    if status.get("health") != "ok":
-        return f"it says {status.get('health')}: {'; '.join(map(str, status.get('problems') or [])) or 'no reason given'}"
-    gone = [c for c in cameras_before if c not in (cameras or ())]
+    known = {plain(p) for p in excused}
+    new = [str(p) for p in status.get("problems") or [] if plain(p) not in known]
+    if status.get("health") != "ok" and (new or not known):
+        return f"it says {status.get('health')}: {'; '.join(new) or 'no reason given'}"
+    gone = [c for c in had if c not in (has or ())]
     return f"no picture from {', '.join(gone)}" if gone else None
+
+
+def plain(problem):
+    """A problem without its numbers: `the picture is black (luma p99 3)` stays the same problem with another reading."""
+    return re.sub(r"[0-9]+", "N", str(problem))
 
 
 def step(program, want, runs, chosen_bundle, good, refused):
@@ -165,11 +189,21 @@ def maybe(url):
 
 
 def chosen(program):
+    if "target" not in PROGRAMS[program]:
+        return True
     return (Path(HOME) / ".config/systemd/user/default.target.wants" / PROGRAMS[program]["target"]).is_symlink()
 
 
 def installed(program):
-    """The version whose files the program's link names."""
+    """The version on the disk: what the program's link names, or what its one file says of itself."""
+    file = PROGRAMS[program].get("file")
+    if file:
+        try:
+            said = subprocess.run([file, "--version"], capture_output=True, text=True, timeout=20, check=False).stdout
+        except (OSError, subprocess.SubprocessError):
+            return None
+        m = re.search(r"\b([0-9]+\.[0-9]+\.[0-9]+)", said)
+        return m.group(1) if m else "unknown"
     try:
         m = re.fullmatch(rf"{program}-v([0-9.]+)", os.readlink(Path(HOME) / ".local/lib" / program))
     except OSError:
@@ -177,14 +211,100 @@ def installed(program):
     return m.group(1) if m else None
 
 
-def cameras_with_picture(program):
-    if program != "vswitcher":
-        return []
-    return [c["camera"] for c in maybe(PROGRAMS[program]["url"] + "/api/v1/cameras") or [] if c.get("signal") == "ok"]
+def works(program):
+    """What PROGRAM has now and must still have after a change: the cameras of the strih, the links of a camera."""
+    url = PROGRAMS[program]["url"]
+    if program == "vswitcher":
+        return [c["camera"] for c in maybe(url + "/api/v1/cameras") or [] if c.get("signal") == "ok"]
+    if program == "vcapture":
+        return [f"its link {x.get('id')}" for x in (maybe(url + "/api/status") or {}).get("links") or [] if x.get("health") == "ok"]
+    return []
+
+
+def excused(program):
+    """The problems a camera has now: a black picture or a cable that is out is no reason to refuse a version."""
+    return (maybe(PROGRAMS[program]["url"] + "/api/status") or {}).get("problems") or [] if program == "vcapture" else []
+
+
+def no_link(program):
+    """A camera with links of which none works sends nothing to anybody."""
+    links = (maybe(PROGRAMS[program]["url"] + "/api/status") or {}).get("links") or [] if program == "vcapture" else []
+    return bool(links) and not any(x.get("health") == "ok" for x in links)
+
+
+def settle():
+    """On a read-only root the work goes on in memory, from what lies on the disk. A camera's root counts as one also
+    while it is writable: that is somebody's window, or one of ours that did not close."""
+    global STATE, DISK
+    camera = (RUN / "work").exists() or any(Path(p["file"]).exists() for p in PROGRAMS.values() if "file" in p)
+    if DISK is not None or (not camera and os.access(STATE.parent, os.W_OK)):
+        return
+    DISK, STATE = STATE, RUN / "work"
+    if not STATE.exists():
+        new = RUN / ".work"
+        shutil.rmtree(new, ignore_errors=True)
+        if DISK.exists():
+            shutil.copytree(DISK, new, symlinks=True)
+        else:
+            new.mkdir()
+        new.replace(STATE)
+
+
+def keep(bundle):
+    """A copy of STATE to the disk of a read-only root, in one write window; No when it could not be written."""
+    if DISK is None:
+        return
+    try:
+        done = subprocess.run(["bash", str(bundle / "scripts/mediabox-install-rows.sh"), "keep", str(STATE), str(DISK)],
+                              env={**os.environ, "CAMBOX_SELF_MARK": str(RUN / "window")}, text=True,
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=INSTALL_S, check=False)
+    except (subprocess.SubprocessError, OSError) as e:
+        raise No(f"the state could not be written to the disk: {type(e).__name__}") from e
+    if done.returncode:
+        said = done.stdout.strip().splitlines()
+        why = next((x for x in said if x.startswith("FAIL")), (said or ["no reason given"])[-1])
+        raise No(f"the state could not be written to the disk: {why}")
+
+
+def flush(state, may_change, box):
+    """What the disk does not have yet goes there, and a write window of ours that did not close is closed. It needs no
+    network but dcontroller's word, and not even that for the window. The reason it could not, or None."""
+    left_open = (RUN / "window").exists()
+    if DISK is None or (kept() and not left_open):
+        return None
+    here = [state.get("bundle"), *(p.get("good") for p in state["programs"].values())]
+    bundle = next((STATE / "bundles" / c for c in here if c and (STATE / "bundles" / c).is_dir()), None)
+    if bundle is None:
+        return None
+    try:
+        if not left_open:
+            ask(may_change, box)
+        keep(bundle)
+    except NotNow as e:
+        log(f"its state is not on the disk yet: {e}")
+    except No as e:
+        log(str(e))
+        return str(e)
+    return None
+
+
+def kept():
+    """Whether the disk already says what matters after a cut: what was begun, what is refused, and a way back."""
+    if DISK is None:
+        return True
+    disk, here = (read_json(d / "state.json", {"programs": {}})["programs"] for d in (DISK, STATE))
+    return all(lasting(DISK, disk.get(p) or {}, p) == lasting(STATE, mine, p) for p, mine in here.items())
+
+
+def lasting(state, mine, program):
+    """A later bundle with the same version of PROGRAM is the same way back: for it nothing is written to a camera's disk."""
+    good = pinned(state / "bundles" / mine["good"], program) if mine.get("good") else None
+    return mine.get("trying"), mine.get("refused") or [], good
 
 
 def rows_call(bundle, verb, program, box):
     env = dict(os.environ)
+    env["CAMBOX_SELF_MARK"] = str(RUN / "window")
     for name in PROGRAMS:
         env[f"{name.upper()}_RELEASE_CACHE"] = str(STATE / "archives" / name)
     return subprocess.run(
@@ -232,21 +352,20 @@ def fetch_bundle(base, may_change, box):
 
 def fetch_archive(bundle, program, may_change, box):
     """The program's archive into the cache, before the hold is taken: the switch itself needs no network."""
-    want = pinned(bundle, program)
-    sha = re.search(rf"^{program.upper()}_LINUX_AMD64_SHA256=([0-9a-f]{{64}})$",
-                    (bundle / "scripts" / f"{program}-release.pin").read_text(), re.M)
+    want, sha = pinned(bundle, program), pin_value(bundle, program, "sha256", "([0-9a-f]{64})")
     if not sha:
         raise No(f"the pin of {program} names no sha256")
-    name = f"{program}-v{want}-linux-amd64.tar.zst"
+    about = PROGRAMS[program]
+    name = about.get("archive", f"{program}-v{want}-linux-amd64.tar.zst")
     to = STATE / "archives" / program / f"v{want}" / name
-    if to.exists() and hashlib.sha256(to.read_bytes()).hexdigest() == sha.group(1):
+    if to.exists() and hashlib.sha256(to.read_bytes()).hexdigest() == sha:
         return
     ask(may_change, box)
     to.parent.mkdir(parents=True, exist_ok=True)
     part = to.with_suffix(".part")
     try:
-        download(f"https://github.com/zbynekdrlik/{program}/releases/download/v{want}/{name}", part)
-        if hashlib.sha256(part.read_bytes()).hexdigest() != sha.group(1):
+        download(f"https://github.com/zbynekdrlik/{about.get('repo', program)}/releases/download/v{want}/{name}", part)
+        if hashlib.sha256(part.read_bytes()).hexdigest() != sha:
             raise No(f"the archive of {program} {want} is not the pinned one")
         part.replace(to)
     except (subprocess.SubprocessError, OSError) as e:
@@ -256,7 +375,7 @@ def fetch_archive(bundle, program, may_change, box):
 
 
 def free_or_no(program):
-    if not chosen(program):
+    if "file" in PROGRAMS[program] or not chosen(program):
         return
     why = not_free(program, http(PROGRAMS[program]["url"] + "/api/v1/state", timeout=5))
     if why:
@@ -284,14 +403,14 @@ def take(may_change, box, what):
 
 
 def judge(bundle, program, box, before):
-    """None when the program is well and stays so; the reason otherwise."""
+    """None when the program is well and stays so; the reason otherwise. BEFORE is (works, excused) from before the change."""
     want = pinned(bundle, program)
     until, since, rows = time.monotonic() + WELL_WITHIN_S, None, None
     while True:
         if rows is None:    # it hashes the whole release: again only while it finds a fault
             rows = rows_call(bundle, "grade", program, box).stdout.splitlines()
-        why = not_well(program, want, maybe(PROGRAMS[program]["url"] + "/api/status"), rows, before,
-                       cameras_with_picture(program), chosen(program))
+        why = not_well(program, want, maybe(PROGRAMS[program]["url"] + "/api/status"), rows, before[0],
+                       works(program), chosen(program), before[1])
         now = time.monotonic()
         if why:
             since = None
@@ -319,11 +438,11 @@ def put(bundle, program, box, before):
         return f"{type(e).__name__}: {e}"
 
 
-def switch(bundle, good, program, box, may_change, note, cut_off=False):
+def switch(bundle, good, program, box, may_change, begin, end, cut_off=False):
     """(result, text) of one switch; result is `done`, `back` (the former version again) or `broken`.
 
-    NOTE(True) writes down that a switch has begun, before the first change. A run that dies in between leaves it there,
-    and the next one (CUT_OFF) goes back without trying the version again.
+    BEGIN() writes down that a switch has begun, before the first change. A run that dies in between leaves it there, and
+    the next one (CUT_OFF) goes back without trying the version again. END(done) writes the outcome, while the hold lasts.
     """
     want = pinned(bundle, program)
     if not cut_off:
@@ -333,20 +452,20 @@ def switch(bundle, good, program, box, may_change, note, cut_off=False):
         free_or_no(program)
     lease = take(may_change, box, f"{program} {want}")
     try:
-        before = []
+        before = ([], excused(program))
         why = "its installation was cut off"
         if not cut_off:
             free_or_no(program)      # again: it may have gone on the air in between
-            before = cameras_with_picture(program)
-            note(True)
+            before = (works(program), excused(program))
+            begin()
             log(f"{program} {want}: installing")
             why = put(bundle, program, box, before)
             if why is None:
-                note(False)
+                end(True)
                 return "done", f"{want} is well"
         log(f"{program} {want} is not well: {why}; back to {pinned(good, program)}")
         worse = put(good, program, box, before)
-        note(False)
+        end(False)
         if worse is None:
             return "back", f"{want} was not well ({why}); {pinned(good, program)} runs again"
         return "broken", f"{want} was not well ({why}), and {pinned(good, program)} is not either: {worse}"
@@ -376,18 +495,22 @@ def run(look):
         log(f"no {CONFIG}: this computer does not install by itself")
         return 0
     box = json.loads(MACHINE.read_text())["name"]
+    settle()
     for d in (STATE / "bundles", STATE / "archives"):
         d.mkdir(parents=True, exist_ok=True)
     state = read_json(STATE / "state.json", {"programs": {}})
     told = {"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "programs": {}}
     rc = 0
+    stuck = None if look else flush(state, config["may_change"], box)
+    if stuck:
+        told["error"], rc = stuck, 1
     try:
         bundle = fetch_bundle(config["bundle"], config["may_change"], box)
     except NotNow as e:
         log(f"waits: {e}")
         told["waits"] = str(e)
         write_json(RUN / "last.json", told)
-        return 0
+        return rc
     except No as e:
         log(str(e))
         told["error"] = str(e)
@@ -396,8 +519,9 @@ def run(look):
     state["bundle"] = told["commit"] = bundle.name
     for program in PROGRAMS:
         runs = installed(program)
-        if runs is None:
-            continue        # not on this computer
+        known = state["programs"].get(program) or {}
+        if runs is None and not ("file" in PROGRAMS[program] and (known.get("good") or known.get("trying"))):
+            continue        # not on this computer; a file that was well here and does not start any more is put back
         mine = state["programs"].setdefault(program, {"good": None, "refused": []})
         want = pinned(bundle, program)
         what, why = step(program, want, runs, bundle.name, mine["good"], mine["refused"])
@@ -405,9 +529,29 @@ def run(look):
         if tried:
             what, why = "switch", "an installation was cut off"
 
-        def note(begun, program=program, mine=mine):
-            mine["trying"] = bundle.name if begun else None
+        new = STATE / "bundles" / (tried or bundle.name)
+
+        def begin(mine=mine):
+            mine["trying"] = bundle.name
             write_json(STATE / "state.json", state)
+            try:
+                keep(bundle)
+            except No:
+                mine["trying"] = None
+                raise
+
+        def end(done, program=program, mine=mine, new=new):
+            mine["trying"] = None
+            if done:
+                mine["good"] = new.name
+            else:
+                mine["refused"] = sorted({*mine["refused"], pinned(new, program)})
+            write_json(STATE / "state.json", state)
+            sweep(state)
+            try:
+                keep(bundle)
+            except No as e:     # said at the end of the run, which tries once more
+                log(str(e))
 
         result = "waits" if what == "switch" else "none"
         if not look:
@@ -415,19 +559,17 @@ def run(look):
                 if what == "mark":
                     fetch_archive(bundle, program, config["may_change"], box)
                     bad = not_well(program, want, maybe(PROGRAMS[program]["url"] + "/api/status"),
-                                   rows_call(bundle, "grade", program, box).stdout.splitlines(), chosen=chosen(program))
+                                   rows_call(bundle, "grade", program, box).stdout.splitlines(), chosen=chosen(program),
+                                   excused=excused(program))
+                    if not bad and no_link(program):
+                        bad = "no link of it works"
                     if bad:
                         raise No(f"it runs {want} and is not well, so this is no way back: {bad}")
                     mine["good"], result = bundle.name, "good"
                 elif what == "switch":
-                    new = STATE / "bundles" / (tried or bundle.name)
                     result, why = switch(new, STATE / "bundles" / mine["good"], program, box, config["may_change"],
-                                         note, cut_off=bool(tried))
-                    if result == "done":
-                        mine["good"] = new.name
-                    else:
-                        mine["refused"] = sorted({*mine["refused"], pinned(new, program)})
-                        rc = 1
+                                         begin, end, cut_off=bool(tried))
+                    rc = rc if result == "done" else 1
             except No as e:
                 why = str(e)
         told["programs"][program] = {"runs": installed(program), "wanted": want, "result": result, "why": why}
@@ -438,6 +580,10 @@ def run(look):
             break           # one program in one run: the next one is judged on a computer that has settled
     if not look:
         sweep(state)
+        told.pop("error", None)
+        stuck = flush(state, config["may_change"], box)
+        if stuck:       # the next run tries again; after a cut the computer would go back from a version that is well
+            told["error"], rc = stuck, 1
     write_json(RUN / "last.json", told)
     return rc
 
