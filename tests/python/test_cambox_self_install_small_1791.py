@@ -258,9 +258,27 @@ def test_one_that_is_off_or_not_meant_for_this_camera_is_not_touched(camera, off
             camera.unit("condition", "no")
     camera.offer_small("1.1.0")
     _, said = camera.run(camera.which)
+    if (camera.which, off) == (AUTOFOCUS, "state"):     # it rests, see the next test
+        assert (said["result"], camera.small(), camera.state) == ("done", "1.1.0", "off")
+        return
     assert camera.small() == "1.0.0" and camera.holds == []
     assert not [c for c in camera.changed() if camera.which in c]
     assert said is None if off == "not declared" else said["result"] == "waits"
+
+
+@pytest.mark.parametrize("sick", [False, True])
+def test_autofocus_is_changed_and_judged_while_it_rests(tmp_path, monkeypatch, sick):
+    """It runs and answers while it is off, which is nearly always: it would never come to a new version otherwise."""
+    c = SmallCamera(tmp_path, monkeypatch, AUTOFOCUS)
+    c.state = "off"
+    c.by_hand()
+    assert c.run(AUTOFOCUS)[1]["result"] == "good"
+    c.offer_small("1.1.0")
+    if sick:
+        c.sick["1.1.0"] = ["it lost the shading relay"]
+    assert c.run(AUTOFOCUS)[1]["result"] == ("back" if sick else "done")
+    assert c.small() == ("1.0.0" if sick else "1.1.0") and c.state == "off"
+    c.close()
 
 
 def test_nothing_is_written_when_no_pin_moved(camera):
