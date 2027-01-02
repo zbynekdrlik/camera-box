@@ -98,6 +98,7 @@ def test_the_box_kinds_the_ticket_names(facts):
         assert "dsync" in boxes[obs_box]["services"], obs_box
     for stream in ("stream-snv", "stream-pp"):   # issue 1759: dcontroller's Map sees who makes the broadcast
         assert {"obs", "streamer"} <= set(boxes[stream]["services"]), stream
+    assert [b for b in boxes if "smixer" in boxes[b]["services"]] == ["stream-snv"]   # issue 1793: the stream's sound
     for strih in ("strih-snv", "strih-pp"):
         for sid in ("intercom-hub", "strih-tally", "bkshading-service"):
             assert sid in boxes[strih]["services"], (strih, sid)
