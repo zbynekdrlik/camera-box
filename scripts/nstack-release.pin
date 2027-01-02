@@ -1,0 +1,6 @@
+# issue 1791: the release of nstack, our own NDI library, whose libnstack.so a computer has in /usr/lib/nstack. Read by
+# scripts/lib/nstack-release.sh and scripts/mediabox_install.py; each key exactly once, no other line except comments.
+# nstack is private: its file never comes into this public repository, a bundle or a release. A computer fetches it from the
+# git tag dist/v<version> with a key of its own. The sha256 is the one of the release's own libnstack.so.
+NSTACK_RELEASE_TAG=v0.7.6
+NSTACK_LINUX_AMD64_SHA256=53feac49a77e7f646c511c938c78cc038d67c9d76b7e12e9df213b1160ac2a7d

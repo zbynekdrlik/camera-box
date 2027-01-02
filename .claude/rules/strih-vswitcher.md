@@ -55,7 +55,7 @@ which program cuts, and a new version runs only after `systemctl --user restart 
   QR check then looks at the program that stream-snv receives. A strih that does not answer is treated as an OBS one
   and fails by name.
 - **NDI in vswitcher comes through our own library** (issue 1669, vswitcher 1.1.0): `VSWITCHER_NDI=nstack` in `engine.env`,
-  the private `/usr/lib/nstack/libnstack.so` put on the box by hand, and `ndi.adapters.allowed = [STRIH_IP]` in both
+  the private `/usr/lib/nstack/libnstack.so` of `scripts/nstack-release.pin` (setup-strih step 8, then it updates itself), and `ndi.adapters.allowed = [STRIH_IP]` in both
   NDI configs. OBS reads the user's one too, from its next start. The way back: take the line out, restart
   `vswitcher.target`. What vswitcher sends still goes through `/usr/lib/ndi`.
 

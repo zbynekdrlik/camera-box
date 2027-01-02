@@ -19,6 +19,7 @@ well when it lost nothing it had: its picture may have been black before. Its sm
 with a window of their own; one that is off or not meant for this camera is left alone. While the intercom stands aside for
 the rig's TEST only its files are changed; `aside` names that bundle until the intercom runs: then it is judged, and goes back.
 Without any `good` the files found in place during a TEST become it: they are the only way back there is.
+So does the library nstack that somebody put there by hand (found()). It is `aside` while no program has it loaded.
 
 A bundle carries the machine service (`bin`) and this program. This program follows its bundle at the end of a run that
 changed nothing: renew() says how, and why a faulty one does not stay for good.
@@ -67,6 +68,7 @@ RATE = "4M"             # bytes a second of a download; the card carries the pic
 # one `file` also names its pin and where its archive is; the others follow their name. `contract` = a small program: its row
 # in the bundle says whether it is this computer's turn, fetches it and proves it, its status page says the rest; `on` = only on
 # a `camera` or only on a computer with a writable root (`strih`). `bundled` = it lies in the bundle, its version is the bundle's.
+# `library` = a file that another program has loaded: that one, the vcapture or the chosen one of its computer, speaks for it.
 # LAN = the address of this computer. `pins` names the pin of each computer; one it does not name takes `pin`.
 PROGRAMS = {
     "vswitcher": {"url": "http://127.0.0.1:8780", "target": "vswitcher.target"},
@@ -84,6 +86,7 @@ PROGRAMS = {
                      "tag": "INTERCOM_RELEASE_TAG"},
     "strih-tally": {"contract": True, "on": "strih", "url": "http://127.0.0.1:9247", "pin": "tally-release.pin",
                     "tag": "TALLY_RELEASE_TAG"},
+    "nstack": {"contract": True, "library": "/usr/lib/nstack/libnstack.so"},
     "mediabox-status": {"contract": True, "bundled": True, "url": "http://LAN:8893"},     # last: no release test waits for it
 }
 
@@ -229,8 +232,18 @@ def maybe(url):
         return None
 
 
+def speaker(program):
+    """The program whose page speaks for PROGRAM: itself, or the one that has a library loaded; None when there is none now."""
+    if "library" not in PROGRAMS[program]:
+        return program
+    return next((p for p, about in PROGRAMS.items() if ("target" in about and chosen(p)) or Path(about.get("file", "/none")).exists()), None)
+
+
 def status_of(program):
     """What the status page of PROGRAM says; None when it does not answer."""
+    if "library" in PROGRAMS[program]:
+        said = status_of(speaker(program)) if speaker(program) else None
+        return {**said, "version": installed(program)} if isinstance(said, dict) else None
     url = PROGRAMS[program]["url"]
     if "LAN" in url:
         url = url.replace("LAN", json.loads(MACHINE.read_text())["addresses"][0])
@@ -245,6 +258,12 @@ def chosen(program):
 
 def installed(program):
     """The version on the disk: what the program's link names, or what its one file or its status page says."""
+    if "library" in PROGRAMS[program]:
+        try:
+            m = re.search(rb"nstack ([0-9]+\.[0-9]+\.[0-9]+) \([0-9a-f]+\)", Path(PROGRAMS[program]["library"]).read_bytes())
+        except OSError:
+            return None
+        return m.group(1).decode() if m else None
     if "contract" in PROGRAMS[program]:
         m = re.search(r"\b([0-9]+\.[0-9]+\.[0-9]+)", str((status_of(program) or {}).get("version")).removeprefix("v"))
         return m.group(1) if m else None
@@ -266,6 +285,9 @@ def installed(program):
 def works(program):
     """What PROGRAM has now and must still have after a change: the cameras of the strih, the links of a small program. A
     phone at the intercom's hub is no such link: it comes back under another name, or its owner went home."""
+    program = speaker(program)
+    if program is None:
+        return []
     url = PROGRAMS[program]["url"]
     if program == "vswitcher":
         return [c["camera"] for c in maybe(url + "/api/v1/cameras") or [] if c.get("signal") == "ok"]
@@ -390,7 +412,7 @@ def left_alone(bundle, program, box, tried, unjudged=None):
     if kind == "aside":
         m = re.search(r"\b[0-9]+\.[0-9]+\.[0-9]+", why)
         return kind, m.group(0) if m else None
-    if kind in ("no", "waits") or (kind and not tried and not (kind == "down" and unjudged)):
+    if kind in ("no", "waits") or (kind and not tried and not (kind in ("down", "unfetched") and unjudged)):
         return "no" if kind in ("no", "absent") else "waits", why
     status = status_of(program) or {}
     if status.get("state") == "off":
@@ -487,6 +509,24 @@ def fetch_archive(bundle, program, may_change, box):
         raise No(f"the archive of {program} {want} did not come: {e}") from e
     finally:
         part.unlink(missing_ok=True)
+
+
+def found(bundle, program, version):
+    """The name of a bundle made of BUNDLE and the library that lies here: the way back also to a version no pin ever named."""
+    name, lib = f"{bundle.name}-found", Path(PROGRAMS[program]["library"]).read_bytes()
+    archive, new = STATE / "archives" / program / f"v{version}" / Path(PROGRAMS[program]["library"]).name, STATE / ".new"
+    archive.parent.mkdir(parents=True, exist_ok=True)
+    with archive.open("wb") as f:       # the only copy there is
+        f.write(lib)
+        f.flush()
+        os.fsync(f.fileno())
+    shutil.rmtree(new, ignore_errors=True)
+    shutil.copytree(bundle, new, symlinks=True, ignore=shutil.ignore_patterns(".sha256", "bin"))    # it is no bundle on offer
+    (new / f"scripts/{program}-release.pin").write_text(
+        f"{shell_name(program)}_RELEASE_TAG=v{version}\n{shell_name(program)}_LINUX_AMD64_SHA256={hashlib.sha256(lib).hexdigest()}\n")
+    shutil.rmtree(STATE / "bundles" / name, ignore_errors=True)
+    new.replace(STATE / "bundles" / name)
+    return name
 
 
 def free_or_no(bundle, program, box, aside=False, unjudged=None):
@@ -739,6 +779,11 @@ def run(look, prove=None):
             continue        # not on this computer; a file that was well here and does not start any more is put back
         mine = state["programs"].setdefault(program, {"good": None, "refused": []})
         want = pinned(bundle, program)
+        if "library" in about and not look and mine["good"] is None and want and runs != want:
+            try:
+                mine["good"] = found(bundle, program, runs)
+            except OSError as e:
+                log(f"{program}: the file that lies here could not be kept: {e}")
         what, why = step(program, want, runs, bundle.name, mine["good"], mine["refused"])
         tried, unjudged, sick = mine.get("trying"), mine.get("aside"), None
         if tried:
@@ -765,6 +810,8 @@ def run(look, prove=None):
                 mine["trying"] = None
             if result != "waits":
                 mine.pop("aside", None)
+            if mine["trying"] is None:      # what its row noted of this change, see nstack-release.sh
+                (RUN / f"{program}.restarted").unlink(missing_ok=True)
             if result in ("done", "aside"):
                 mine["aside" if aside or result == "aside" else "good"] = new.name
             elif result not in ("waits", "around"):

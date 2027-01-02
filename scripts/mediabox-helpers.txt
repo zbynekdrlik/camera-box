@@ -29,6 +29,7 @@ scripts/dstack-leg-filter.pin
 scripts/dstack-nic-standard.pin
 scripts/dtray-release.pin
 scripts/e2e_measurement_pins.py
+scripts/github-known-hosts
 scripts/imag-host.sh
 scripts/imag_latency_enforce.py
 scripts/imag_record_encoder.py
@@ -95,6 +96,7 @@ scripts/lib/ndi-alive.sh
 scripts/lib/ndi-discovery.sh
 scripts/lib/ndi-provision.sh
 scripts/lib/nic-standard.sh
+scripts/lib/nstack-release.sh
 scripts/lib/obs-box-background.sh
 scripts/lib/obs-box-write.sh
 scripts/lib/obs-fleet.sh
@@ -186,6 +188,7 @@ scripts/mediabox_install.py
 scripts/mediabox_manifest.py
 scripts/mediabox_status_grade.py
 scripts/ndi-discovery/ndi-config.v1.json
+scripts/nstack-release.pin
 scripts/obs-release.pin
 scripts/obs_box_stream_profile.py
 scripts/obs_fleet_table.py

@@ -2,6 +2,8 @@
 paths:
   - "scripts/capture-release.pin"
   - "scripts/lib/capture-release.sh"
+  - "scripts/nstack-release.pin"
+  - "scripts/lib/nstack-release.sh"
   - ".github/workflows/ci.yml"
   - ".github/workflows/release.yml"
 ---
@@ -55,6 +57,8 @@ and installs it. A capture bug is a vstack issue, never a change here.
   are there; the camera saves it, `/api/status` says `ndi_output: false`, and `verify-device` (h) then wants no NDI source on avahi.
   SNV cameras run so (owner 25.12.2026), after `[preview] ndi = false` is possible in shading 1.1.0; Poprad runs so too.
 - **From vcapture 2.3.0 NDI is our own library and nothing else** (issue 1694): its file `/usr/lib/nstack/libnstack.so` lies there
-  BEFORE the install, by hand (never put it into this public repository). Without it the camera goes on, but has no NDI and no
+  BEFORE the install (never put it into this public repository). `scripts/nstack-release.pin` names it; setup-device and the row
+  `nstack` of mediabox-install fetch it with the computer's own key (`scripts/lib/nstack-release.sh`, issue 1791). A key nobody
+  registered yet waits, its public half stands in `:8893` `update.last_run.programs.nstack.why`: airuleset registers it. Without it the camera goes on, but has no NDI and no
   operator picture over NDI; `/api/status` says why. `ndi.library` is read and ignored. Poprad has 1.9.x until its package of
   issue 1441: a vcapture older than 1.9.43 refuses a settings file with an `ndi` key.
