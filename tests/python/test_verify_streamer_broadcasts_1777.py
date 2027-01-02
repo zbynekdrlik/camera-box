@@ -39,15 +39,6 @@ def test_streamer_itself_is_graded(change, want):
     assert _sh("stream-streamer.sh", 'stream_streamer_live_grade "$DOC" v1.0.3', DOC=doc).startswith(want)
 
 
-@pytest.mark.parametrize("bits,kbit,want", [
-    ("42000000", 42000, "OK (streamer-rate)"), ("42000000", 19000, "BAD (streamer-rate) its picture has 19000 kbit/s, the fact says 42000"),
-    ("none", 19000, "OK (streamer-rate)"), ("42000000", None, "BAD (streamer-rate)")])
-def test_the_rate_of_the_running_engine_is_graded(bits, kbit, want):   # issue 1794
-    doc = "" if kbit is None else json.dumps({"encoding": {"picture": {"kbit": kbit}}})
-    assert _sh("stream-streamer.sh", 'stream_streamer_rate_grade "$DOC" "$BITS"', DOC=doc, BITS=bits).startswith(want)
-    assert "stream_streamer_rate_grade " in VERIFY
-
-
 def test_it_is_the_choice_of_stream_program_that_counts(tmp_path):
     ask = 'if stream_streamer_chosen "%s"; then echo yes; else echo no; fi' % tmp_path
     assert _sh("stream-streamer.sh", ask) == "no"

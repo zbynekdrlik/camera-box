@@ -125,7 +125,7 @@ def test_both_stream_boxes_get_the_options_from_the_facts_of_obs(box, name, opti
     assert r.returncode == 0, r.stderr
     engine = box.home / ".config/streamer/engine.env"
     options += ' --people companion,page,dcontroller-page,mcontrol-page'   # issue 1766: the confirmed press in dcontroller's page is a person
-    options += ' --keep-free-gb 20'   # and no --picture-bits: the fact is none on both (issue 1794)
+    options += ' --keep-free-gb 20'   # and never --picture-bits, no option since 1.2.0 (issue 1794)
     options += ' --hears "STREAM master L@desk-x" "STREAM master R@desk-x"'   # RX1 and RX2 of OBS, the marker is not sound
     assert "OPTIONS=" + options in engine.read_text().splitlines()
     assert "--sends" not in engine.read_text()             # issue 1777: streamer 1.0.1 ends at once with it
@@ -235,13 +235,8 @@ def test_a_changed_window_restarts_only_itself_and_only_while_streamer_runs(box,
     assert (WINDOW_TRY in asked) is on and TRY not in asked
 
 
-def test_the_rate_of_the_picture_is_a_fact_and_streamers_trial_file_goes(box):
-    """issue 1794: the engine refuses the option when it stands there twice, and then it does not start."""
-    fact = "STRIH_BOX_FACTS[STRIH_STREAMER_PICTURE_BITS]=%s\n"
-    for bits, want in (("none", None), ("42000000", "42000000")):
-        r = box.run(fact % bits + "stream_streamer_engine_env")
-        assert r.returncode == 0, r.stderr
-        assert re.findall(r"--picture-bits (\S+)", r.stdout) == ([want] if want else [])
+def test_streamers_trial_file_with_the_rate_goes(box):
+    """issue 1794: since 1.2.0 the rate is changed on streamer's page, and the engine ends at once with the option."""
     trial = box.home / ".config/systemd/user/streamer-engine.service.d/90-rate-trial.conf"
     assert box.install().returncode == 0
     assert box.row("streamer-config").startswith("OK")

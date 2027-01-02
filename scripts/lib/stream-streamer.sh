@@ -67,18 +67,16 @@ _stream_streamer_hears() {
 
 # stream_streamer_engine_env -> engine.env from the loaded facts; rc 1 + a line when one is missing.
 stream_streamer_engine_env() {
-  local box key strih port latency hold sound iface hears v bits
+  local box key strih port latency hold sound iface hears v
   box="$(strih_lx_hostname)" && key="$(obs_box_stream_key)" && strih="$(strih_jxs_venue_strih_fact STRIH_HOSTNAME)" \
     && port="$(strih_box_fact STRIH_JXS_PROGRAM_PORT)" && latency="$(strih_box_fact STRIH_JXS_PROGRAM_PIN_MS)" \
     && hold="$(strih_jxs_program_resend_hold)" && sound="$(strih_box_fact STRIH_PROGRAM_AUDIO_SYNC_MS)" \
-    && iface="$(_strih_dante_input_iface)" && hears="$(_stream_streamer_hears)" \
-    && bits="$(strih_box_fact STRIH_STREAMER_PICTURE_BITS)" || return 1
+    && iface="$(_strih_dante_input_iface)" && hears="$(_stream_streamer_hears)" || return 1
   for v in "$port" "$latency" "$hold" "$sound"; do
     [[ "$v" =~ ^[0123456789]+$ ]] || { echo "streamer: a port or a delay of ${box} is '${v}', not a number (STRIH_JXS_PROGRAM_*, STRIH_PROGRAM_AUDIO_SYNC_MS)" >&2; return 1; }
   done
-  if [ "$bits" = none ]; then bits=""; else bits=" --picture-bits ${bits}"; fi   # issue 1794
   printf '%s\n' "# mediabox issue 1744, written by setup-strih step 16p from the facts of this box" \
-    "OPTIONS=--box ${box} --restreamer ${OBS_BOX_STREAM_RTMP_SERVER}/${key} --strih ${strih} --listen 0.0.0.0:${port} --hold-ms ${hold} --latency-ms ${latency} --sound-ms ${sound} --dante ${iface} --dante-name ${box}-streamer --people ${STREAMER_PEOPLE} --keep-free-gb ${STREAMER_KEEP_FREE_GB}${bits} --hears ${hears}"
+    "OPTIONS=--box ${box} --restreamer ${OBS_BOX_STREAM_RTMP_SERVER}/${key} --strih ${strih} --listen 0.0.0.0:${port} --hold-ms ${hold} --latency-ms ${latency} --sound-ms ${sound} --dante ${iface} --dante-name ${box}-streamer --people ${STREAMER_PEOPLE} --keep-free-gb ${STREAMER_KEEP_FREE_GB} --hears ${hears}"
 }
 stream_streamer_out_env() {
   printf '%s\n' "# mediabox issue 1744, written by setup-strih step 16p" "FOLDER=$1"
@@ -107,7 +105,7 @@ stream_streamer_obs_text() {
 
 # issue 1777 (streamer issue 34): soft 0, so nobody has the priority who does not ask for it, and OBS keeps none (issue 1357).
 STREAMER_RTPRIO=10
-# issue 1794: streamer's own file with the rate; beside the option in engine.env its engine does not start
+# issue 1794: streamer's own file with an option that its engine refuses since 1.2.0
 STREAMER_TRIAL=.config/systemd/user/streamer-engine.service.d/90-rate-trial.conf
 _stream_streamer_rtprio_file() { printf '%s' "${STREAM_STREAMER_ROOT:-}/etc/systemd/system/user@.service.d/streamer-rtprio.conf"; }
 stream_streamer_rtprio_text() {
@@ -303,16 +301,6 @@ print(d["state"], d["version"], d["health"], " ".join("; ".join(d["problems"]).s
   elif [ "$state" != on ]; then bad "(streamer-live) it is chosen and switched ${state}: nothing makes the broadcast"
   elif [ "$health" != ok ]; then bad "(streamer-live) v${ver} says ${health}: ${why:-no reason given}"
   else ok "(streamer-live) v${ver} makes the broadcast, no problem told"; fi
-}
-
-# stream_streamer_rate_grade OUTPUTS_JSON BITS -> one row: the running engine writes the picture at the rate of the facts (issue 1794)
-stream_streamer_rate_grade() {
-  local got want="${2-}"
-  got="$(printf '%s' "${1-}" | python3 -c 'import json, sys; print(json.load(sys.stdin)["encoding"]["picture"]["kbit"])' 2>/dev/null)" || got=""
-  if [ -z "$got" ]; then bad "(streamer-rate) no rate on http://127.0.0.1:8785/api/v1/outputs -- stream-program status"
-  elif [ "$want" = none ]; then ok "(streamer-rate) its picture has ${got} kbit/s, its own"
-  elif [ "${got}000" = "$want" ]; then ok "(streamer-rate) its picture has ${got} kbit/s"
-  else bad "(streamer-rate) its picture has ${got} kbit/s, the fact says ${want%000} -- re-run setup-strih.sh step 16p"; fi
 }
 
 stream_streamer_grade_report() {
