@@ -158,17 +158,18 @@ def test_the_live_view_gives_the_first_whole_picture(monkeypatch):
             messages.append("closed")
 
     monkeypatch.setitem(sys.modules, "websocket", type("M", (), {"create_connection": staticmethod(lambda *a, **k: Ws())}))
-    assert F.key_picture("h", 1) == b"whole" and messages == ["closed"]
+    assert F.key_picture("h", 1, "/api/v1/view") == b"whole" and messages == ["closed"]
 
 
-def _picture(put):
-    """The live view with a QR code painted into the part PUT (None = without one), as an encoded picture."""
+def _picture(way, put):
+    """The live picture WAY with a QR code painted into its part PUT (None = without one), as an encoded picture."""
     import cv2
     import numpy as np
     import qrcode
-    img = np.full((F.VIEW[1], F.VIEW[0], 3), 90, np.uint8)
+    (width, height), parts = F.VIEWS[way]
+    img = np.full((height, width, 3), 90, np.uint8)
     if put:
-        x, y, _, h = F.PARTS[put]
+        x, y, _, h = parts[put]
         code = np.array(qrcode.make("P1798637190.348576.1798643000242419127.2950764658").convert("L"))
         side = h * 7 // 10
         code = cv2.resize(code, (side, side), interpolation=cv2.INTER_AREA)
@@ -176,9 +177,15 @@ def _picture(put):
     return cv2.imencode(".png", img)[1].tobytes()
 
 
+def test_the_pictures_are_those_of_the_pinned_streamer():
+    """docs/API.md of streamer 1.1.0: what goes out is a picture of its own."""
+    assert {way: size for way, (size, _) in F.VIEWS.items()} == {"/api/v1/view/program": (1920, 1080), "/api/v1/view": (1280, 900)}
+
+
 @pytest.mark.parametrize("put", ["program", "preview", "PRO", None])
-def test_a_code_is_found_in_the_part_that_shows_it(put):
-    found = F.codes(_picture(put))
+def test_a_code_is_found_in_the_part_that_shows_it(put, monkeypatch):
+    monkeypatch.setattr(F, "key_picture", lambda host, port, way: _picture(way, put if put in F.VIEWS[way][1] else None))
+    found = F.pictures("h", 1)
     assert set(found) == {"streamer program", "streamer preview", "streamer PRO"}
     assert [k for k, v in found.items() if v] == ([f"streamer {put}"] if put else [])
     assert event_assert.pixel_proof_ok(found) is (put is None)
