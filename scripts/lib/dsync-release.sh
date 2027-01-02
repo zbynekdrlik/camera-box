@@ -7,24 +7,25 @@
 # DANTESYNC_VERSION_PIN in scripts/dantesync-version-gate.sh; a pin bump edits that line and the shas
 # below together, and tests/python/test_dsync_swap_1487.py fails when they disagree.
 #
-# The shas are the release's own, read from `gh release view v2.0.1 -R zbynekdrlik/dsync`, so a release
+# The shas are the release's own, read from `gh release view v2.0.4 -R zbynekdrlik/dsync`, so a release
 # asset replaced after the pin is refused even with a matching `.sha256` beside it.
 
 # Empty (a fixture release of its own) = no pinned sha.
-DSYNC_PINNED_SHA_VERSION="${DSYNC_PINNED_SHA_VERSION-2.0.1}"
-DSYNC_SHA256_LINUX="7065fe105a377e4e083e719220ed6fe30ffab233243cd8ae6b5e6aa7cc74843f"
-DSYNC_SHA256_WINDOWS="eb5b35f4f3553290db2723689a09dad705caa79ec17529290a2efb9c1f67114d"
-# issue 1441: the Linux tray has a version of its own: 2.0.2 changed only the tray (dsync#256), and a clock is not
+DSYNC_PINNED_SHA_VERSION="${DSYNC_PINNED_SHA_VERSION-2.0.4}"
+DSYNC_SHA256_LINUX="0ad652af9e9802be32d987730627c6fa57d768c699adc9f88d8e111f2048c992"
+DSYNC_SHA256_WINDOWS="5f698df02e98d4bce6fcc1920d4cb520543a983206361a03354f06f277c00643"
+# issue 1441: the Linux tray may have a version of its own: 2.0.2 changed only the tray (dsync#256), and a clock is not
 # restarted for an icon. It counts while the fleet stands on the pinned version above; a pin bump sets both alike.
-DSYNC_TRAY_LINUX_VERSION="2.0.2"
-DSYNC_SHA256_TRAY_LINUX="ae3e9dd16153588dc66a236ed66e562034cca9be77b04f4b315cfe1228d17000"
-DSYNC_SHA256_TRAY_WINDOWS="e60cda41285f9dd5b4a2fc6c31e10ba2bbc6d00eeac5d0ea5e7740d54e28c3c1"
+DSYNC_TRAY_LINUX_VERSION="2.0.4"
+DSYNC_SHA256_TRAY_LINUX="879d906519c274a32d1c9a86852d5e6da86a22c26a252e3b511d73e98b0245ec"
+DSYNC_SHA256_TRAY_WINDOWS="c77c023e63c8f52b59bb5ab62a117ec95779584677c27f9479856a3777bcb05c"
 
 # dsync_release_pinned_sha ASSET VERSION -> the pinned sha256 of ASSET (dsync-linux-amd64,
 # dsync-windows-amd64.exe, dsync-tray-linux-amd64, dsync-tray-windows-amd64.exe) when VERSION is the
 # pinned version; empty for any other version (a --target roll then has only the release's own
 # `.sha256`) or an unknown asset. Always rc 0.
 dsync_release_pinned_sha() {
+  [ -n "$DSYNC_PINNED_SHA_VERSION" ] || return 0
   if [ "${1:-}" = dsync-tray-linux-amd64 ]; then
     [ -z "${2:-}" ] || [ "$2" != "${DSYNC_TRAY_LINUX_VERSION:-}" ] || printf '%s' "$DSYNC_SHA256_TRAY_LINUX"
     return 0

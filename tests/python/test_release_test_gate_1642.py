@@ -21,7 +21,7 @@ def _report(**over):
     p = gate.pins()
     doc = {"kind": "release", "venue": "snv", "youtube": True, "verdict": "pass", "steps": [
         {"step": "versions", "ok": True, "lines": [
-            f"cam2: bkshading-relay {p['bkshading-relay']}, cambox-tally {p['cambox-tally']}, dsync 2.0.1, vcapture {p['vcapture']}+g192f9c78eb",
+            f"cam2: bkshading-relay {p['bkshading-relay']}, cambox-tally {p['cambox-tally']}, dsync 2.0.4, vcapture {p['vcapture']}+g192f9c78eb",
             f"cam3: intercom-cambox {p['intercom-cambox']}, vcapture {p['vcapture']}+g192f9c78eb",
             f"strih: intercom-hub {p['intercom-hub']}, obs v{p['obs']}, vswitcher {p['vswitcher']}"]},
         {"step": "video", "ok": True, "lines": ["w01-CAM2: 0 pictures twice, 0 missing"]}]}
