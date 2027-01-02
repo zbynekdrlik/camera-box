@@ -34,6 +34,7 @@ PINS = {
 NOT_PINNED = {
     "dsync": "the clock is installed by dsync's own upgrade",
     "dlisten": "dstack installs it",
+    "smixer": "its own session installs and updates it (issue 1793)",
     "mediabox-status": "it comes with the release of this repository",
 }
 
