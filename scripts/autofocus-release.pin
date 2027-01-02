@@ -4,9 +4,9 @@
 # space-separated: a camera not listed here gets nothing and verify-device does not ask for it.
 # AUTOFOCUS_RELAYS = the cameras whose shading relay runs on another machine, `camN=http://HOST:PORT` (issue 1657).
 # cam1 and cam4 by address: Poprad's router has no cam1-shading.lan / cam4-shading.lan yet (issue 1772, mikrotik-nlm 101).
-AUTOFOCUS_RELEASE_TAG=v1.7.1
-AUTOFOCUS_RELEASE_COMMIT=7c1c55cebb57ffad56fa23c86af55e06cfe4797b
-AUTOFOCUS_LINUX_AMD64_SHA256=a253ad23f8644c36e1ca215f873f9fa816e822c3fedfa079dcce3f60f72b040e
+AUTOFOCUS_RELEASE_TAG=v1.8.0
+AUTOFOCUS_RELEASE_COMMIT=67e54c946333bc2cdff719a288411b241e8f6579
+AUTOFOCUS_LINUX_AMD64_SHA256=531d9b4f780fb8a4d192c417b93bdb5413cc995776034639c9cd9cacdb4e33eb
 AUTOFOCUS_UNIT_SHA256=781aedb34046dfc83ba166b074b2efd8fa65f5e953a4ba5d04533072ed2012d6
 AUTOFOCUS_CAMERAS="cam1 cam2 cam3 cam4 cam5 cam6 cam7"
 AUTOFOCUS_RELAYS="cam1=http://10.77.8.53:8771 cam3=http://cam3-shading.lan:8771 cam4=http://10.77.8.63:8771"
