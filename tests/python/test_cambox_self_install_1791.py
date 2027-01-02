@@ -115,7 +115,7 @@ class Camera:
                 self.wfile.write(json.dumps(data).encode())
 
             def do_GET(self):
-                if self.path == f"/may/{camera.NAME}":
+                if self.path == f"/may/{camera.NAME}?who=zbynekdrlik/mediabox":
                     return self.answer({"may": camera.may, "why": "an event"})
                 if self.path != "/api/status":
                     return self.answer(*camera.page(self.path))
