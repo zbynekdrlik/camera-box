@@ -9,6 +9,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 
 import pytest
 from test_cambox_self_install_1791 import REPO, WINDOW, Camera, mi
@@ -19,6 +20,7 @@ STUBS = {
     **CAMERA_STUBS,
     "ssh": '''echo "$*" >> "$FAKE/ssh"
 [ ! -e "$FAKE/port22-closed" ] || [[ "$*" == *443* ]] || { echo "connect to host github.com port 22: Connection refused" >&2; exit 255; }
+for a; do case "$a" in UserKnownHostsFile=*) [ -s "${a#*=}" ] || { printf 'Host key verification failed.\n' >&2; exit 255; } ;; esac; done
 while [ "$1" != -i ]; do shift; done
 grep -qxF "$(ssh-keygen -y -f "$2" | cut -d' ' -f1,2)" "$FAKE/registered" 2>/dev/null || { echo "git@github.com: Permission denied (publickey)." >&2; exit 255; }
 exec git-upload-pack "$FAKE/remote"''',
@@ -36,7 +38,7 @@ begin() {
 }
 case "$1" in
   show) name "${*: -1}"; if [ -e "$FAKE/failed-$n" ]; then echo failed; elif [ -d "$d" ]; then echo active; else echo inactive; fi ;;
-  stop) shift; for u; do name "$u"; rm -rf "$d"; done ;;
+  stop) shift; if [ -e "$FAKE/cut" ]; then rm "$FAKE/cut"; name "$1"; rm -rf "$d"; kill -9 "$PPID" "$(cat "$FAKE/pid")"; fi; for u; do name "$u"; rm -rf "$d"; done ;;
   start | restart) shift; for u; do case "$u" in vswitcher-*) ;; *) begin "$u" ;; esac; done ;;
 esac''',
 }
@@ -190,7 +192,7 @@ def test_the_others_go_on_while_it_waits(camera):
     assert camera.run("nstack")[1]["why"] == "nstack has no release v0.7.7 for git"
 
 
-def test_a_computer_without_git_says_so(camera, monkeypatch):
+def test_a_computer_without_git_or_host_keys_says_so(camera, monkeypatch):
     camera.run("nstack")
     tools = camera.dir / "tools"
     tools.mkdir()
@@ -198,6 +200,9 @@ def test_a_computer_without_git_says_so(camera, monkeypatch):
         for f in os.scandir(d):
             if not f.name.startswith("git") and not (tools / f.name).is_symlink():
                 (tools / f.name).symlink_to(f.path)
+    for bundle in (mi.STATE / "bundles").iterdir():
+        (bundle / "scripts/github-known-hosts").unlink()
+    assert camera.run("nstack")[1]["why"] == "GitHub cannot be reached with git: Host key verification failed."
     monkeypatch.setenv("PATH", f"{camera.dir / 'stub'}:{tools}")
     rc, said = camera.run("nstack")
     assert (rc, said["result"]) == (0, "waits") and said["why"].startswith("git is not installed on this computer; its key: ssh-ed25519 ")
@@ -272,6 +277,84 @@ def test_a_cut_in_the_middle_is_undone_without_the_network(camera):
     assert (rc, said["result"], camera.has()) == (1, "back", "0.6.0") and "cut off" in said["why"]
 
 
+def test_a_run_killed_with_the_root_open_and_the_camera_stopped_is_undone(camera):
+    camera.ready()
+    (camera.dir / "cut").touch()
+    code = f"import os, mediabox_install as m\nfrom pathlib import PosixPath\nopen({str(camera.dir / 'pid')!r}, 'w').write(str(os.getpid()))\n"
+    code += "".join(f"m.{n} = {v!r}\n" for n, v in camera.names.items()) + "m.main([])"
+    died = subprocess.run([sys.executable, "-c", code], cwd=REPO / "scripts", check=False, capture_output=True, text=True)
+    assert died.returncode == -9, died.stderr
+    assert (camera.dir / "root").read_text() == "rw\n" and not list((camera.dir / "proc").iterdir())
+    (camera.dir / "registered").unlink()
+    rc, said = camera.run("nstack")
+    assert (rc, said["result"], camera.has()) == (1, "back", "0.6.0"), said
+    assert camera.process() and (camera.dir / "root").read_text() == "ro\n"
+
+
+def test_nothing_starts_while_the_root_does_not_close(camera):
+    camera.ready()
+    real = mi.put
+
+    def held(*args):
+        (camera.dir / "busy").touch()
+        return real(*args)
+    mi.put = held
+    try:
+        assert camera.run("nstack")[1]["result"] == "broken"
+    finally:
+        mi.put = real
+    assert not [c for c in camera.changed() if c.startswith("start")] and not list((camera.dir / "proc").iterdir())
+    (camera.dir / "busy").unlink()
+    assert camera.run("nstack")[1]["result"] == "back"
+    assert camera.process() and "start vcapture.service root=ro" in camera.changed()
+
+
+def test_a_screen_that_is_broken_by_itself_is_no_fault_of_the_library(camera):
+    camera.ready()
+    (camera.dir / "failed-vdisplay").touch()
+    assert camera.run("nstack")[1]["result"] == "done"
+    assert not [c for c in camera.changed() if "vdisplay" in c]
+
+
+def test_one_that_was_switched_off_after_a_change_is_not_started_by_the_next(camera):
+    camera.ready()
+    assert camera.run("nstack")[1]["result"] == "done"
+    shutil.rmtree(camera.process())
+    camera.changed()
+    camera.offer("0.7.7")
+    assert camera.run("nstack")[1]["result"] == "done" and camera.has() == "0.7.7"
+    assert not [c for c in camera.changed() if "service" in c]
+
+
+def test_a_program_that_runs_on_the_former_file_is_no_way_back_and_one_that_failed_waits(camera):
+    camera.ready()
+    camera.lib.parent.chmod(0o755)      # the setup laid the file while vcapture ran
+    camera.lib.write_text(library("0.7.6"))
+    (camera.process() / "maps").write_text(f"7f00-7f01 r-xp 0 08:02 1 {camera.lib} (deleted)\n")
+    _, said = camera.run("nstack")
+    assert said["result"] == "none" and "still runs on the former one" in said["why"]
+    shutil.rmtree(camera.process())
+    (camera.dir / "failed-vcapture").touch()
+    assert camera.run("nstack")[1]["why"] == "vcapture does not run"
+
+
+def test_a_kept_library_that_lost_its_bytes_is_fetched_again(camera):
+    camera.ready()
+    bundle = mi.fetch_bundle((camera.dir / "offer").as_uri(), camera.url + "/may", camera.NAME)
+    mi.prepare(bundle, "nstack", camera.url + "/may", camera.NAME)
+    kept = mi.STATE / "archives/nstack/v0.7.6/libnstack.so"
+    whole = kept.read_bytes()
+    kept.write_bytes(b"")
+    mi.prepare(bundle, "nstack", camera.url + "/may", camera.NAME)
+    assert kept.read_bytes() == whole
+
+
+def test_the_right_library_put_there_by_hand_still_gets_a_key(camera):
+    camera.lib.parent.chmod(0o755)
+    camera.lib.write_text(library("0.7.6"))
+    assert camera.run("nstack")[1]["result"] == "good" and camera.key.exists()
+
+
 @pytest.mark.parametrize("off", ["it is off", "it has no NDI"])
 def test_a_program_that_does_not_have_it_loaded_is_not_touched(camera, off):
     camera.ready()
@@ -326,6 +409,10 @@ def test_the_setup_makes_the_key_and_lays_the_library_and_verify_reads_it(strih)
     strih.register()
     assert "is installed" in call(setup) and call(grade).startswith("OK|(nstack)") and "is there" in call(setup)
     assert call(f'{grade} ""').startswith("FAIL|(nstack)")
+    strih.lib.unlink()
+    assert "is not there" in call(grade)
+    strih.run("nstack")
+    assert "run the setup" in strih.last()["programs"]["nstack"]["why"]
     assert strih.changed() == []
 
 

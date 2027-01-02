@@ -28,7 +28,7 @@ _ns_pin() {
   [ -n "$tag" ] && [ -n "$sha" ] || { _ns_err "scripts/nstack-release.pin names no release"; return 1; }
 }
 
-_ns_is() { [ -f "$1" ] && echo "$2  $1" | sha256sum --status -c; }     # FILE SHA
+_ns_is() { [ -f "$1" ] && [ "$(sha256sum < "$1" | cut -d' ' -f1)" = "$2" ]; }     # FILE SHA
 _ns_version() { LC_ALL=C grep -aoE 'nstack [0-9]+\.[0-9]+\.[0-9]+ \([0-9a-f]+\)' "$1" | head -n 1 | cut -d' ' -f2; }
 
 # nstack_key_make BOX -> the key of this computer is there. The root has to be writable.
@@ -71,7 +71,8 @@ nstack_reach() {
         return 1 ;;
     esac
   done
-  echo "GitHub cannot be reached with git: $(tail -n 1 <<<"$said")"
+  # the last lines are advice that git always gives
+  echo "GitHub cannot be reached with git: $(grep -vE '^$|^fatal: Could not read from remote|^Please make sure|^and the repository exists' <<<"$said" | tail -n 1)"
   return 1
 }
 
@@ -97,7 +98,8 @@ _ns_lay() {
 _ns_name() { mv -f -- "$(_ns_lib).new" "$(_ns_lib)"; }
 
 # nstack_setup ROOT BOX -> the key and the pinned library, on a writable root; nothing is restarted. A library that cannot be
-# fetched yet is a warning that shows the public half: the next run of the setup, or of mediabox-install, fetches it.
+# fetched yet is a warning that shows the public half: the next run of the setup fetches it. mediabox-install does so too where
+# another version lies already; like every program it makes no first install, which would have no way back.
 nstack_setup() {
   local root="$1" tag sha tmp why
   _ns_pin "$root" || return 1
@@ -117,9 +119,9 @@ nstack_setup() {
 nstack_grade_row() {
   local tag sha got
   _ns_pin "$1" 2>/dev/null || { echo "FAIL|(nstack) scripts/nstack-release.pin is unreadable"; return 0; }
-  if [ "$#" -ge 2 ]; then got="$2"; else got="$(sha256sum "$(_ns_lib)" 2>/dev/null | cut -d' ' -f1)"; fi
+  if [ "$#" -ge 2 ]; then got="$2"; else got="$(sha256sum "$(_ns_lib)" 2>/dev/null | cut -d' ' -f1 || true)"; fi
   if [ "$got" = "$sha" ]; then echo "OK|(nstack) $NSTACK_LIB is $tag, the pinned one"
-  else echo "FAIL|(nstack) $NSTACK_LIB is ${got:-not there}, the pin is $tag -- it comes by itself or with the setup, once the key of this computer is registered"; fi
+  else echo "FAIL|(nstack) $NSTACK_LIB is ${got:-not there}, the pin is $tag -- run the setup again; a former version is replaced by itself, once the key of this computer is registered"; fi
 }
 
 # --- the row `nstack` of mediabox-install -----------------------------------------------------------------------
@@ -158,10 +160,10 @@ _ns_maps() {
   done
 }
 
-# the programs a change restarted, in memory: each has to load the library again. After ten minutes it is judged, and one that
-# was started without NDI since then is no fault.
+# the programs that the change which is open has stopped, in memory: each has to run and to load the library again, also when the
+# run was killed in between. mediabox_install.py takes the mark away with the end of the change.
 _ns_mark() { echo "${_CSI_MARK%/*}/nstack.restarted"; }
-_ns_due() { find "$(_ns_mark)" -mmin -10 -exec cat {} + 2>/dev/null || true; }
+_ns_due() { cat "$(_ns_mark)" 2>/dev/null || true; }
 
 # nstack_self_kept ROOT BOX CACHE -> rc 0 when CACHE holds the pinned library whole.
 nstack_self_kept() {
@@ -169,23 +171,24 @@ nstack_self_kept() {
   _ns_pin "$1" && _ns_is "$3/$tag/libnstack.so" "$sha"
 }
 
-# nstack_self_about ROOT BOX CACHE USER HOME -> as cambox_self_about. `unfetched|why` = the release cannot be had: it waits, and
-# does not stand in the way of a change that was cut off. `aside|version` = no program has it loaded: only the file changes.
+# nstack_self_about ROOT BOX CACHE USER HOME -> as cambox_self_about. `aside|version` = no program has it loaded: only the file
+# changes. `unfetched|why` = the release cannot be had: it waits, but does not stand in the way of a change that was cut off or of
+# a verdict. `missing` = a first install, which the setup makes.
 nstack_self_about() {
-  local root="$1" tag sha url="" why program state
-  [ -f "$(_ns_lib)" ] || { echo "missing|$NSTACK_LIB is not here: the setup puts it there"; return 0; }
+  local root="$1" tag sha url="" why program state aside="" off=unfetched
+  [ -f "$(_ns_lib)" ] || { echo "missing|$NSTACK_LIB is not here: run the setup; the key of this computer: $(cat "$(_ns_key).pub" 2>/dev/null || echo none)"; return 0; }
   _ns_pin "$root" || return 1
-  if ! nstack_self_kept "$@" && ! _ns_is "$(_ns_lib)" "$sha" && { [ -s "$(_ns_key)" ] || ! command -v ssh-keygen >/dev/null; }; then
-    why="$(nstack_reach "$root")" || { echo "unfetched|$why"; return 0; }
-  fi
   program="$(_ns_user "$5" "$2")" state=inactive
   [ -z "$program" ] || state="$(_ns_state "$program" "$4")" || return 1
-  case "$state" in
-    active) if grep -q "^$program " <<<"$(_ns_maps "$5")"; then return 0; fi ;;
-    failed | activating) echo "down|$program does not run"; return 0 ;;
-  esac
-  if [ -n "$program" ] && grep -qx "$program" <<<"$(_ns_due)"; then echo "down|$program did not load it"
-  else echo "aside|$(_ns_version "$(_ns_lib)")"; fi
+  case "$state" in failed | activating) echo "down|$program does not run"; return 0 ;; esac
+  if [ "$state" != active ] || ! grep -q "^$program " <<<"$(_ns_maps "$5")"; then
+    if [ -n "$program" ] && grep -qx "$program" <<<"$(_ns_due)"; then echo "down|$program did not load it"; return 0; fi
+    aside="aside|$(_ns_version "$(_ns_lib)")" off=waits
+  fi
+  if ! nstack_self_kept "$@" && ! _ns_is "$(_ns_lib)" "$sha" && { [ -s "$(_ns_key)" ] || ! command -v ssh-keygen >/dev/null; }; then
+    why="$(nstack_reach "$root")" || { echo "$off|$why"; return 0; }
+  fi
+  [ -z "$aside" ] || echo "$aside"
 }
 
 _ns_key_in_window() (
@@ -202,10 +205,10 @@ nstack_self_prepare() {
   local root="$1" tag sha
   _ns_pin "$root"
   mkdir -p "$3/$tag"
-  if _ns_is "$(_ns_lib)" "$sha"; then cp -- "$(_ns_lib)" "$3/$tag/libnstack.so"; return 0; fi
-  if [ ! -s "$(_ns_key)" ]; then
+  if [ ! -s "$(_ns_key)" ] && command -v ssh-keygen >/dev/null; then
     if _csi_writable "$root" "$2"; then nstack_key_make "$2"; else _ns_key_in_window "$2"; fi
   fi
+  if _ns_is "$(_ns_lib)" "$sha"; then cp -- "$(_ns_lib)" "$3/$tag/libnstack.so"; return 0; fi
   nstack_fetch "$root" "$3/$tag/libnstack.so"
 }
 
@@ -215,18 +218,16 @@ nstack_self_install() (
   set -euo pipefail
   root="$1" user="$4" home="$5" tag="" sha="" again=""
   nstack_self_kept "$@" || { echo "nstack: $3 holds no whole release; nothing was changed" >&2; exit 1; }
-  maps="$(_ns_maps "$home")"
-  for p in vcapture vdisplay vswitcher streamer; do
-    case "$p:$(_ns_user "$home" "$2")" in vcapture:vcapture | vdisplay:vcapture | vswitcher:vswitcher | streamer:streamer) ;; *) continue ;; esac
-    case "$(_ns_state "$p" "$user")" in
-      inactive) ;;
-      failed | activating) again="$again $p"; continue ;;
-      *) if grep -q "^$p " <<<"$maps"; then again="$again $p"; continue; fi ;;
-    esac
-    if grep -qsx "$p" "$(_ns_mark)"; then again="$again $p"; fi
+  _ns_pin "$root"
+  maps="$(_ns_maps "$home")" program="$(_ns_user "$home" "$2")" due="$(_ns_due)"
+  for p in $program vdisplay; do
+    state=""
+    if [ "$p" = "$program" ]; then state="$(_ns_state "$p" "$user")"; elif [ "$program" != vcapture ]; then continue; fi
+    case "$state" in failed | activating) again="$again $p"; continue ;; esac     # the library may be what it dies of
+    if [ "$state" != inactive ] && grep -q "^$p " <<<"$maps" || grep -qx "$p" <<<"$due"; then again="$again $p"; fi
   done
   mkdir -p "${_CSI_MARK%/*}"
-  file="$3/$(_ns_pin "$root" && echo "$tag")/libnstack.so"
+  file="$3/$tag/libnstack.so"
   if _csi_writable "$root" "$2"; then
     _ns_lay "$file"
     tr ' ' '\n' <<<"${again# }" > "$(_ns_mark)"
@@ -242,7 +243,9 @@ nstack_self_install() (
   ! grep -q '^other ' <<<"$maps" || { echo "nstack: a program of the rig's TEST has the library loaded; nothing was changed" >&2; exit 1; }
   _csi_window "The library may be the former one."
   stopped=""
-  trap 'rc=$?; ( rw_close ) || rc=1; [ -z "$stopped" ] || systemctl start $stopped || rc=1; exit "$rc"' EXIT
+  # on every end: the root closes, tried once more when somebody held it, and only then what was stopped starts again
+  trap 'rc=$?; ( rw_close ) || rc=1; [ "$(_csi_root_mode)" = ro ] || ( RW_WINDOW=1; rw_close ) || true
+    if [ "$(_csi_root_mode)" != ro ]; then rc=1; elif [ -n "$stopped" ]; then systemctl start $stopped || rc=1; fi; exit "$rc"' EXIT
   _csi_open
   _ns_lay "$file"
   tr ' ' '\n' <<<"${again# }" > "$(_ns_mark)"

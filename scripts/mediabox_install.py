@@ -412,7 +412,7 @@ def left_alone(bundle, program, box, tried, unjudged=None):
     if kind == "aside":
         m = re.search(r"\b[0-9]+\.[0-9]+\.[0-9]+", why)
         return kind, m.group(0) if m else None
-    if kind in ("no", "waits") or (kind and not tried and not (kind == "down" and unjudged)):
+    if kind in ("no", "waits") or (kind and not tried and not (kind in ("down", "unfetched") and unjudged)):
         return "no" if kind in ("no", "absent") else "waits", why
     status = status_of(program) or {}
     if status.get("state") == "off":
@@ -516,7 +516,10 @@ def found(bundle, program, version):
     name, lib = f"{bundle.name}-found", Path(PROGRAMS[program]["library"]).read_bytes()
     archive, new = STATE / "archives" / program / f"v{version}" / Path(PROGRAMS[program]["library"]).name, STATE / ".new"
     archive.parent.mkdir(parents=True, exist_ok=True)
-    archive.write_bytes(lib)
+    with archive.open("wb") as f:       # the only copy there is
+        f.write(lib)
+        f.flush()
+        os.fsync(f.fileno())
     shutil.rmtree(new, ignore_errors=True)
     shutil.copytree(bundle, new, symlinks=True, ignore=shutil.ignore_patterns(".sha256", "bin"))    # it is no bundle on offer
     (new / f"scripts/{program}-release.pin").write_text(
@@ -777,7 +780,10 @@ def run(look, prove=None):
         mine = state["programs"].setdefault(program, {"good": None, "refused": []})
         want = pinned(bundle, program)
         if "library" in about and not look and mine["good"] is None and want and runs != want:
-            mine["good"] = found(bundle, program, runs)
+            try:
+                mine["good"] = found(bundle, program, runs)
+            except OSError as e:
+                log(f"{program}: the file that lies here could not be kept: {e}")
         what, why = step(program, want, runs, bundle.name, mine["good"], mine["refused"])
         tried, unjudged, sick = mine.get("trying"), mine.get("aside"), None
         if tried:
@@ -804,6 +810,8 @@ def run(look, prove=None):
                 mine["trying"] = None
             if result != "waits":
                 mine.pop("aside", None)
+            if mine["trying"] is None:      # what its row noted of this change, see nstack-release.sh
+                (RUN / f"{program}.restarted").unlink(missing_ok=True)
             if result in ("done", "aside"):
                 mine["aside" if aside or result == "aside" else "good"] = new.name
             elif result not in ("waits", "around"):
