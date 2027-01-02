@@ -15,8 +15,9 @@ The job `release-test` in ci.yml (push to `main` only) starts dcontroller's test
   strih-snv).
   `python3 scripts/release_test_gate.py ready` on dev1 names what is missing; run it before the merge.
   `deploy-fleet` runs it again and ends red before the test is asked for (issue 1754).
-  vswitcher on strih-snv and streamer on stream-snv install themselves from the bundle of the merge (issue 1791):
-  their new pin need not run before it, and that step waits for them up to 50 min. A hold or booking of the computer
+  vswitcher on strih-snv, streamer on stream-snv, and vcapture, the intercom and the tally light on the cameras of
+  `scripts/mediabox-install-boxes.txt` install themselves from the bundle of the merge (issue 1791): their new pin need
+  not run before it, and that step waits for them up to 80 min. One that is switched off waits and ends that step red. A hold or booking of the computer
   by anybody, ours too, makes them wait: book the test's hour so that 45 min before it are free.
 - **An event at SNV** (running, or beginning within 125 min) or a rig held for two hours ends it without a
   measurement. Start the job again afterwards (`gh run rerun <id> --failed`); the tag follows on its pass.

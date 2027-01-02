@@ -8,7 +8,9 @@
 # the running one, its version and commit proved, a rename, the window closed, the start.
 # While a window of ours is open its mark lies in memory (CAMBOX_SELF_MARK): a root that did not close, also because the
 # run was killed, is closed by the next one. A writable root without the mark is somebody else's work and is left alone.
-# Seam (tests): CAMBOX_SELF_ROOT, a prefix of /usr/local/bin; mount, findmnt, sync and systemctl on PATH.
+# The small programs (the intercom, the tally light, autofocus) keep the installers they have on a camera: each stops its
+# service, opens and closes a window of its own and starts again. Here they get the mark, and their files from a cache.
+# Seam (tests): CAMBOX_SELF_ROOT, a prefix of the box's paths; mount, findmnt, sync and systemctl on PATH.
 # Tests: tests/python/test_cambox_self_install_1791.py.
 
 _CSI_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -54,6 +56,7 @@ cambox_self_keep() (
     mkdir -p "$to/${item%/*}"
     rm -rf -- "$to/.new"
     cp -a -- "$from/$item" "$to/.new"
+    sync -f "$to/.new"      # before the name: a power cut must not leave it under its name with empty files
     mv -T -- "$to/.new" "$to/$item"
   done < <(cd "$from" && find bundles archives -mindepth 1 \( -path 'bundles/*' -prune -o -path 'archives/*/*' -prune \) -print0)
   sync -f "$to"
@@ -102,4 +105,163 @@ cambox_self_grade_vcapture() {
   # a camera that stays writable loses its disk at the next power cut; the former version does not change that, it is said
   got="$(_csi_root_mode)"
   if [ "$got" = ro ]; then echo "OK|(root) read-only"; else echo "NOTE|(root) it reads $got"; fi
+}
+
+# --- the small programs of a camera: PROGRAM is also the name of its unit ------------------------------------------
+
+_csi_libs() {  # PROGRAM -> its own installer
+  case "$1" in
+    intercom-cambox) . "$_CSI_HERE/cambox-intercom-switch.sh" ;;
+    cambox-tally) . "$_CSI_HERE/cambox-tally.sh" ;;
+    autofocus) . "$_CSI_HERE/cambox-autofocus.sh" ;;
+  esac
+}
+
+# cambox_self_about ROOT PROGRAM BOX -> nothing when PROGRAM may be changed here; `no|` = not meant for BOX; `absent|` = no
+# unit that loads (a first install needs its secrets; a cut can leave an empty one); `waits|why` = somebody switched it off;
+# `down|why` = it should run and does not.
+cambox_self_about() {
+  local root="$1" program="$2" box="$3" rc=0 is
+  _csi_libs "$program"
+  case "$program" in
+    intercom-cambox) is="$(cambox_intercom_mode "$box")" || return 1; [ "$is" = service ] || rc=1 ;;
+    autofocus) autofocus_wanted "$root" "$box" || rc=$? ;;
+    *) is="$(sed -n 's/^MEDIABOX_SERVICES=//p' "$root/scripts/mediabox-boxes/$box.env" 2>/dev/null || true)"
+       case " $is " in *" $program "*) ;; *) rc=1 ;; esac ;;
+  esac
+  [ "$rc" -le 1 ] || return 1
+  is="$(systemctl show -p LoadState -p ActiveState -p UnitFileState -p ConditionResult "$program.service")" || return 1
+  is=" ${is//$'\n'/ } "
+  if [ "$rc" = 1 ]; then echo "no|"; return 0; fi
+  if [[ "$is" != *" LoadState=loaded "* ]]; then echo "absent|"; return 0; fi
+  case "$is" in
+    *" UnitFileState=enabled "*) ;;
+    *) echo "waits|its service is not enabled"; return 0 ;;
+  esac
+  case "$is" in
+    *" ActiveState=inactive "*" ConditionResult=no "* | *" ConditionResult=no "*" ActiveState=inactive "*) echo "waits|it stands aside for the test of the rig" ;;
+    *" ActiveState=inactive "* | *" ActiveState=failed "*) echo "down|its service does not run" ;;
+    *" ActiveState=activating "*) echo "down|its service starts again and again" ;;
+  esac
+}
+
+# cambox_self_kept ROOT PROGRAM BOX CACHE -> rc 0 when CACHE/vX.Y.Z holds the pinned files whole. It needs no network.
+cambox_self_kept() {
+  local root="$1" program="$2" cache="$4" tag sha kind name
+  _csi_libs "$program"
+  case "$program" in
+    intercom-cambox)
+      read -r tag sha <<<"$(cambox_intercom_release_pin "$root")"
+      [ -n "$sha" ] && [ "$(_cambox_intercom_file_sha "$cache/$tag/$CAMBOX_INTERCOM_ASSET")" = "$sha" ]
+      ;;
+    cambox-tally)
+      tag="$(tally_pin_tag "$root")" || return 1
+      for kind in firmware service; do
+        name="$(tally_asset_name "$root" "$kind")" && sha="$(tally_pin_sha256 "$root" "$name")" || return 1
+        [ "$(_tally_sha "$cache/$tag/$name")" = "$sha" ] || return 1
+      done
+      ;;
+    autofocus)
+      tag="$(autofocus_pin_tag "$root")" && sha="$(autofocus_want_sha "$root")" || return 1
+      [ "$(cd "$cache/$tag" 2>/dev/null && sha256sum autofocus autofocus.service | cut -d' ' -f1 | tr '\n' ' ')" = "$sha " ]
+      ;;
+  esac
+}
+
+# cambox_self_prepare ROOT PROGRAM BOX CACHE -> CACHE/vX.Y.Z holds the pinned release, proved by its own fetch.
+cambox_self_prepare() {
+  local root="$1" program="$2" box="$3" tag
+  _csi_libs "$program"
+  case "$program" in
+    intercom-cambox) CAMBOX_INTERCOM_CACHE="$4" cambox_intercom_expect "$root" "$box" >/dev/null ;;
+    cambox-tally) TALLY_RELEASE_CACHE="$4" tally_release_ensure "$root" >/dev/null ;;
+    autofocus) tag="$(autofocus_pin_tag "$root")" && autofocus_fetch "$root" "$4/$tag" ;;
+  esac
+}
+
+# _csi_stage ROOT PROGRAM BOX CACHE DIR -> what the program's own deploy script puts on a camera, in DIR, from CACHE, and
+# on stdout the on-box program it then runs. No secret is staged: the camera keeps those it has.
+_csi_stage() {
+  local root="$1" program="$2" box="$3" cache="$4" dir="$5" facts
+  cambox_self_kept "$root" "$program" "$box" "$cache" || { echo "$program: $cache holds no whole release; nothing was changed" >&2; return 1; }
+  case "$program" in
+    intercom-cambox)
+      facts="$(CAMBOX_INTERCOM_CACHE="$cache" cambox_intercom_stage "$root" "$box" "$dir")" || return 1
+      cambox_intercom_program live "$box" "$facts" "$dir"
+      ;;
+    cambox-tally)
+      export TALLY_RELEASE_CACHE="$cache"
+      tally_release_service "$root" "$dir/svc" || return 1
+      cp "$dir/svc/scripts/cambox_tally.py" "$dir/svc/systemd/cambox-tally.service" "$dir/svc/scripts/rig_contract.py" "$dir/" || return 1
+      cambox_tally_dropin_for "$root" "$box" "$dir/cambox-tally.service" > "$dir/zz-camera-box.conf" || return 1
+      tally_fw_fetch "$dir/fw" "$root" || return 1
+      cambox_tally_live_program "$dir"
+      ;;
+    autofocus)   # 68 MB: linked, /tmp of a camera holds 100
+      cache="$cache/$(autofocus_pin_tag "$root")" || return 1
+      ln -s "$cache/autofocus" "$cache/autofocus.service" "$dir/" || return 1
+      autofocus_stage_relay "$root" "$box" "$dir" || return 1
+      autofocus_live_program "$dir"
+      ;;
+  esac
+}
+
+# cambox_self_install ROOT PROGRAM BOX CACHE -> the pinned PROGRAM runs, put there by its own installer.
+cambox_self_install() (
+  set -euo pipefail
+  program="$2"
+  _csi_libs "$program"
+  _csi_window "$program was not changed."
+  dir="$(mktemp -d)"
+  trap 'rc=$?; rm -rf -- "$dir"; rw_end "$rc"' EXIT
+  text="$(_csi_stage "$1" "$program" "$3" "$4" "$dir")"
+  if [ "$RW_ROOT" = rw ]; then _csi_open; _csi_close; fi     # a killed run left it open; these installers want it read-only
+  # a run that was cut off left the intercom down, which its installer takes for a state nobody declared
+  if [ "$program" = intercom-cambox ] && _cic_unit_read "$program.service" && _cic_is_down; then
+    systemctl start "$program.service" || true
+  fi
+  mkdir -p "${_CSI_MARK%/*}"
+  : > "$_CSI_MARK"
+  rc=0
+  bash -s <<<"$text" || rc=$?
+  if [ "$(_csi_root_mode)" = ro ]; then rm -f -- "$_CSI_MARK"; else echo "FAIL: [issue 1791] the root did not close" >&2; rc=1; fi
+  exit "$rc"
+)
+
+# _csi_read SNIPPET -> what the read-only text SNIPPET prints says of this box.
+_csi_read() (
+  for v in CAMBOX_TALLY_BIN_PATH CAMBOX_TALLY_SERVICE_PATH CAMBOX_TALLY_CONTRACT_PATH CAMBOX_TALLY_DROPIN_PATH TALLY_FW_DIR \
+    TALLY_FW_CONF AUTOFOCUS_BIN_PATH AUTOFOCUS_UNIT_PATH AUTOFOCUS_RELAY_DROPIN AUTOFOCUS_MIC_DROPIN AUTOFOCUS_MIC_KEY; do
+    [ -z "${!v:-}" ] || printf -v "$v" %s "${CAMBOX_SELF_ROOT:-}${!v}"
+  done
+  bash -c "$("$1")" || true
+)
+
+# cambox_self_grade ROOT PROGRAM BOX CACHE -> one row by the same verdict verify-device gives. Always rc 0.
+cambox_self_grade() {
+  local root="$1" program="$2" box="$3" block said
+  _csi_libs "$program"
+  case "$program" in
+    intercom-cambox)
+      block="$(_csi_read cambox_intercom_gather_remote_snippet)"
+      # the status page is judged by the caller, who knows what was wrong before
+      said="$(CAMBOX_INTERCOM_CACHE="$4" cambox_intercom_expect "$root" "$box" || true)"
+      said="$(cambox_intercom_verdict "$block" service "$box" "$said" | grep -v '^FAIL: the status page ' || true)"
+      said="${said:-ok}"
+      ;;
+    cambox-tally)
+      export TALLY_RELEASE_CACHE="$4"
+      block="$(_csi_read cambox_tally_gather_snippet)"
+      said="$(cambox_tally_verdict "$block" "$(cambox_tally_want_sha "$root" "$box")" "$(tally_fw_want "$root")")"
+      [ "$said" != ok ] || said="$(cambox_tally_contract_verdict "$block" "$root" "$box")"
+      ;;
+    autofocus)
+      block="$(_csi_read autofocus_gather_snippet)"
+      said="$(autofocus_verdict "$block" "$root" "$box")"
+      ;;
+  esac
+  case "$said" in
+    ok* | on\ * | off\ *) echo "OK|($program-release) it is the pinned one" ;;
+    *) echo "FAIL|($program-release) ${said//$'\n'/; }" ;;
+  esac
 }

@@ -171,6 +171,14 @@ def test_what_nobody_brings_is_not_waited_for(docs):
     assert not gate.still_coming(docs, gate.pins(), COMMIT)
 
 
+@pytest.mark.parametrize("program", ["vcapture", "intercom-cambox", "cambox-tally"])
+def test_a_camera_brings_its_programs_itself(program):
+    docs = _boxes(**{program: "1.0.0"})
+    for cam in (d for name, d in docs.items() if name.startswith("cam")):
+        cam["update"] = {"last_run": {"commit": COMMIT, "programs": {program: {"result": "waits"}}}}
+    assert gate.still_coming(docs, gate.pins(), COMMIT)
+
+
 def test_a_program_that_just_restarts_is_waited_for_and_then_it_is_ready(monkeypatch, capsys):
     starting = _old_vswitcher({"commit": COMMIT, "programs": {}})
     starting["strih-snv"]["services"][1]["version"] = None
@@ -199,7 +207,7 @@ def test_it_reads_the_two_pcs_and_the_active_cameras_of_snv(monkeypatch):
 def test_the_deploy_checks_the_pins_so_a_test_is_not_asked_for_in_vain():
     jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
     last = jobs["deploy-fleet"]["steps"][-1]
-    assert last["run"] == 'python3 scripts/release_test_gate.py ready --commit "$GITHUB_SHA" --wait-min 50'
+    assert last["run"] == 'python3 scripts/release_test_gate.py ready --commit "$GITHUB_SHA" --wait-min 80'
     assert "candidate" in jobs["deploy-fleet"]["needs"], "nothing to wait for before the bundle is offered"
     assert "if" not in last and "continue-on-error" not in last
 
