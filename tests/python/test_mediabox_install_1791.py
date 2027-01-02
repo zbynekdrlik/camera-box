@@ -539,7 +539,7 @@ def test_both_workflows_put_the_binary_of_their_own_run_into_the_bundle():
         assert set(got["with"]) == {"name", "path"}, "of this run, no other"
         assert any("mediabox-box-bundle.sh" in s.get("run", "") and f"{got['with']['path']}/mediabox-status" in s["run"] for s in job["steps"])
     files = next(s["with"]["files"] for j in release.values() for s in j["steps"] if "files" in (s.get("with") or {}))
-    assert f"artifacts/{mi.BUNDLE}\n" in files and f"artifacts/{mi.BUNDLE}.sha256" in files
+    assert f"inputs.tag && 'artifacts/{mi.BUNDLE}*'" in files
 
 
 def _lib(tmp_path, call):

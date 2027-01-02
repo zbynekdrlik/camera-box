@@ -9,8 +9,7 @@ name: Release
 #     `push: tags` trigger would never fire for it.
 #   * push of a v* tag by a person (a manual or re-issued release).
 # Either way the release carries the binary the tag's scripts/capture-release.pin names (issue 1599),
-# the same bytes the main run gated and deployed; only the
-# machine service is built here, and only for a tag pushed by a person.
+# the same bytes the main run gated and deployed; nothing is built here.
 on:
   push:
     tags:
@@ -89,7 +88,7 @@ jobs:
           python3 scripts/mediabox_wanted.py --version "${TAG#v}" > dist-helpers/wanted.json
 
       # issue 1791: and what a computer installs itself from, with the machine service that the calling run built; a tag
-      # pushed by a person has no such run, so it is built here
+      # pushed by a person has no such run, and its release carries no bundle
       - name: Download mediabox-status (the calling run's build job)
         if: inputs.tag
         uses: actions/download-artifact@v4
@@ -97,11 +96,8 @@ jobs:
           name: mediabox-status-linux-amd64
           path: target/release
 
-      - name: Build mediabox-status (a tag pushed by hand)
-        if: ${{ !inputs.tag }}
-        run: cargo build --release -p mediabox-status
-
       - name: Build the bundle of a computer
+        if: inputs.tag
         run: bash scripts/mediabox-box-bundle.sh dist-helpers target/release/mediabox-status
 
       - name: Upload the helper bundle
@@ -156,8 +152,7 @@ jobs:
             artifacts/mediabox-helpers.tar.gz
             artifacts/mediabox-helpers.tar.gz.sha256
             artifacts/mediabox-helpers.manifest.json
-            artifacts/mediabox-box.tar.gz
-            artifacts/mediabox-box.tar.gz.sha256
+            ${{ inputs.tag && 'artifacts/mediabox-box.tar.gz*' || '' }}
             artifacts/wanted.json
           # a listed asset that is not there fails the release (the action only warns by default)
           fail_on_unmatched_files: true
