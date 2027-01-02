@@ -125,7 +125,7 @@ def test_both_stream_boxes_get_the_options_from_the_facts_of_obs(box, name, opti
     assert r.returncode == 0, r.stderr
     engine = box.home / ".config/streamer/engine.env"
     options += ' --people companion,page,dcontroller-page,mcontrol-page'   # issue 1766: the confirmed press in dcontroller's page is a person
-    options += ' --keep-free-gb 20' + (' --picture-bits 42000000' if name == "stream-snv" else "")   # issue 1794
+    options += ' --keep-free-gb 20'   # and no --picture-bits: the fact is none on both (issue 1794)
     options += ' --hears "STREAM master L@desk-x" "STREAM master R@desk-x"'   # RX1 and RX2 of OBS, the marker is not sound
     assert "OPTIONS=" + options in engine.read_text().splitlines()
     assert "--sends" not in engine.read_text()             # issue 1777: streamer 1.0.1 ends at once with it

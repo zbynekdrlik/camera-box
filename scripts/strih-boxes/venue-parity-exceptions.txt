@@ -20,4 +20,3 @@ stream|STRIH_PROGRAM_VBAN_LEG_ADDR|issue 1584 (owner 9.12.2026): an SNV PC takes
 stream|STRIH_POWER_LIMIT_W|hardware: the cooling of stream-snv (i7-12700H notebook) holds 50 W, measured 30.12.2026 (issue 1753); stream-pp (Ryzen 5 7530U) has no such power zone, its firmware's own limit stays
 strih|STRIH_VSWITCHER_PAGE_WINDOW|owner: the page in a window at Poprad (30.12.2026, issue 1760), vswitcher's own window at SNV (26.12.2026)
 strih|STRIH_VSWITCHER_SCREEN_MODES|venue hardware: the HDMI-to-SDI converter of strih-pp's vestibule TV loses the signal at 1920x1080@60 (issue 1760); strih-snv has no such screen
-stream|STRIH_STREAMER_PICTURE_BITS|measured per venue: the upload of each church carries its own rate (issue 1794); stream-pp is measured on 3.1.2027
