@@ -5,6 +5,8 @@ paths:
   - "scripts/lib/dantesync-tray-upgrade.sh"
   - "tests/python/test_dantesync_fleet_upgrade_tray_1372.py"
   - "tests/pwsh/**"
+  - "scripts/lib/dsync-self.sh"
+  - "scripts/dsync_order.py"
 ---
 
 # dantesync fleet-upgrade mechanism (#876)
@@ -16,6 +18,11 @@ never a scheduled task (a task that silently stops scheduling is as bad as no ta
 sat `Enabled`/`Next=N/A`/`Result=0` for months). Structure mirrors the tested
 `scripts/upgrade-fleet-ndi.sh`: pure fns above a `BASH_SOURCE != $0` source-guard (unit-tested by
 sourcing), network/mutating flow below.
+
+**The computers of `scripts/mediabox-install-boxes.txt` change dsync themselves** (issue 1791, row `dsync` of `mediabox-install`):
+this roll is for Windows, for computers that are not in the list, and for the tray icon on Linux. The one that gives the date
+(`STRIH_DANTESYNC_ROLE=server`) waits until every other one of its hall that answers runs the pin with its clock locked. Not
+locked within 2 minutes, or not for 30 s in a row = the former version back, and the pin is not tried there again.
 
 ## Design invariants (do not regress)
 
