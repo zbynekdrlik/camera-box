@@ -64,22 +64,14 @@ def _session(d, start, end, lagged_at=None, relock_at=None, skipped_at=None):
     return _write_log(d, lines)
 
 
-def _vlc_file(d, now):
-    """The stream monitor's state file, fresh: VLC waiting (nothing streamed), zero loss counters."""
-    f = d / "strih-stream-monitor.json"
-    f.write_text(json.dumps({"state": "waiting", "starts": 1, "updated_epoch_s": now, "vlc_stats": {}}))
-    return str(f)
-
-
-def _collector(d, now, gpu=None, restreamer=None, vlc_file=None, network=None):
+def _collector(d, now, gpu=None, restreamer=None, network=None):
     network = network or (lambda: {"ok": True, "iface": "rig0", "ifindex": 4, "carrier_changes": 2})
     gpu = gpu or (lambda: {"ok": True, "pstate": "P0", "clock_mhz": 1950, "clock_max_mhz": 3105, "util_pct": 40,
                            "reasons": []})
     restreamer = restreamer or (lambda url: {"ok": True, "connected": False, "arrival_gaps": 0,
                                              "source_ts_jumps": 0, "dropped_frames": 0})
     clock = {"now": now}
-    vlc_file = _vlc_file(d, now) if vlc_file is None else vlc_file
-    c = bso.OutputCollector("stream-snv", str(d), vlc_state_file=vlc_file, gpu_reader=gpu,
+    c = bso.OutputCollector("stream-snv", str(d), gpu_reader=gpu,
                             restreamer_reader=restreamer, network_reader=network, clock=lambda: clock["now"])
     c.started = now - 3600
     return c, clock
@@ -99,14 +91,6 @@ def test_a_clean_window_from_the_log_passes(tmp_path):
     # only the program inputs are kept: the 60->30 backup camera's structural drops never count
     assert set(p["inputs"]) == {"JXS PGM src"}
     assert len(p["render"]) >= 60 and p["collector"]["samples"] == 1
-
-
-def test_an_unread_vlc_monitor_is_unknown_never_a_pass(tmp_path):
-    _session(tmp_path, 0, 600)
-    c, _ = _collector(tmp_path, _epoch("08:10:00"), vlc_file="")
-    c.sample()
-    v = c.payload()["verdict"]
-    assert v["verdict"] == "UNKNOWN" and v["stages"]["vlc"]["status"] == "unknown", v
 
 
 def test_a_lagged_render_in_the_window_fails(tmp_path):
@@ -169,7 +153,7 @@ def test_a_new_log_is_a_new_run(tmp_path):
 def test_the_first_read_of_a_long_log_starts_at_the_tail(tmp_path, monkeypatch):
     monkeypatch.setattr(bso, "START_TAIL_BYTES", 4096)
     _session(tmp_path, 0, 3000)
-    c = bso.OutputCollector("stream-snv", str(tmp_path), vlc_state_file="", gpu_reader=lambda: {"ok": False},
+    c = bso.OutputCollector("stream-snv", str(tmp_path), gpu_reader=lambda: {"ok": False},
                             restreamer_reader=lambda u: {"ok": False}, clock=lambda: _epoch("08:50:00"))
     c.sample()
     rows = c.payload()["render"]
@@ -180,7 +164,7 @@ def test_a_log_that_started_yesterday_is_dated_by_the_wall_clock(tmp_path):
     # read from a tail start, the clock never saw the midnight: the rows still land at "now"
     _write_log(tmp_path, [RENDER.format(t="00:05:00.000", f="60.00", l=0, x=0)], name="2026-12-04 22-00-00.txt")
     now = _epoch("00:05:05") + 0  # 5.12 00:05:05
-    c = bso.OutputCollector("stream-snv", str(tmp_path), vlc_state_file="", gpu_reader=lambda: {"ok": False},
+    c = bso.OutputCollector("stream-snv", str(tmp_path), gpu_reader=lambda: {"ok": False},
                             restreamer_reader=lambda u: {"ok": False}, clock=lambda: now)
     c.sample()
     assert abs(c.payload()["render"][0]["t"] - (now - 5)) < 1
@@ -198,7 +182,7 @@ def test_the_gpu_is_read_every_thirty_seconds_only(tmp_path):
 
 def test_a_strih_box_reads_no_consumer(tmp_path):
     _session(tmp_path, 0, 60)
-    c = bso.OutputCollector("strih-snv", str(tmp_path), vlc_state_file="", gpu_reader=lambda: {"ok": False},
+    c = bso.OutputCollector("strih-snv", str(tmp_path), gpu_reader=lambda: {"ok": False},
                             restreamer_reader=lambda u: (_ for _ in ()).throw(AssertionError("read")),
                             clock=lambda: _epoch("08:01:00"))
     c.sample()
@@ -245,20 +229,10 @@ def test_restreamer_status_live_shape():
     assert bso.parse_restreamer_status({"inpoint": {}})["ok"] is False
 
 
-def test_read_vlc_takes_the_monitors_counters_and_refuses_a_stale_file(tmp_path):
-    f = tmp_path / "strih-stream-monitor.json"
-    f.write_text(json.dumps({"state": "playing", "starts": 2, "updated_epoch_s": 1000.0,
-                             "vlc_stats": {"lostpictures": 3}}))
-    assert bso.read_vlc(str(f), 1010.0) == {"ok": True, "state": "playing", "starts": 2,
-                                            "stats": {"lostpictures": 3}}
-    assert "monitor not running" in bso.read_vlc(str(f), 1100.0)["error"]
-    assert bso.read_vlc(str(tmp_path / "none.json"), 1.0)["ok"] is False
-
-
 def test_a_failing_pass_never_kills_the_sampler(tmp_path, monkeypatch):
     import threading
     monkeypatch.setattr(bso, "SAMPLE_S", 0.01)
-    c = bso.OutputCollector("stream-snv", str(tmp_path), vlc_state_file="", gpu_reader=lambda: 1 / 0,
+    c = bso.OutputCollector("stream-snv", str(tmp_path), gpu_reader=lambda: 1 / 0,
                             restreamer_reader=lambda u: {"ok": False})
     stop = threading.Event()
     t = threading.Thread(target=c.run_forever, args=(stop,))

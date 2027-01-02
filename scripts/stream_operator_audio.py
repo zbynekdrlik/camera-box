@@ -6,7 +6,7 @@ veci nez tych ktore mu jasne povolime a definujeme! A znova len chcem pripomenut
 hlasitosti a aj chrome youtube ma v prehravani hlasitost a mute. cize mat dalsi ovladac na dalsiu hlasitost
 nie je uplne potrebne". And the requirements (comment 6363676384): ONE fixed headphone device, everything the
 operator hears there and never on the notebook speakers, the apps' OWN volume controls as the per-app level,
-nothing switches by itself, a fixed output latency so lipsync in VLC and Chrome is truthful. Design: issue
+nothing switches by itself, a fixed output latency so lipsync in streamer and Chrome is truthful. Design: issue
 comment 6363778378 (Approach 1). The STREAM role only; the strih role's PipeWire (the hub's program sink, the
 MiniFuse rules) is never touched.
 
@@ -19,13 +19,13 @@ volume is the operator's GLOBAL level (scripts/stream_operator_volume.py: the ki
 keys), read by verify and never forced back to 100 %.
 
 WHAT this module declares (everything else is denied):
-  * the headphone device = the stream monitor's own rule (scripts/strih_stream_monitor.py resolve_headphone:
-    the notebook jack ` Analog$` on a card that is not a USB interface), named by its WirePlumber
+  * the headphone device = the notebook jack (resolve_headphone: the PCM ` Analog$` on a card that is not a USB
+    interface), named by its WirePlumber
     device name: `alsa_card.` + the udev ID_ID, else ID_PATH, sanitised like WirePlumber 0.5's alsa.lua
     (`[^%w_%-%.]` -> `_`); a running session's own pw-dump name for that card wins when it can be read;
   * the WirePlumber drop-in (render_wireplumber): bluetooth off; every ALSA card disabled, then the headphone
     card enabled on the `pro-audio` profile with automatic profile/port switching off (one node per PCM, no
-    ports to switch, and ACP never touches the ALSA mixer: on the jack the monitor's unity + Speaker mute is
+    ports to switch, and ACP never touches the ALSA mixer: on the jack the declared mixer below is
     the speaker-path control); every node of that card disabled, then its headphone playback PCM enabled and
     renamed SINK_NAME: 2 ch FL/FR, 48 kHz, period 256 + headroom 256, never suspended (PipeWire always holds
     the PCM); device/stream restore off;
@@ -37,7 +37,7 @@ WHAT this module declares (everything else is denied):
     Master / Headphone / PCM at 0 dB unmuted (a fixed hardware level; the operator's level is the sink's).
     apply_mixer writes it (setup-strih step 12, as root) and `alsactl store`s it: alsa-restore.service puts
     it back at every boot, and ACP never touches the mixer in pro-audio. mixer_row reads it back live AND
-    from /var/lib/alsa/asound.state; the monitor re-asserts the same values before every VLC start;
+    from /var/lib/alsa/asound.state;
   * the grader (grade): what a live session reads back -- exactly ONE Audio/Sink = SINK_NAME on the headphone
     device, no other ALSA device, no bluetooth device, no capture source, the sink's level readable and at
     most 100 % (the operator's; muted = a NOTE), the clock, the restore settings.
@@ -47,7 +47,7 @@ CLI (std-only; the bash lib scripts/lib/stream-operator-audio.sh runs it for set
   render-wireplumber [--pw-dump F]                print the WirePlumber drop-in for the resolved device (rc 1)
   apply-mixer                                     write the jack's declared mixer + alsactl store (rc 1)
   grade --pw-dump F --settings F --sm-settings F  print `OK|(...) ...` / `FAIL|(...) ...` rows
-Seams: STRIH_STREAM_MONITOR_ASOUND (the monitor's /proc/asound), STREAM_OPERATOR_AUDIO_SYS (/sys),
+Seams: STREAM_OPERATOR_AUDIO_ASOUND (/proc/asound), STREAM_OPERATOR_AUDIO_SYS (/sys),
 STREAM_OPERATOR_AUDIO_UDEVADM (udevadm), STREAM_OPERATOR_AUDIO_AMIXER / _ALSACTL, STREAM_OPERATOR_AUDIO_ASOUND_STATE
 (/var/lib/alsa/asound.state).
 """
@@ -58,10 +58,10 @@ import re
 import subprocess
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import strih_stream_monitor as mon  # noqa: E402
-
-SINK_NAME = mon.PULSE_SINK_DEFAULT
+SINK_NAME = "stream-operator-headphones"
+ASOUND_ROOT = os.environ.get("STREAM_OPERATOR_AUDIO_ASOUND", "/proc/asound")
+# the notebook's headphone jack by its PCM name (` Analog`, never ` Alt Analog`, never HDMI)
+HEADPHONE_PCM = r"(?<!\bAlt) Analog$"
 SINK_DESCRIPTION = "Operator headphones"
 RATE = 48000
 QUANTUM = 256
@@ -79,11 +79,12 @@ AMIXER = os.environ.get("STREAM_OPERATOR_AUDIO_AMIXER", "amixer")
 ALSACTL = os.environ.get("STREAM_OPERATOR_AUDIO_ALSACTL", "alsactl")
 ASOUND_STATE = os.environ.get("STREAM_OPERATOR_AUDIO_ASOUND_STATE", "/var/lib/alsa/asound.state")
 # The jack's DECLARED HDA mixer (ROZHODNUTE 6383739315: nothing ever on the notebook speakers, the headphone
-# output at a fixed hardware level). The level controls are the monitor's own unity set (mon.UNITY_CONTROLS,
-# 0 dB, unmuted where they switch), the speaker is muted, Auto-Mute is on (the codec itself mutes the speaker
+# output at a fixed hardware level). The level controls (UNITY_CONTROLS: name, whether it also switches) go to
+# 0 dB, unmuted where they switch, the speaker is muted, Auto-Mute is on (the codec itself mutes the speaker
 # while a plug is in). The operator's level is the sink's volume, never the mixer.
-MIXER_LEVELS = tuple(name for name, _ in mon.UNITY_CONTROLS)
-MIXER_SPEAKER = mon.DEFAULT_SPEAKER_CONTROL
+UNITY_CONTROLS = (("Master", True), ("Headphone", True), ("PCM", False))
+MIXER_LEVELS = tuple(name for name, _ in UNITY_CONTROLS)
+MIXER_SPEAKER = "Speaker"
 MIXER_ENUMS = (("Auto-Mute Mode", "Enabled"),)
 # What asound.state must hold for the jack's card after `alsactl store`: (control name, value) -- a reboot
 # restores exactly this (alsa-restore.service).
@@ -95,6 +96,67 @@ DEVICE_PREFIX = "alsa_card."
 # the rows grade() prints, in order (scripts/lib/stream-operator-audio.sh counts them)
 GRADE_ROWS = ("operator-audio-sink", "operator-audio-cards", "operator-audio-capture", "operator-audio-volume",
               "operator-audio-clock", "operator-audio-restore")
+
+
+def _read(path):
+    with open(path, encoding="utf-8", errors="replace") as fh:
+        return fh.read()
+
+
+def list_playback_pcms(asound_root=ASOUND_ROOT):
+    """Every playback PCM in /proc/asound: [{card, card_id, device, name, usb}], sorted by card + device.
+    usb = the card dir carries `usbid` (snd-usb-audio writes it for every USB audio interface)."""
+    out = []
+    try:
+        cards = os.listdir(asound_root)
+    except OSError:
+        return out  # no /proc/asound = no sound card: resolve_headphone names it
+    for c in cards:
+        m = re.fullmatch(r"card(\d+)", c)
+        if not m:
+            continue
+        cdir = os.path.join(asound_root, c)
+        try:
+            card_id = _read(os.path.join(cdir, "id")).strip()
+            entries = os.listdir(cdir)
+        except OSError:
+            continue  # a card that vanished while it was read is no candidate
+        usb = "usbid" in entries
+        for e in entries:
+            pm = re.fullmatch(r"pcm(\d+)p", e)
+            if not pm:
+                continue
+            try:
+                info = _read(os.path.join(cdir, e, "info"))
+            except OSError:
+                continue
+            nm = re.search(r"^name: (.*)$", info, re.M)
+            out.append({"card": int(m.group(1)), "card_id": card_id, "device": int(pm.group(1)),
+                        "name": nm.group(1).strip() if nm else "", "usb": usb})
+    return sorted(out, key=lambda p: (p["card"], p["device"]))
+
+
+def _pcm_names(pcms):
+    return ", ".join("%s:%d %s" % (p["card_id"], p["device"], p["name"]) for p in pcms) or "none"
+
+
+def resolve_headphone(pcms):
+    """The headphone PCM: (pcm, None, note) or (None, the reason, note). It is the notebook's headphone jack
+    (HEADPHONE_PCM) among the playback PCMs of cards that are NOT USB audio interfaces -- never a USB interface,
+    whatever its PCM is called (issue 1465, ROZHODNUTE 6383739315). NOTE = a line to log: a USB audio interface is
+    plugged in and left unused, else None."""
+    usb = [p for p in pcms if p.get("usb")]
+    note = None
+    if usb:
+        note = ("USB audio interface playback PCM(s) %s plugged in -- never used for the headphones: they are "
+                "the notebook jack" % _pcm_names(usb))
+    jacks = [p for p in pcms if not p.get("usb")]
+    hits = [p for p in jacks if re.search(HEADPHONE_PCM, p["name"])]
+    if len(hits) == 1:
+        return hits[0], None, note
+    if not hits:
+        return None, "no playback PCM name matches %r (playback PCMs: %s)" % (HEADPHONE_PCM, _pcm_names(jacks)), note
+    return None, "%d playback PCMs match %r (%s) -- ambiguous" % (len(hits), HEADPHONE_PCM, _pcm_names(jacks)), note
 
 
 def wp_name_part(value):
@@ -140,9 +202,9 @@ def device_name_from_pw_dump(objs, card):
 
 def resolve_device(asound_root=None, pw_objects=None, sys_root=SYS_ROOT, udevadm=UDEVADM):
     """(info, None) for the headphone device: {card, card_id, device, name, usb, device_name, source}, or
-    (None, why). The PCM is the stream monitor's own rule (never a second copy of it)."""
-    root = asound_root if asound_root is not None else mon.ASOUND_ROOT
-    pcm, why, note = mon.resolve_headphone(mon.list_playback_pcms(root), None)
+    (None, why)."""
+    root = asound_root if asound_root is not None else ASOUND_ROOT
+    pcm, why, note = resolve_headphone(list_playback_pcms(root))
     if pcm is None:
         return None, why
     info = dict(pcm, note=note)
@@ -354,10 +416,19 @@ def volume_row(props):
     return "OK", "%s the sink at %d %%, unmuted: the operator's global headphone level (panel item + keys)" % (tag, pct)
 
 
+def mixer_unity_cmds(amixer, card_id):
+    """The card's level controls to 0 dB (unmuted where they switch), then the speaker muted."""
+    cmds = []
+    for name, has_switch in UNITY_CONTROLS:
+        c = [amixer, "-q", "-c", card_id, "sset", name, "0dB"]
+        cmds.append(c + ["unmute"] if has_switch else c)
+    return cmds + [[amixer, "-q", "-c", card_id, "sset", MIXER_SPEAKER, "mute"]]
+
+
 def mixer_cmds(amixer, card_id):
-    """The amixer commands that write the jack's declared mixer: the monitor's unity + Speaker mute, then
+    """The amixer commands that write the jack's declared mixer: 0 dB + Speaker mute, then
     every MIXER_ENUMS item. Each command's control name is at index 5."""
-    cmds = mon.mixer_unity_cmds(amixer, card_id, MIXER_SPEAKER)
+    cmds = mixer_unity_cmds(amixer, card_id)
     for name, value in MIXER_ENUMS:
         cmds.append([amixer, "-q", "-c", card_id, "sset", name, value])
     return cmds
@@ -595,7 +666,7 @@ def main(argv=None):
         sys.stdout.write(render_pipewire())
         return 0
     if a.cmd == "apply-mixer":
-        pcm, why, note = mon.resolve_headphone(mon.list_playback_pcms(mon.ASOUND_ROOT), None)
+        pcm, why, note = resolve_headphone(list_playback_pcms(ASOUND_ROOT))
         if note:
             print("stream-operator-audio: %s" % note, file=sys.stderr)
         if pcm is None:

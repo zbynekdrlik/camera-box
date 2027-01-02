@@ -130,7 +130,7 @@ strih-snv since 24.10.2026). lv1 sends two streams: `strih-obs` to OBS on 6981, 
 | Program into the stream OBS (stream-pp, issue 1536) | dsg TX 1/2 (VLAN 70, DANTE) -> dlink RX `stream-obs` on the VLAN 70 leg (DANTE MEDIA = FLEET, dsync on the same GM over the LAN) -> 96 -> 48 kHz -> `dante_input` source `Zvuk z mixu` -> OBS -> YouTube + the recording. No ASRC crossing | P **13.042 ms** (1 + 12.041666) + the source's timeline, computed; ~27 ms earlier than VBAN R 40: the stream A/V re-read is part of the change |
 | Program into the stream OBS (stream-pp, before issue 1536, rollback) | lv1 VBAN `stream` -> obs-vban -> OBS -> YouTube + the recording | R = **40 ms** |
 | Program OUT to Dante (stream-snv, issue 1513, owner yes 12.11.2026) | OBS program mix track 1 (FLEET, the YouTube mix) -> the TX FIFO (the app buffer) -> dlink's ASRC player (OBS clock -> DANTE MEDIA, <= 300 ppm) -> dlink TX converter 48 -> 96 kHz -> `stream-snv-obs` TX `PGM L` / `PGM R` on VLAN 70 (DANTE) -> mbc-snv RX 5/6 (mbc Live) | **~42.3 ms** to mbc's playout, computed by dstack, not measured (section below) |
-| Headphone monitor (stream role) | the restreamer's RTMP -> ffmpeg -> relay -> PipeWire `stream-operator-headphones` | not a fixed path (monitoring only; `.claude/rules/stream-headphone-monitor.md`) |
+| Headphone monitor (stream role) | streamer's PGM -> PipeWire `stream-operator-headphones` | not a fixed path (monitoring only; `.claude/rules/stream-operator-audio.md`) |
 
 The picture reaches YouTube over NDI from the strih box. The A/V alignment there is the genlock's
 job (`OBS_GENLOCK_LATENCY_MS`, the av-sync dock), never a hub setting.

@@ -30,8 +30,7 @@ import pytest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
-from test_strih_stream_monitor_1436 import LEAKY, PROVISION, REPO  # noqa: E402
-from test_strih_stream_monitor_1465 import add_usb_card  # noqa: E402
+from stream_operator_fakes_1465 import LEAKY, PROVISION, REPO, add_usb_card  # noqa: E402
 from test_stream_operator_audio_1465 import (  # noqa: E402
     BASELINE, FAKE_AMIXER_RW, ME, MIX_HEALTHY, SINK, _bash, _installed, _lib_env, _rows, asound_state, healthy, node,
     snv_asound)
@@ -47,10 +46,6 @@ def _load(name, path):
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)
     return m
-
-
-def _mon():
-    return _load("strih_stream_monitor_jack_1465", SCRIPTS / "strih_stream_monitor.py")
 
 
 def _soa():
@@ -97,29 +92,24 @@ esac
 # --- 1. the resolver: the jack, never a USB interface -----------------------------------------------------------
 
 def test_stream_snv_resolves_the_notebook_jack_never_the_focusrite(tmp_path):
-    m = _mon()
+    m = _soa()
     pcm, why, note = m.resolve_headphone(m.list_playback_pcms(str(snv_cards(tmp_path))))
-    assert why is None and m.alsa_device(pcm) == "plughw:CARD=PCH,DEV=0", (why, pcm)
+    assert why is None and (pcm["card_id"], pcm["device"]) == ("PCH", 0), (why, pcm)
     assert pcm["usb"] is False
     assert "Gen:0 USB Audio" in note and "never" in note, note
 
 
 def test_a_usb_pcm_named_analog_is_never_the_jack(tmp_path):
-    m = _mon()
+    m = _soa()
     root = snv_cards(tmp_path)
     add_usb_card(root, 3, "Device", name="USB Audio Analog")
     pcm, why, _note = m.resolve_headphone(m.list_playback_pcms(str(root)))
-    assert why is None and m.alsa_device(pcm) == "plughw:CARD=PCH,DEV=0", why
+    assert why is None and (pcm["card_id"], pcm["device"]) == ("PCH", 0), why
     # with no notebook jack at all, a USB analog PCM is still no headphone device
     only_usb = tmp_path / "b"
     add_usb_card(only_usb / "asound", 0, "Device", name="USB Audio Analog")
     pcm, why, _note = m.resolve_headphone(m.list_playback_pcms(str(only_usb / "asound")))
     assert pcm is None and "no playback PCM" in why, why
-
-
-def test_the_watching_rule_names_the_jack():
-    rule = _mon().headphone_rule(None)
-    assert "never a USB audio interface" in rule and "ONE USB" not in rule, rule
 
 
 # --- 2. the device + the WirePlumber drop-in: the PCH card on, the Focusrite off ---------------------------------
@@ -131,7 +121,7 @@ def test_the_rendered_dropin_enables_only_the_jack_card(tmp_path):
     (fb / "udevadm").write_text(SNV_UDEVADM)
     (fb / "udevadm").chmod(0o755)
     env = {k: v for k, v in os.environ.items() if k not in LEAKY}
-    env.update({"STRIH_STREAM_MONITOR_ASOUND": str(root), "STREAM_OPERATOR_AUDIO_SYS": str(tmp_path / "sys"),
+    env.update({"STREAM_OPERATOR_AUDIO_ASOUND": str(root), "STREAM_OPERATOR_AUDIO_SYS": str(tmp_path / "sys"),
                 "STREAM_OPERATOR_AUDIO_UDEVADM": str(fb / "udevadm")})
     r = subprocess.run([sys.executable, str(SCRIPTS / "stream_operator_audio.py"), "render-wireplumber"],
                        capture_output=True, text=True, env=env, timeout=30)
@@ -155,7 +145,7 @@ def _mix_env(tmp_path, root, **extra):
     (fb / "alsactl").write_text('#!/bin/sh\necho "alsactl $*" >> "$FAKE_ALSACTL_LOG"\nexit "${FAKE_ALSACTL_RC:-0}"\n')
     (fb / "alsactl").chmod(0o755)
     env = {k: v for k, v in os.environ.items() if k not in LEAKY}
-    env.update({"PATH": "%s:%s" % (fb, os.environ["PATH"]), "STRIH_STREAM_MONITOR_ASOUND": str(root),
+    env.update({"PATH": "%s:%s" % (fb, os.environ["PATH"]), "STREAM_OPERATOR_AUDIO_ASOUND": str(root),
                 "FAKE_AMIXER_LOG": str(tmp_path / "amixer.log"), "FAKE_ALSACTL_LOG": str(tmp_path / "alsactl.log")})
     env.update(extra)
     return env
@@ -276,8 +266,8 @@ def test_no_stored_state_fails(tmp_path):
 
 # --- 4. the volume helper ------------------------------------------------------------------------------------------
 
-def test_the_helper_names_the_monitors_sink():
-    assert _vol().SINK_NAME == _mon().PULSE_SINK_DEFAULT == SINK
+def test_the_helper_names_the_operators_sink():
+    assert _vol().SINK_NAME == _soa().SINK_NAME == SINK
 
 
 def test_the_label_is_plain_slovak():
@@ -687,13 +677,13 @@ def test_install_refuses_a_symlinked_rc_xml(tmp_path):
     assert target.read_text() == "<keyboard>\n</keyboard>\n"
 
 
-def test_verify_grades_ten_rows_with_the_control_row(tmp_path):
+def test_verify_grades_the_rows_with_the_control_row(tmp_path):
     root, home = _installed_home(tmp_path)
     rows = _rows(tmp_path, home, _lib_env(tmp_path, root))
     st, text = rows["operator-audio-control"]
     assert st == "OK" and "panel" in text and "keys" in text, text
     r = _bash(tmp_path, 'printf "%s" "$STREAM_OPERATOR_AUDIO_ROWS"', _lib_env(tmp_path, root))
-    assert r.stdout == "10"
+    assert r.stdout == str(len(rows))
 
 
 @pytest.mark.parametrize("piece", ["helper", "keys", "panel"])

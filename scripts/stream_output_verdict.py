@@ -21,9 +21,6 @@ Stages (each `ok` / `fault` / `unknown` / `idle` / `n/a`):
   audio          the `#800 mix` mixed_late count rose (an audible hole in the mix)
   restreamer     restreamer's own ingest counters: arrival gaps, source-ts jumps / dropped frames,
                  a publisher reconnect, a restreamer restart -- idle while nothing is published
-  vlc            the stream monitor's VLC: lost pictures / audio buffers, demux corrupted / discontinuity
-                 -- idle while it is not playing
-
   ndi_output     OBS's NDI output(s): a frame it was handed and did not send (issue 1553) -- idle while no
                  receiver is connected; quiet or offered no frames while received = unknown
   encoders       frames OBS rendered that never reached an encoder (`skipped=` of program-render-audit, obs
@@ -31,8 +28,8 @@ Stages (each `ok` / `fault` / `unknown` / `idle` / `n/a`):
   network        the network card of the box: it left the bus (a USB card, 17.12.2026) or lost its link
 
 Verdict: FAIL when any stage is `fault`; else UNKNOWN when any graded stage is `unknown` or the window
-covers less than MIN_WINDOW_S; else PASS. `scope` is `end_to_end` only when restreamer AND vlc are `ok`
-(the stream is live and both consumers received it clean); otherwise `box_only` -- never claim the stream
+covers less than MIN_WINDOW_S; else PASS. `scope` is `end_to_end` only when restreamer is `ok`
+(the stream is live and it was received clean); otherwise `box_only` -- never claim the stream
 "clean" from a box_only PASS (the report rule, .claude/rules/stream-output-verdict.md).
 
 CLI (dev1):
@@ -67,9 +64,8 @@ GPU_THROTTLE_REASONS = ("sw_power_cap", "sw_thermal_slowdown", "hw_slowdown", "h
 GPU_LOAD_PCT = 10                # "under load": the graphics clock is only graded above this
 GPU_MIN_CLOCK_FRACTION = 0.5     # under load, a graphics clock below this share of the GPU's own max = a fault
 RESTREAMER_LOSS_FIELDS = ("arrival_gaps", "source_ts_jumps", "dropped_frames")
-VLC_LOSS_FIELDS = ("lostpictures", "lostabuffers", "demuxcorrupted", "demuxdiscontinuity")
 NDI_OUTPUT_QUIET_S = 30.0        # OBS writes an output's line every 5 s
-STAGES = ("render", "program_input", "gpu", "audio", "restreamer", "vlc", "ndi_output", "encoders", "network")
+STAGES = ("render", "program_input", "gpu", "audio", "restreamer", "ndi_output", "encoders", "network")
 
 OK, FAULT, UNKNOWN, IDLE, NA = "ok", "fault", "unknown", "idle", "n/a"
 
@@ -223,35 +219,6 @@ def grade_restreamer(rows):
     return _stage(OK, f"{len(good)} reads, receiving, 0 gaps / jumps / dropped frames")
 
 
-def grade_vlc(rows, restreamer_rows=()):
-    good = [r for r in rows if r.get("ok")]
-    if not good:
-        err = next((r.get("error") for r in reversed(rows) if r.get("error")), "no read in the window")
-        return _stage(UNKNOWN, f"VLC monitor state unread: {err}")
-    pub = [r for r in restreamer_rows if r.get("ok")]
-    published_throughout = bool(pub) and all(r.get("connected") for r in pub)
-    faults, broke = {}, 0
-    for a, b in zip(good, good[1:]):
-        if a.get("state") != "playing" or b.get("state") != "playing" or a.get("starts") != b.get("starts"):
-            # A VLC that leaves `playing` or restarts while the stream stayed published lost the stream
-            # (the operator hears the hole); with the publisher gone the restreamer stage owns it.
-            if a.get("state") == "playing" and published_throughout:
-                broke += 1
-            continue
-        sa, sb = a.get("stats") or {}, b.get("stats") or {}
-        for field in VLC_LOSS_FIELDS:
-            d = _num(sb.get(field)) - _num(sa.get(field))
-            if d > 0:
-                faults[field] = faults.get(field, 0) + int(d)
-    if broke:
-        faults["stopped or restarted while published"] = broke
-    if faults:
-        return _stage(FAULT, "VLC " + ", ".join(f"{k} +{v}" for k, v in sorted(faults.items())))
-    if good[-1].get("state") != "playing":
-        return _stage(IDLE, f"VLC is {good[-1].get('state') or '?'}, not playing")
-    return _stage(OK, f"{len(good)} reads, playing, 0 lost pictures / audio buffers / demux errors")
-
-
 def grade_ndi_output(outputs, lo, now):
     """OUTPUTS: {name: the rows of its `genlock-ndi-output audit` lines}. `dropped` = offered and never sent."""
     faults, unknown, received = [], [], []
@@ -349,7 +316,6 @@ def grade(payload, now=None):
         "audio": grade_audio(_rows(payload.get("mix"), settled)),
         "restreamer": (grade_restreamer(_rows(payload.get("restreamer"), lo))
                        if stream_role else _stage(NA, "not the stream box")),
-        "vlc": grade_vlc(_rows(payload.get("vlc"), lo), _rows(payload.get("restreamer"), lo)) if stream_role else _stage(NA, "not the stream box"),
         "ndi_output": grade_ndi_output(payload.get("ndi_output"), settled, now),
         "encoders": grade_encoders(_rows(payload.get("render"), settled)),
         "network": grade_network(_rows(payload.get("network"), lo)),
@@ -359,7 +325,7 @@ def grade(payload, now=None):
     if covered < MIN_WINDOW_S:
         unknowns.insert(0, f"window covers {covered:.0f} s < {MIN_WINDOW_S:.0f} s (collector started recently)")
     verdict = "FAIL" if faults else "UNKNOWN" if unknowns else "PASS"
-    e2e = stages["restreamer"]["status"] == OK and stages["vlc"]["status"] == OK
+    e2e = stages["restreamer"]["status"] == OK
     return {"schema": SCHEMA, "verdict": verdict, "pass": verdict == "PASS",
             "scope": "end_to_end" if e2e else "box_only", "window_s": window,
             "covered_s": round(max(covered, 0.0)), "node": payload.get("node"),

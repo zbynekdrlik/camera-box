@@ -12,8 +12,8 @@ paths:
 # Stream-box avsync watchdog + VLC monitor + dev1 heartbeat alert (#812/#807)
 
 > The Windows loops of the old stream box (`avsync-watchdog.ps1`, `avsync-vlc-monitor.ps1`, `avsync-keepalive.ps1`)
-> went with issue 1599: the last Windows PC they ran on is gone. The operator's listening is
-> `strih-stream-monitor.service` (`.claude/rules/stream-headphone-monitor.md`), the measuring runs on dev2.
+> went with issue 1599: the last Windows PC they ran on is gone. The operator listens in
+> streamer (`.claude/rules/stream-operator-audio.md`), the measuring runs on dev2.
 
 The measurement of sound against picture on dev2 and the alert on dev1 that watches it for silence.
 Distinct from `.claude/rules/imag-obs-supervision.md` (a DIFFERENT box, OBS process supervision,

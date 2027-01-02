@@ -11,7 +11,6 @@ read over HTTP; no ssh, no OBS-WebSocket, never a whole-log read):
     START_TAIL_BYTES before the end): `program-render-audit:`, `genlock-fifo audit '<input>':`,
     `[distroav] jxs-source '<input>':` and `audio-telemetry #800 mix:` lines, each timestamped;
   * restreamer's own status (`127.0.0.1:8910/api/v1/status`, `inpoint.details.ingest_gaps`, local HTTP);
-  * the stream monitor's state file (`$XDG_RUNTIME_DIR/strih-stream-monitor.json`, VLC's own counters);
   * the network card of the default route (/proc/net/route, its ifindex and carrier_changes in sysfs);
   * `nvidia-smi --query-gpu` (every GPU_EVERY_S, `nice -n 19`, GPU_TIMEOUT_S bound).
 Each sample's own wall cost is kept (`collector.sample_ms_*`) so the claim "the monitoring causes no
@@ -42,11 +41,9 @@ SAMPLE_S = 10.0
 GPU_EVERY_S = 30.0
 GPU_TIMEOUT_S = 5.0
 HTTP_TIMEOUT_S = 2.0
-VLC_STALE_S = 30.0               # the monitor writes its state at least every 5 s
 START_TAIL_BYTES = 1024 * 1024   # ~20 min of log: the window needs 5
 KEEP_S = sov.WINDOW_S + 60.0
 RESTREAMER_STATUS_URL = "http://127.0.0.1:8910/api/v1/status"
-VLC_STATE_NAME = "strih-stream-monitor.json"
 
 _RENDER = re.compile(r"program-render-audit: render_fps=([0-9.]+) target_fps=([0-9.]+) "
                      r"avg_frame_ms=([0-9.]+) lagged=(\d+)(?: total=\d+ skipped=(\d+))?")
@@ -164,12 +161,6 @@ def read_restreamer(url=RESTREAMER_STATUS_URL, opener=urllib.request.urlopen):
         return {"ok": False, "error": f"{url}: {e}"}
 
 
-def default_vlc_state_file():
-    """The stream monitor's `%t/strih-stream-monitor.json` (systemd --user %t = XDG_RUNTIME_DIR)."""
-    run_dir = os.environ.get("XDG_RUNTIME_DIR") or (f"/run/user/{os.getuid()}" if hasattr(os, "getuid") else "")
-    return os.path.join(run_dir, VLC_STATE_NAME) if run_dir else ""
-
-
 PROGRAM_AUDIO_MARKER = "~/.config/camera-box/program-audio-sampler.test-mode"  # the sampler unit's ExecCondition
 
 
@@ -194,20 +185,6 @@ def read_program_audio(path, marker):
         return None
 
 
-def read_vlc(path, now):
-    if not path:
-        return {"ok": False, "error": "no stream monitor state file on this box"}
-    try:
-        with open(path, encoding="utf-8") as fh:
-            st = json.load(fh)
-    except (OSError, ValueError) as e:
-        return {"ok": False, "error": f"{path}: {e}"}
-    age = now - sov._num(st.get("updated_epoch_s"))
-    if age > VLC_STALE_S:
-        return {"ok": False, "error": f"the stream monitor state is {age:.0f} s old (monitor not running)"}
-    return {"ok": True, "state": st.get("state"), "starts": st.get("starts"), "stats": st.get("vlc_stats") or {}}
-
-
 def _epoch(iso):
     try:
         return _dt.datetime.fromisoformat(iso).timestamp() if iso else 0.0
@@ -218,7 +195,7 @@ def _epoch(iso):
 class OutputCollector:
     """The window. `sample(now)` is the sampler's one pass; `payload(now)` the served JSON."""
 
-    def __init__(self, node, log_dir, restreamer_url=None, vlc_state_file=None,
+    def __init__(self, node, log_dir, restreamer_url=None,
                  gpu_reader=read_gpu, restreamer_reader=read_restreamer, network_reader=read_network, clock=time.time,
                  release_file=bundle_state_status.RELEASE_FILE, identity_file=bundle_state_status.MACHINE_FILE,
                  program_audio_file=None):
@@ -226,7 +203,6 @@ class OutputCollector:
         self.program_audio_marker = os.path.expanduser(PROGRAM_AUDIO_MARKER)
         self.node, self.log_dir, self.role = node, log_dir, node_role(node)
         self.restreamer_url = restreamer_url or os.environ.get("BUNDLE_STATE_RESTREAMER_URL") or RESTREAMER_STATUS_URL
-        self.vlc_state_file = default_vlc_state_file() if vlc_state_file is None else vlc_state_file
         self.gpu_reader, self.restreamer_reader, self.clock = gpu_reader, restreamer_reader, clock
         self.network_reader = network_reader
         self.lock = threading.Lock()
@@ -234,7 +210,7 @@ class OutputCollector:
         self.log_clock = bundle_state_video._Clock(None)
         self.started = clock()
         self.run_start = 0.0
-        self.series = {k: collections.deque() for k in ("render", "mix", "gpu", "restreamer", "vlc", "network")}
+        self.series = {k: collections.deque() for k in ("render", "mix", "gpu", "restreamer", "network")}
         self.inputs = collections.defaultdict(collections.deque)
         self.jxs = collections.defaultdict(collections.deque)
         self.ndi_output = collections.defaultdict(collections.deque)
@@ -318,7 +294,6 @@ class OutputCollector:
         consumers = None
         if self.role == "stream":
             consumers = (dict(t=now, **self.restreamer_reader(self.restreamer_url)),
-                         dict(t=now, **read_vlc(self.vlc_state_file, now)),
                          read_program_audio(self.program_audio_file, self.program_audio_marker))
         network = dict(t=now, **self.network_reader())
         gpu = None
@@ -330,8 +305,7 @@ class OutputCollector:
             self._read_log()  # the NEW bytes only (a tail cut on every new run), parsed into the deques
             if consumers is not None:
                 self.series["restreamer"].append(consumers[0])
-                self.series["vlc"].append(consumers[1])
-                self.status.watch.feed_program(now, bool(consumers[0].get("connected")), consumers[2])
+                self.status.watch.feed_program(now, bool(consumers[0].get("connected")), consumers[1])
             if gpu is not None:
                 self.series["gpu"].append(gpu)
             self.series["network"].append(network)

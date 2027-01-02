@@ -931,16 +931,16 @@ def test_verify_wiring_and_budget():
 
 # --- the program-audio input name beyond the seed (issue 1462) ---------------------------------------------
 
-def test_the_stream_monitor_row_names_the_boxs_program_input(tmp_path):
+def test_the_monitor_row_names_the_boxs_program_input(tmp_path):
     fake = tmp_path / "fake_scenes.py"
     fake.write_text("print('OBS_MONITORING_TYPE_NONE')\n")
     e = {k: v for k, v in os.environ.items() if k not in LEAKY + ("OBS_BOX_STREAM_AUDIO_INPUT",)}
-    e.update({"STRIH_STREAM_MONITOR_SCENES": str(fake), "STRIH_STREAM_MONITOR_MANIFEST": str(tmp_path / "m.json")})
-    script = ('set -euo pipefail\n. "%s"\n. "%s"\nstrih_box_load stream-snv\nstrih_stream_monitor_obs_row "%s"'
-              % (PROVISION, SCRIPTS / "lib" / "strih-stream-monitor.sh", REPO))
+    e.update({"STREAM_OPERATOR_AUDIO_SCENES": str(fake), "STREAM_OPERATOR_AUDIO_MANIFEST": str(tmp_path / "m.json")})
+    script = ('set -euo pipefail\n. "%s"\n. "%s"\nstrih_box_load stream-snv\n_stream_operator_audio_monitor_row "%s"'
+              % (PROVISION, SCRIPTS / "lib" / "stream-operator-audio.sh", REPO))
     r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, env=e, cwd=str(REPO), timeout=60)
     assert r.returncode == 0, r.stderr
-    assert r.stdout.startswith("OK|(stream-monitor-obs) mbc is on Monitor Off"), r.stdout
+    assert r.stdout.startswith("OK|(operator-audio-monitor) mbc is on Monitor Off"), r.stdout
 
 
 def test_the_development_scene_never_takes_the_manifests_program_input():

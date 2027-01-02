@@ -207,7 +207,7 @@ died 139, and one run failed outright with `Text file busy` (an executing ELF ca
   kiosk autostart leaves HDMI to X. verify uses the same gates.
 - **`obs_box_role_apply`** (after the box load, before the source-guard, in BOTH scripts): a stream
   box runs three session apps, `strih-browser-keeper.service`, `strih-stream-monitor.service` (the
-  headphones play the real outgoing stream, issue 1436, `.claude/rules/stream-headphone-monitor.md`) and
+  headphones play the real outgoing stream, issue 1436, `.claude/rules/stream-operator-audio.md`) and
   `dsync-tray.service` (issue 1429); a non-snv venue sets
   `NDI_DISCOVERY_SENDER_HOSTS` to the STRIH_IP of that venue's fact files (C collation order), which
   `ndi_discovery_fleet_hosts` lists instead of the SNV fleet, so step 4b / item 34 write and expect

@@ -26,7 +26,7 @@ Modes:
                          verify-strih.sh so a not-yet-launched box is never a hard FAIL).
   --audio-monitor-type   issue 1436, read-only: print the OBS monitoring type of the program-audio input
                          (`OBS_MONITORING_TYPE_NONE` ...), `absent`, or `unreachable: <why>` with rc 2
-                         when the OBS websocket does not answer (verify-strih's stream-monitor row).
+                         when the OBS websocket does not answer (verify-strih's operator-audio-monitor row).
   --pulse-capture-inputs issue 1465, read-only: list every pulse capture input (`pulse capture inputs:
                          none`), rc 2 when OBS does not answer (verify-strih's operator-audio row).
   --browser-audio        issue 1440, read-only: `browser audio: OK (...)` when every browser source reroutes
@@ -176,7 +176,7 @@ def parse_program_audio_input(text):
 
 
 # issue 1436: the stream role's manifest declares `"program_audio_monitor": "off"`. The stream box's
-# headphones play the real outgoing stream (strih-stream-monitor.service), so the program-audio input
+# headphones play the real outgoing stream (streamer's PGM), so the program-audio input
 # must not ALSO be monitored to the jack (stream-pp had `Zvuk z mixu` on Monitor and Output).
 AUDIO_MONITOR_NONE = "OBS_MONITORING_TYPE_NONE"
 
@@ -893,7 +893,7 @@ def main():
         print(program_audio_input_kind_from_inputs(inputs, audio_name) or "absent")
         return
 
-    # --audio-monitor-type (issue 1436): read-only, for verify-strih's stream-monitor row. An OBS that
+    # --audio-monitor-type (issue 1436): read-only, for verify-strih's operator-audio-monitor row. An OBS that
     # does not answer is rc 2 (verify reads it as a NOTE: OBS not running), never a monitoring verdict.
     if args.audio_monitor_type:
         try:

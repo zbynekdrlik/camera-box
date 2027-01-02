@@ -29,8 +29,7 @@ this verdict, and an end-to-end claim needs `scope: end_to_end`** (a box that st
 - `scripts/bundle_state_output.py` -- `OutputCollector`, a thread inside the `:8899` bundle-state server,
   served at `/stream-output.json` (the window + the server's own verdict). Every 10 s: the NEW lines of
   the newest OBS log (`bundle_state_video.LogCursor`, first read = the last 1 MiB), on the stream role
-  the restreamer's local `127.0.0.1:8910/api/v1/status` and the stream monitor's state file
-  (`%t/strih-stream-monitor.json`, its `vlc_stats`), and every 30 s one niced, 5 s-bounded `nvidia-smi`.
+  the restreamer's local `127.0.0.1:8910/api/v1/status`, and every 30 s one niced, 5 s-bounded `nvidia-smi`.
   Window 300 s in memory. The slow reads run outside the collector lock, so a request never waits on
   them. It reports its own cost (`collector.sample_ms_max`).
 - `scripts/lib/event-stream-output-facet.sh` -- dev1 side: one HTTP GET per box, graded by the same CLI.
@@ -57,11 +56,7 @@ this verdict, and an end-to-end claim needs `scope: end_to_end`** (a box that st
   Other inputs (the 60->30 backup camera drops by design) are never kept.
 - restreamer (stream role): `ingest_gaps` arrival_gaps / source_ts_jumps / dropped_frames rising, or a
   publisher reconnect. A publisher that stopped inside the window = unknown (a deliberate stop or a loss,
-  never a pass); never connected in the window = idle.
-- vlc (stream role): lostpictures / lostabuffers / demuxcorrupted / demuxdiscontinuity rising between two
-  `playing` reads of the same VLC start, or VLC leaving `playing` / restarting while restreamer read the
-  stream published for the whole window. Not playing = idle.
-
+  never a pass); never connected in the window = idle. It alone makes `scope: end_to_end` (the VLC stage went with issue 1789).
 - ndi_output (every box): OBS's `genlock-ndi-output audit` lines; `dropped` (offered and never sent) rising
   = fault. Received but quiet for 30 s, or offered no frames = unknown. No receiver or no output = idle.
 - encoders (every box): `skipped=` of the `program-render-audit` line (obs v0.4.107, obs#188) = rendered frames

@@ -4,7 +4,7 @@
 
 > The Linux stream-role twin of `avsync-vlc-monitor.ps1` (the operator hears the restreamer's local RTMP)
 > is `strih-stream-monitor.service`, provisioned by setup-strih (issue 1436):
-> `.claude/rules/stream-headphone-monitor.md`. Keep the two the same design: the encoded stream from the
+> `.claude/rules/stream-operator-audio.md`. Keep the two the same design: the encoded stream from the
 > restreamer, only while one runs.
 
 Windows-side long-running loops on the stream box (10.77.9.204) that measure A/V sync and let an

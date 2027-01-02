@@ -27,7 +27,7 @@ import pytest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
-from test_strih_stream_monitor_1436 import LEAKY, PROVISION, REPO  # noqa: E402
+from stream_operator_fakes_1465 import LEAKY, PROVISION, REPO  # noqa: E402
 from strih_pp_hub_fed_1439 import hub_fed_boxes  # noqa: E402
 
 SCRIPTS = REPO / "scripts"

@@ -35,16 +35,13 @@ def _clean(role="stream", streaming=False):
          "network": _series(30, 10, ok=True, iface="rig0", ifindex=4, carrier_changes=2),
          "mix": _series(5, 60, frozen=0, mixed_late=3),
          "gpu": _series(10, 30, ok=True, pstate="P0", clock_mhz=1950, clock_max_mhz=3105, util_pct=40, reasons=[]),
-         "inputs": {}, "jxs": {}, "restreamer": [], "vlc": []}
+         "inputs": {}, "jxs": {}, "restreamer": []}
     if role == "stream":
         p["inputs"] = {"JXS PGM src": _series(60, 5, received=lambda i: 1000 + 150 * i, relocks=2, underruns=0,
                                               dropped_due=0, late_holds=6, backward_regime_ticks=0)}
         p["jxs"] = {"JXS PGM src": _series(60, 5, lost_slices=0, concealed=0, undecodable=0)}
         p["restreamer"] = _series(30, 10, ok=True, connected=streaming, arrival_gaps=4, source_ts_jumps=1,
                                   dropped_frames=12, arrival_gap_max_ms=320)
-        p["vlc"] = _series(30, 10, ok=True, state="playing" if streaming else "waiting", starts=2,
-                           stats={"lostpictures": 7, "lostabuffers": 1, "demuxcorrupted": 0,
-                                  "demuxdiscontinuity": 0})
     return p
 
 
@@ -55,7 +52,7 @@ def _grade(p):
 def test_a_clean_idle_stream_box_passes_box_only():
     v = _grade(_clean())
     assert v["verdict"] == "PASS" and v["scope"] == "box_only", v
-    assert v["stages"]["restreamer"]["status"] == "idle" and v["stages"]["vlc"]["status"] == "idle"
+    assert v["stages"]["restreamer"]["status"] == "idle"
 
 
 def test_a_clean_streaming_box_passes_end_to_end():
@@ -66,7 +63,7 @@ def test_a_clean_streaming_box_passes_end_to_end():
 def test_a_strih_box_grades_render_gpu_audio_only():
     v = _grade(_clean(role="strih"))
     assert v["verdict"] == "PASS", v
-    assert {k for k, s in v["stages"].items() if s["status"] == "n/a"} == {"program_input", "restreamer", "vlc"}
+    assert {k for k, s in v["stages"].items() if s["status"] == "n/a"} == {"program_input", "restreamer"}
 
 
 def test_one_lagged_render_window_fails():
@@ -205,21 +202,6 @@ def test_a_publisher_that_drops_and_stays_down_is_never_a_pass():
     assert v["verdict"] == "UNKNOWN" and v["stages"]["restreamer"]["status"] == "unknown", v
 
 
-def test_a_vlc_that_stops_while_the_stream_stays_published_fails():
-    p = _clean(streaming=True)
-    for r in p["vlc"][25:]:
-        r["state"] = "stopped"
-    v = _grade(p)
-    assert v["verdict"] == "FAIL" and "stopped or restarted while published +1" in v["stages"]["vlc"]["detail"], v
-
-
-def test_a_vlc_restart_while_the_stream_stays_published_fails():
-    p = _clean(streaming=True)
-    for r in p["vlc"][25:]:
-        r["starts"] = 3
-    assert _grade(p)["stages"]["vlc"]["status"] == "fault"
-
-
 def test_a_stream_that_only_starts_in_the_window_is_not_a_reconnect():
     p = _clean()
     for r in p["restreamer"][20:]:
@@ -272,27 +254,6 @@ def test_an_unread_restreamer_is_unknown():
     p = _clean()
     p["restreamer"] = _series(3, 10, ok=False, error="connection refused")
     assert _grade(p)["stages"]["restreamer"]["status"] == "unknown"
-
-
-def test_vlc_lost_pictures_while_playing_fail():
-    p = _clean(streaming=True)
-    for r in p["vlc"][25:]:
-        r["stats"] = dict(r["stats"], lostpictures=9)
-    v = _grade(p)
-    assert v["verdict"] == "FAIL" and "lostpictures +2" in v["stages"]["vlc"]["detail"], v
-
-
-def test_a_vlc_restart_resets_its_counters_without_a_fault():
-    # the operator closed VLC with nothing published: its counters start over, nothing was lost
-    p = _clean(streaming=True)
-    for r in p["restreamer"][20:]:
-        r["connected"] = False
-    for r in p["restreamer"][27:]:
-        r["connected"] = True
-    for r in p["vlc"][25:]:
-        r["starts"] = 3
-        r["stats"] = dict(r["stats"], lostpictures=0)
-    assert _grade(p)["stages"]["vlc"]["status"] == "ok"
 
 
 def test_a_short_window_is_unknown_never_a_ten_second_read():

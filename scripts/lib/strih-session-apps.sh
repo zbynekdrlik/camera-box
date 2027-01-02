@@ -41,10 +41,6 @@
 #   * intercom-tray.service -> /usr/local/bin/intercom-tray, the STRIH role only (issue 1542, intercom#34):
 #     the intercom hub bundle's tray icon whose menu opens the cutters' level page (127.0.0.1:8791).
 #     Step 16d installs it from the pinned bundle through intercom_tray_install (scripts/lib/intercom-tray.sh).
-#   * strih-stream-monitor.service -> scripts/strih_stream_monitor.py, the STREAM role only (issue 1436,
-#     owner 15.10.2026): the headphones play the audio of the real outgoing RTMP stream straight to the
-#     jack's ALSA PCM, never through PipeWire. Its packages + three extra verify rows live in
-#     scripts/lib/strih-stream-monitor.sh.
 #
 # Every entry is WantedBy=graphical-session.target like strih-obs.service, and like it STARTED by the
 # kiosk openbox autostart (strih_openbox_autostart_text calls strih_session_apps_autostart_lines):
@@ -81,10 +77,10 @@ if ! declare -F strih_user_home_dir >/dev/null; then
   # shellcheck source=scripts/lib/strih-user-home.sh
   . "$(dirname "${BASH_SOURCE[0]}")/strih-user-home.sh"
 fi
-# issue 1436: the stream-role headphone monitor's packages + verify rows.
-if ! declare -F strih_stream_monitor_grade_rows >/dev/null; then
-  # shellcheck source=scripts/lib/strih-stream-monitor.sh
-  . "$(dirname "${BASH_SOURCE[0]}")/strih-stream-monitor.sh"
+# issue 1465: the packages of the stream operator's sound, and the player that is gone (issue 1789).
+if ! declare -F stream_operator_audio_old_player_off >/dev/null; then
+  # shellcheck source=scripts/lib/stream-operator-audio.sh
+  . "$(dirname "${BASH_SOURCE[0]}")/stream-operator-audio.sh"
 fi
 # issue 1424: the display watch's X config row (the fixed HDMI outputs kept out of X).
 if ! declare -F strih_x_display_grade_row >/dev/null; then
@@ -166,7 +162,6 @@ strih_session_app_script() {
     dtray.service) printf '' ;;
     intercom-tray.service) printf '' ;;
     strih-display-watch.service) printf 'strih_display_watch.py' ;;
-    strih-stream-monitor.service) printf 'strih_stream_monitor.py' ;;
     *) return 1 ;;
   esac
 }
@@ -184,7 +179,6 @@ strih_session_app_item() {
     dtray.service) printf 'dtray' ;;
     intercom-tray.service) printf 'intercom-tray' ;;
     strih-display-watch.service) printf 'display-watch' ;;
-    strih-stream-monitor.service) printf 'stream-monitor' ;;
     *) return 1 ;;
   esac
 }
@@ -265,13 +259,14 @@ strih_session_apps_autostart_lines() {
   done
 }
 
-# strih_session_apps_packages -> the packages step 16d installs, one per line: STRIH_SESSION_APP_PACKAGES
-# plus the headphone monitor's (ffmpeg + alsa-utils) when the box runs it (issue 1436, the stream role).
+# strih_session_apps_stream_role -> rc 0 on a stream box (the box fact).
+strih_session_apps_stream_role() { [ "$(strih_box_role 2>/dev/null || true)" = stream ]; }
+
+# strih_session_apps_packages -> the packages step 16d installs, one per line: STRIH_SESSION_APP_PACKAGES, and on the
+# stream role those of the operator's sound.
 strih_session_apps_packages() {
   printf '%s\n' "${STRIH_SESSION_APP_PACKAGES[@]}"
-  if _strih_session_apps_has "$STRIH_STREAM_MONITOR_UNIT"; then
-    printf '%s\n' "${STRIH_STREAM_MONITOR_PACKAGES[@]}"
-  fi
+  if strih_session_apps_stream_role; then printf '%s\n' "${STREAM_OPERATOR_AUDIO_PACKAGES[@]}"; fi
   if _strih_session_apps_has "$STRIH_VSWITCHER_PAGE_UNIT"; then echo gstreamer1.0-libav; fi
 }
 
@@ -386,6 +381,7 @@ strih_session_apps_install() {
   written_programs=()
   unit_written=0
   strih_session_apps_retire_legacy_tray "$home"
+  if strih_session_apps_stream_role; then stream_operator_audio_old_player_off "$home" "$user" || return 1; fi
   for u in "${STRIH_SESSION_APP_UNITS[@]}"; do
     script="$(strih_session_app_script "$u")" || return 1
     program="$(strih_session_app_program "$u")" || return 1
@@ -850,11 +846,6 @@ strih_session_apps_grade_rows() {
     strih_x_display_grade_row "$repo" "$home" "$user"
   fi
 
-  # issue 1436: the stream role's headphone monitor -- its last pass + card owner, the OBS key, Monitor Off
-  if _strih_session_apps_has "$STRIH_STREAM_MONITOR_UNIT"; then
-    strih_stream_monitor_grade_rows "$repo" "$home" "$user"
-  fi
-
   # issue 1485: dtray's expected-device markers + `dtray --print` on a Dante box
   if _strih_session_apps_has "$STRIH_DTRAY_UNIT"; then
     dtray_devices_row
@@ -888,16 +879,13 @@ _strih_session_apps_has() {
 
 # strih_session_apps_row_count -> how many rows strih_session_apps_grade_rows prints (one per unit +
 # the keeper's last pass + the panel window + the dcontroller window (issue 1590) + the Satellite watch's
-# last pass + the display watch's last
-# pass and its X config row (issue 1424) + the stream monitor's
-# STRIH_STREAM_MONITOR_ROWS).
+# last pass + the display watch's last pass and its X config row (issue 1424)).
 strih_session_apps_row_count() {
   local n="${#STRIH_SESSION_APP_UNITS[@]}" u
   for u in strih-browser-keeper.service bkshading-panel-app.service "$STRIH_DCONTROLLER_UNIT" "$STRIH_VSWITCHER_PAGE_UNIT" strih-satellite-watch.timer "$STRIH_DISPLAY_WATCH_UNIT"; do
     _strih_session_apps_has "$u" && n=$((n + 1))
   done
   _strih_session_apps_has "$STRIH_DISPLAY_WATCH_UNIT" && n=$((n + 1))  # issue 1424: + its X config row
-  _strih_session_apps_has "$STRIH_STREAM_MONITOR_UNIT" && n=$((n + STRIH_STREAM_MONITOR_ROWS))
   _strih_session_apps_has "$STRIH_DTRAY_UNIT" && n=$((n + 1))  # issue 1485: + (dtray-devices)
   printf '%s' "$n"
 }

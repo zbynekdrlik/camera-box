@@ -20,7 +20,7 @@ STRIH_APPS = ("strih-browser-keeper.service", "bkshading-panel-app.service",
               "dcontroller-panel-app.service",  # issue 1590: strih only
               "companion-satellite.service", "strih-satellite-watch.timer", "dsync-tray.service",
               "strih-display-watch.service", "dtray.service", "intercom-tray.service")  # issue 1542: strih only
-STREAM_APPS = ("strih-browser-keeper.service", "strih-stream-monitor.service", "dsync-tray.service",
+STREAM_APPS = ("strih-browser-keeper.service", "dsync-tray.service",
                "strih-display-watch.service", "dtray.service")
 
 

@@ -51,14 +51,14 @@
 OBS_BOX_STREAM_INPUT="NDI 2ME PGM"
 OBS_BOX_STREAM_SCENE="PRO"
 # issue 1436: the seeder keeps the program audio input's OBS monitoring OFF -- the stream box's headphones play the
-# real outgoing stream (strih-stream-monitor.service), never one monitored source.
+# real outgoing stream (streamer's PGM), never one monitored source.
 OBS_BOX_STREAM_AUDIO_MONITOR=off
 OBS_BOX_STREAM_OUTPUT_NAME="stream"
 # The stream role's session apps, in start order (obs_box_role_apply below; the genlock deploy's start
 # step reads the same list for a stream-role box, issue 1462).
 # issue 1436: the pulse sink the program input's Audio Monitor filter plays to (stream-operator-audio.sh's sink).
 OBS_BOX_STREAM_AUDIO_MONITOR_FILTER_DEVICE=stream-operator-headphones
-OBS_BOX_STREAM_SESSION_APP_UNITS=(strih-browser-keeper.service strih-stream-monitor.service dsync-tray.service strih-display-watch.service dtray.service)
+OBS_BOX_STREAM_SESSION_APP_UNITS=(strih-browser-keeper.service dsync-tray.service strih-display-watch.service dtray.service)
 # issue 1380 (ROZHODNUTE 13.10.2026): the stream role's YouTube-safe Development scene -- the program
 # video input (muted) over the measurement clip, never the production scene (it holds the live mixer).
 # The scene name equals STREAM_DEV_SCENE_DEFAULT (scripts/lib/stream-dev-scene.sh, pinned by a pytest).
@@ -70,8 +70,7 @@ OBS_BOX_STREAM_DEV_CLIP_FRAMES=3840   # gen_measurement_clip.py: 128 s x 30 fps
 OBS_BOX_STREAM_RTMP_SERVER="${OBS_BOX_STREAM_RTMP_SERVER:-rtmp://127.0.0.1:1234/live}"
 
 # obs_box_stream_key -> the stream role's OBS stream key = the box name (issue 1436): OBS publishes to
-# <OBS_BOX_STREAM_RTMP_SERVER>/<key>, and strih-stream-monitor.service plays rtmp://127.0.0.1:1234/live/%l
-# (%l = the short hostname setup step 1 sets to the same fact). rc 1 when the fact cannot be read.
+# <OBS_BOX_STREAM_RTMP_SERVER>/<key>. rc 1 when the fact cannot be read.
 obs_box_stream_key() { strih_lx_hostname; }
 
 # obs_box_step_applies STEP -> rc 0 when the loaded box runs STEP; rc 1 with the reason on stdout when

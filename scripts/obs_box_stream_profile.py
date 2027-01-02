@@ -11,9 +11,9 @@ writes into ~/.config/obs-studio/basic/profiles/<profile>/:
     every 2 s, H.264 High, no B-frames (the old Windows AMF profile of the box, issue 1412 recon).
   * service.json -- `rtmp_custom` to the local restreamer: the server, and (issue 1436) an explicit
     stream key derived from the box name (`--key stream-pp` -> rtmp://127.0.0.1:1234/live/stream-pp,
-    the URL shape stream-snv's monitor plays) when the file carries NO key. A key already there (one
-    the operator pasted) is kept as it is: the operator wins. The headphone monitor
-    (scripts/strih_stream_monitor.py) plays that key, and verify grades it (`--grade-key`).
+    the key streamer sends under too) when the file carries NO key. A key already there (one
+    the operator pasted) is kept as it is: the operator wins. verify grades it
+    (`--grade-key`).
 
 Pure helpers + a small CLI; tests/python/test_obs_box_stream_role_1412.py.
 """

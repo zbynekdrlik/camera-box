@@ -185,14 +185,13 @@ def _applied(boxes, box):
 
 def test_a_stream_box_runs_the_keeper_and_the_dantesync_tray_and_lists_the_pp_boxes(boxes):
     a = _applied(boxes, "stream-pp")
-    # issue 1429: every Linux workstation carries the dantesync tray, the stream box too; issue 1436: the
-    # stream box also runs the headphone monitor of the real outgoing stream
+    # issue 1429: every Linux workstation carries the dantesync tray, the stream box too
     # issue 1424: and the display watch (an operator monitor joins X, the screen stays usable)
-    assert a["UNITS"] == ("strih-browser-keeper.service strih-stream-monitor.service dsync-tray.service "
+    assert a["UNITS"] == ("strih-browser-keeper.service dsync-tray.service "
                           "strih-display-watch.service dtray.service")
-    assert a["ROWS"] == "12", ("five unit rows + the keeper's + the display watch's last pass + its X config row "
-                               "+ the monitor's three + dtray's devices (issue 1485)")
-    assert a["AUTOSTART"] == "5"
+    assert a["ROWS"] == "8", ("four unit rows + the keeper's + the display watch's last pass + its X config row "
+                              "+ dtray's devices (issue 1485)")
+    assert a["AUTOSTART"] == "4"
     assert a["PINNED"] == a["RESOLVE"] == "10.77.8.204,10.77.8.202", "fact-file name order (C collation)"
 
 

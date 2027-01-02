@@ -31,11 +31,22 @@
 # rc.xml filter (obs_box_openbox_rc_with_keys); the panel item itself is step 16h's (obs-box-panel.sh).
 #
 # Test seams (tests/python/test_stream_operator_audio_1465.py): STREAM_OPERATOR_AUDIO_SCENES (strih_scenes.py),
-# the module's STREAM_OPERATOR_AUDIO_SYS / _UDEVADM and the monitor's STRIH_STREAM_MONITOR_ASOUND;
+# STREAM_OPERATOR_AUDIO_MANIFEST (the seed manifest), the module's STREAM_OPERATOR_AUDIO_SYS / _UDEVADM / _ASOUND;
 # STRIH_SESSION_APPS_EUID (strih_session_apps_user_run: inline vs sudo -u the operator); `pw-dump`,
 # `pw-metadata` and `timeout` are looked up on PATH; the module's STREAM_OPERATOR_AUDIO_AMIXER / _ALSACTL /
 # _ASOUND_STATE; OBS_BOX_PANEL_HEADPHONES_HELPER (the helper's installed path) and
 # STREAM_OPERATOR_AUDIO_OPENBOX_RC_SRC (the stock rc.xml a user without one starts from).
+
+# The player that showed the outgoing stream until streamer did it itself (issue 1789): its unit, its program and the
+# packages of its window. OBS plays the music of a scene through VLC's library, so the library stays as long as OBS is
+# the reserve (STREAM_OPERATOR_AUDIO_PACKAGES).
+STREAM_OPERATOR_AUDIO_OLD_PLAYER_UNIT=strih-stream-monitor.service
+STREAM_OPERATOR_AUDIO_OLD_PLAYER_PACKAGES=(vlc vlc-bin vlc-l10n vlc-plugin-access-extra vlc-plugin-notify
+  vlc-plugin-qt vlc-plugin-samba vlc-plugin-skins2 vlc-plugin-svg vlc-plugin-video-output vlc-plugin-video-splitter
+  vlc-plugin-visualization)
+# What the operator's sound needs: amixer, and the locked PipeWire with its tools; VLC's library for OBS.
+# shellcheck disable=SC2034  # read by scripts/lib/strih-session-apps.sh (strih_session_apps_packages)
+STREAM_OPERATOR_AUDIO_PACKAGES=(alsa-utils pipewire-pulse pipewire-bin wireplumber libvlc5 vlc-plugin-base)
 
 STREAM_OPERATOR_AUDIO_PW_DROPIN=60-stream-operator-clock.conf
 STREAM_OPERATOR_AUDIO_WP_DROPIN=60-stream-operator-headphones.conf
@@ -47,10 +58,10 @@ STREAM_OPERATOR_AUDIO_LEFTOVERS=(
   wireplumber/wireplumber.conf.d/51-minifuse-output-period.conf
   wireplumber/wireplumber.conf.d/51-strih-minifuse.conf
 )
-# How many rows stream_operator_audio_grade_rows prints (files + the module's six + the jack mixer + OBS +
-# the volume control).
+# How many rows stream_operator_audio_grade_rows prints (files + the module's six + the jack mixer + OBS's capture
+# inputs, monitoring and key + the volume control + the player that is gone).
 # shellcheck disable=SC2034  # read by the report below and the tests
-STREAM_OPERATOR_AUDIO_ROWS=10
+STREAM_OPERATOR_AUDIO_ROWS=13
 # The stock openbox rc.xml a user without one starts from (the kiosk's brightness facet reads the same file).
 STREAM_OPERATOR_AUDIO_OPENBOX_RC_SRC="${STREAM_OPERATOR_AUDIO_OPENBOX_RC_SRC:-/etc/xdg/openbox/rc.xml}"
 
@@ -66,26 +77,59 @@ _stream_operator_audio_dump() {
   _stream_operator_audio_session "$1" 15 pw-dump > "$2" 2>/dev/null || : > "$2"
 }
 
-# _stream_operator_audio_pcm_match_dropins USER_HOME -> the monitor drop-ins carrying --pcm-match, one per line.
-# Review round 1: the player honours --pcm-match, the locked PipeWire follows the default card rule; with such a
-# drop-in the two could pick different cards (the player would sit in no-sink forever). Always rc 0.
-_stream_operator_audio_pcm_match_dropins() {
-  local f
-  for f in "${1}/.config/systemd/user/${STRIH_STREAM_MONITOR_UNIT:-strih-stream-monitor.service}.d"/*.conf; do
-    if [ -f "$f" ] && grep -q -e '--pcm-match' "$f"; then printf '%s\n' "$f"; fi
+# _stream_operator_audio_old_player USER_HOME -> what is left of the player (issue 1789), one word per line. Always rc 0.
+_stream_operator_audio_old_player() {
+  local p d="${1}/.config/systemd/user" bin="${STRIH_SESSION_APPS_BIN_DIR:-/usr/local/bin}"
+  for p in "$d/$STREAM_OPERATOR_AUDIO_OLD_PLAYER_UNIT" "$d/$STREAM_OPERATOR_AUDIO_OLD_PLAYER_UNIT.d" \
+           "$d/graphical-session.target.wants/$STREAM_OPERATOR_AUDIO_OLD_PLAYER_UNIT" "$bin/strih_stream_monitor.py"; do
+    if [ -e "$p" ] || [ -L "$p" ]; then printf '%s\n' "$p"; fi
   done
+  for p in "${STREAM_OPERATOR_AUDIO_OLD_PLAYER_PACKAGES[@]}"; do
+    [ "$(dpkg-query -W -f='${Status}' "$p" 2>/dev/null || true)" != "install ok installed" ] || printf '%s\n' "$p"
+  done
+  return 0
+}
+
+# stream_operator_audio_old_player_off USER_HOME DESKTOP_USER -> the player is stopped and taken off (setup-strih step 16d,
+# after the packages that stay are installed). Nothing left of it = nothing done. rc 1 + a line on a failure.
+stream_operator_audio_old_player_off() {
+  local home="${1:?user home required}" user="${2:?desktop user required}" w
+  local -a files=() packages=()
+  while IFS= read -r w; do
+    case "$w" in /*) files+=("$w") ;; ?*) packages+=("$w") ;; esac
+  done < <(_stream_operator_audio_old_player "$home")
+  if [ "${#files[@]}" -gt 0 ]; then
+    strih_session_apps_user_systemctl "$user" disable --now "$STREAM_OPERATOR_AUDIO_OLD_PLAYER_UNIT" \
+      || echo "  WARN: systemctl --user disable --now ${STREAM_OPERATOR_AUDIO_OLD_PLAYER_UNIT} failed -- it ends with the session"
+    rm -rf -- "${files[@]}" || { echo "stream-operator-audio: cannot remove ${files[*]}" >&2; return 1; }
+    strih_session_apps_user_systemctl "$user" daemon-reload || true
+  fi
+  if [ "${#packages[@]}" -gt 0 ]; then
+    # wanted by OBS, and until now only brought along by the package that goes
+    apt-mark manual libvlc5 vlc-plugin-base >/dev/null \
+      && DEBIAN_FRONTEND=noninteractive apt-get remove -y "${packages[@]}" \
+      || { echo "stream-operator-audio: the packages ${packages[*]} could not be removed" >&2; return 1; }
+  fi
+  [ "${#files[@]}" -eq 0 ] && [ "${#packages[@]}" -eq 0 ] || echo "  removed the player of the outgoing stream: ${files[*]} ${packages[*]}"
+  return 0
+}
+
+# _stream_operator_audio_old_player_row USER_HOME -> the (operator-audio-player) row. Always rc 0.
+_stream_operator_audio_old_player_row() {
+  local left
+  left="$(_stream_operator_audio_old_player "$1")"
+  if [ -n "$left" ]; then
+    printf 'FAIL|(operator-audio-player) VLC is still here: %s -- re-run setup-strih.sh step 16d\n' "${left//$'\n'/ }"
+  else
+    printf 'OK|(operator-audio-player) no VLC: the outgoing stream is seen and heard in streamer\n'
+  fi
   return 0
 }
 
 # stream_operator_audio_install REPO USER_HOME DESKTOP_USER -> see the header. rc 0 / 1.
 stream_operator_audio_install() {
   local repo="${1:?repo root required}" home="${2:?user home required}" user="${3:?desktop user required}"
-  local mod="${1}/scripts/stream_operator_audio.py" owner dump wp rel f pm
-  pm="$(_stream_operator_audio_pcm_match_dropins "$home")"
-  if [ -n "$pm" ]; then
-    echo "stream-operator-audio: ${pm//$'\n'/ } gives strih-stream-monitor a --pcm-match; the locked PipeWire follows the default rule (the notebook jack, never a USB interface) -- remove that drop-in (systemctl --user daemon-reload) and re-run" >&2
-    return 1
-  fi
+  local mod="${1}/scripts/stream_operator_audio.py" owner dump wp rel f
   owner="${user}:$(id -gn "$user" 2>/dev/null)" || { echo "stream-operator-audio: unknown user ${user}" >&2; return 1; }
   dump="$(mktemp)" || { echo "stream-operator-audio: mktemp failed" >&2; return 1; }
   _stream_operator_audio_dump "$user" "$dump"
@@ -112,7 +156,7 @@ stream_operator_audio_install() {
   python3 "$mod" apply-mixer || { echo "stream-operator-audio: the jack's mixer could not be written + stored (above)" >&2; return 1; }
   stream_operator_audio_volume_install "$repo" "$home" "$user" "$owner" || return 1
   echo "  NOTE: the locked operator PipeWire applies at the next start of the operator's audio session: as ${user}"
-  echo "        systemctl --user restart wireplumber pipewire pipewire-pulse (or reboot), then restart strih-stream-monitor"
+  echo "        systemctl --user restart wireplumber pipewire pipewire-pulse (or reboot)"
   return 0
 }
 
@@ -187,9 +231,6 @@ _stream_operator_audio_files_row() {
       bad="${bad} the strih-role ${rel##*/} is back;"
     fi
   done
-  while IFS= read -r rel; do
-    [ -n "$rel" ] && bad="${bad} ${rel##*/} gives the monitor a --pcm-match (remove it);"
-  done < <(_stream_operator_audio_pcm_match_dropins "$home")
   if [ -n "$bad" ]; then
     printf 'FAIL|(operator-audio-files)%s -- re-run setup-strih.sh step 12, then restart the operator PipeWire\n' "$bad"
   else
@@ -217,6 +258,45 @@ _stream_operator_audio_obs_row() {
   return 0
 }
 
+# _stream_operator_audio_monitor_row REPO -> the (operator-audio-monitor) row. Always rc 0.
+_stream_operator_audio_monitor_row() {
+  local repo="$1" name out rc=0
+  # issue 1462: the box names its program-audio input (stream-pp `Zvuk z mixu`, stream-snv `mbc`)
+  name="$(strih_lx_program_audio_input 2>/dev/null)" || name="the program-audio input"
+  out="$(timeout 20 python3 "${STREAM_OPERATOR_AUDIO_SCENES:-${repo}/scripts/strih_scenes.py}" --audio-monitor-type \
+    --host "${OBS_WS_HOST:-127.0.0.1}" --manifest "${STREAM_OPERATOR_AUDIO_MANIFEST:-/opt/camera-box/strih-seed.json}" 2>&1)" || rc=$?
+  if [ "$rc" = 2 ] || [ "$rc" = 124 ]; then
+    printf 'NOTE|(operator-audio-monitor) OBS websocket not answering (%s) -- the monitoring of %s is graded while OBS runs\n' "${out%%$'\n'*}" "$name"
+  elif [ "$rc" != 0 ]; then
+    printf 'FAIL|(operator-audio-monitor) the monitoring reader failed (rc %s: %s) -- run strih_scenes.py --audio-monitor-type by hand\n' "$rc" "${out##*$'\n'}"
+  elif [ "${out##*$'\n'}" = OBS_MONITORING_TYPE_NONE ]; then
+    printf 'OK|(operator-audio-monitor) %s is on Monitor Off: OBS plays nothing into the headphones by itself\n' "$name"
+  elif [ "${out##*$'\n'}" = absent ]; then
+    printf 'FAIL|(operator-audio-monitor) the program-audio input %s is absent from the OBS collection -- port the collection (obs_collection_port.py --preset stream-pp) or let the seeder create it at the next OBS start\n' "$name"
+  else
+    printf 'FAIL|(operator-audio-monitor) %s monitoring reads %s -- the seeder turns it off at the next OBS start (strih-obs-start.sh runs strih_scenes.py --bootstrap), or set Monitor Off by hand\n' "$name" "${out##*$'\n'}"
+  fi
+  return 0
+}
+
+# _stream_operator_audio_key_row REPO USER_HOME -> the (stream-obs-key) row: OBS, the reserve, publishes to the local
+# restreamer under the box name (setup step 3 writes it). Always rc 0.
+_stream_operator_audio_key_row() {
+  local repo="$1" home="$2" key profile dir drift
+  if ! key="$(strih_lx_hostname 2>/dev/null)" || [ -z "$key" ] || ! profile="$(strih_lx_obs_profile 2>/dev/null)"; then
+    printf 'FAIL|(stream-obs-key) the box facts (STRIH_HOSTNAME / STRIH_OBS_PROFILE) could not be read\n'
+    return 0
+  fi
+  dir="${home}/.config/obs-studio/basic/profiles/${profile}"
+  drift="$(python3 "${repo}/scripts/obs_box_stream_profile.py" --grade-key "$dir" --key "$key" 2>&1 || true)"
+  if [ -n "$drift" ]; then
+    printf 'FAIL|(stream-obs-key) %s: %s -- re-run setup-strih.sh step 3 with OBS stopped (it writes the box name as the key when none is set; an operator key is kept, so remove it first)\n' "$dir" "${drift%%$'\n'*}"
+  else
+    printf 'OK|(stream-obs-key) OBS publishes to the local restreamer under the key %s\n' "$key"
+  fi
+  return 0
+}
+
 # stream_operator_audio_grade_rows REPO USER_HOME DESKTOP_USER -> STREAM_OPERATOR_AUDIO_ROWS rows. Always rc 0.
 stream_operator_audio_grade_rows() {
   local repo="${1:?repo root required}" home="${2:?user home required}" user="${3:?desktop user required}"
@@ -233,7 +313,10 @@ stream_operator_audio_grade_rows() {
   python3 "${repo}/scripts/stream_operator_audio.py" grade --pw-dump "$dump" --settings "$settings" --sm-settings "$sm" \
     2>/dev/null || printf 'FAIL|(operator-audio-sink) the operator audio grader failed\n'
   _stream_operator_audio_obs_row "$repo"
+  _stream_operator_audio_monitor_row "$repo"
+  _stream_operator_audio_key_row "$repo" "$home"
   _stream_operator_audio_control_row "$repo" "$home"
+  _stream_operator_audio_old_player_row "$home"
   rm -f "$dump" "$settings" "$sm"
   return 0
 }

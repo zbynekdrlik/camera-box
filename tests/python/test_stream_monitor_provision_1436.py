@@ -6,7 +6,7 @@ stream-pp headphones played ONE OBS source (`Zvuk z mixu` monitored to the jack)
 main's design (comment 6189806622): setup-strih gives the stream OBS an explicit key derived from the
 box name, the seeder turns the source monitoring off, and a session app plays the restreamer's RTMP.
 
-What this pins (the player itself: test_strih_stream_monitor_1436.py):
+What this pins:
   * scripts/obs_box_stream_profile.py -- service.json gets the box key when it carries none (operator
     wins: an existing key is kept), and `--grade-key` reads the drift;
   * scripts/lib/obs-box-role.sh -- the stream step 3 passes the box name as the key; the stream seed
@@ -303,3 +303,17 @@ def test_monitor_type_of_reads_the_named_input():
                 return {"inputs": []}
             return super().req(t, d, ignore_err)
     assert s.audio_monitor_type_of(Absent("x"), "Zvuk z mixu") == "absent"
+
+
+@pytest.mark.parametrize("body", ["[]", '{"settings": ["x"]}'])
+def test_a_service_json_of_another_shape_is_drift_and_gets_the_key(tmp_path, body):
+    m = _profile()
+    (tmp_path / "service.json").write_text(body)
+    assert "want 'stream-pp'" in " ".join(m.grade_key(str(tmp_path), "stream-pp"))
+    m.apply(str(tmp_path), "ffmpeg_vaapi_tex", "rtmp://127.0.0.1:1234/live", "stream-pp", key="stream-pp")
+    assert json.loads((tmp_path / "service.json").read_text())["settings"]["key"] == "stream-pp"
+
+
+def test_the_server_of_the_profile_is_the_roles_server(boxes):
+    r = _bash('printf "%s" "$OBS_BOX_STREAM_RTMP_SERVER"', env={"STRIH_BOXES_DIR": str(boxes)})
+    assert _profile().DEFAULT_RTMP_SERVER == r.stdout

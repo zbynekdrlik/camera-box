@@ -106,7 +106,7 @@ def test_the_lib_reads_each_box_over_http_into_one_json(tmp_path):
     p = _clean()
     for k in ("now_epoch", "collector_start_epoch", "run_start_epoch"):
         p[k] += shift
-    for series in ("render", "mix", "gpu", "restreamer", "vlc"):
+    for series in ("render", "mix", "gpu", "restreamer"):
         for r in p[series]:
             r["t"] += shift
     for per in (p["inputs"], p["jxs"]):

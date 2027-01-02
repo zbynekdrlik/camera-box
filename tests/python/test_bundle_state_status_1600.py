@@ -45,7 +45,7 @@ class Box:
         self.identity.write_text(json.dumps({"name": node, "venue": "snv", "addresses": ["192.0.2.22"],
                                              "dante": "none"}))
         self.make = lambda: bso.OutputCollector(
-            node, str(self.dir), vlc_state_file="", gpu_reader=lambda: {"ok": False, "error": "x"},
+            node, str(self.dir), gpu_reader=lambda: {"ok": False, "error": "x"},
             restreamer_reader=lambda u: {"ok": False, "error": "x"}, clock=lambda: T0 + self.now,
             release_file=str(tmp_path / "OBS_RELEASE.txt"), identity_file=str(self.identity))
         self.c = self.make()

@@ -26,8 +26,7 @@ import pytest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
-from test_strih_stream_monitor_1436 import LEAKY, PROVISION, REPO, asound  # noqa: E402
-from test_strih_stream_monitor_1465 import add_usb_card  # noqa: E402
+from stream_operator_fakes_1465 import LEAKY, PROVISION, REPO, asound, add_usb_card  # noqa: E402
 
 SCRIPTS = REPO / "scripts"
 SOA = SCRIPTS / "stream_operator_audio.py"
@@ -73,7 +72,7 @@ def _env(tmp_path, root, extra=None, **tools):
     tools.setdefault("udevadm", FAKE_UDEVADM)
     fb = _fakebin(tmp_path, **tools)
     e = {k: v for k, v in os.environ.items() if k not in LEAKY + SEAMS}
-    e.update({"PATH": "%s:%s" % (fb, os.environ["PATH"]), "STRIH_STREAM_MONITOR_ASOUND": str(root),
+    e.update({"PATH": "%s:%s" % (fb, os.environ["PATH"]), "STREAM_OPERATOR_AUDIO_ASOUND": str(root),
               "STREAM_OPERATOR_AUDIO_SYS": str(tmp_path / "sys")})
     e.update(extra or {})
     return e
@@ -339,13 +338,22 @@ FAKE_PW_DUMP = '#!/bin/sh\ncat "$FAKE_PW_DUMP_FILE" 2>/dev/null || exit 1\n'
 FAKE_PW_METADATA = '#!/bin/sh\n# pw-metadata -n NAME\ncat "$FAKE_PW_META_DIR/$2" 2>/dev/null || exit 1\n'
 FAKE_SCENES = r'''#!/usr/bin/env python3
 import os, sys
-assert "--pulse-capture-inputs" in sys.argv, sys.argv
 mode = os.environ.get("FAKE_SCENES_MODE", "none")
 if mode == "down":
-    print("unreachable: ConnectionRefusedError: refused"); sys.exit(2)
-print({"none": "pulse capture inputs: none",
-       "one": "pulse capture inputs: 'Zvuk z mixu' (pulse_input_capture, scene)"}[mode])
+    print("unreachable: ConnectionRefusedError: [Errno 111] Connection refused"); sys.exit(2)
+if "--audio-monitor-type" in sys.argv:   # issue 1436: the program sound's monitoring, the last line counts
+    if mode == "crash":
+        sys.stderr.write("Traceback: boom\n"); sys.exit(1)
+    sys.stderr.write("DeprecationWarning: something in a library\n")
+    print({"both": "OBS_MONITORING_TYPE_MONITOR_AND_OUTPUT", "absent": "absent"}.get(mode, "OBS_MONITORING_TYPE_NONE"))
+    sys.exit(0)
+assert "--pulse-capture-inputs" in sys.argv, sys.argv
+print("pulse capture inputs: 'Zvuk z mixu' (pulse_input_capture, scene)" if mode == "one" else "pulse capture inputs: none")
 '''
+
+
+# dpkg-query -W -f=... PACKAGE: installed when $FAKE_DPKG names it
+FAKE_DPKG_QUERY = '#!/bin/sh\ngrep -qx "$3" "$FAKE_DPKG" 2>/dev/null || exit 1\nprintf "install ok installed"\n'
 
 
 FAKE_AMIXER_RW = r'''#!/usr/bin/env python3
@@ -446,14 +454,16 @@ def _lib_env(tmp_path, root, objects=None, settings=SETTINGS, sm=SM, scenes="non
     fs.chmod(0o755)
     return _env(tmp_path, root, {
         "FAKE_PW_DUMP_FILE": str(dump), "FAKE_PW_META_DIR": str(meta), "FAKE_SCENES_MODE": scenes,
-        "STREAM_OPERATOR_AUDIO_SCENES": str(fs), "STRIH_SESSION_APPS_EUID": "1000",
+        "STREAM_OPERATOR_AUDIO_SCENES": str(fs), "STREAM_OPERATOR_AUDIO_MANIFEST": str(tmp_path / "seed.json"),
+        "STRIH_SESSION_APPS_BIN_DIR": str(tmp_path / "usr-local-bin"), "FAKE_DPKG": str(tmp_path / "dpkg"),
+        "STRIH_SESSION_APPS_EUID": "1000",
         # ROZHODNUTE 6383739315: the declared jack mixer (amixer + alsactl store), the volume helper, the keys
         "FAKE_MIX_DIR": str(mix), "FAKE_AMIXER_LOG": str(tmp_path / "amixer.log"),
         "FAKE_ALSACTL_LOG": str(tmp_path / "alsactl.log"), "STREAM_OPERATOR_AUDIO_ASOUND_STATE": str(state),
         "OBS_BOX_PANEL_HEADPHONES_HELPER": str(tmp_path / "usr-local-bin" / "obs-box-headphones"),
         "STREAM_OPERATOR_AUDIO_OPENBOX_RC_SRC": str(rc_src)},
         **{"pw-dump": FAKE_PW_DUMP, "pw-metadata": FAKE_PW_METADATA, "amixer": FAKE_AMIXER_RW,
-           "alsactl": FAKE_ALSACTL})
+           "alsactl": FAKE_ALSACTL, "dpkg-query": FAKE_DPKG_QUERY})
 
 
 LEFTOVERS = ("pipewire/pipewire.conf.d/51-strih-quantum-1024.conf", "pipewire/pipewire.conf.d/strih-program.conf",
@@ -522,7 +532,7 @@ def test_install_without_a_headphone_device_fails_and_writes_nothing(tmp_path):
 
 
 def _rows(tmp_path, home, env):
-    r = _bash(tmp_path, 'stream_operator_audio_grade_rows "$1" "$2" "$3"', env, REPO, home, ME)
+    r = _bash(tmp_path, 'strih_box_load stream-pp; stream_operator_audio_grade_rows "$1" "$2" "$3"', env, REPO, home, ME)
     assert r.returncode == 0, r.stderr
     out = {}
     for ln in r.stdout.splitlines():
@@ -542,7 +552,18 @@ def _installed(tmp_path, root):
     r = _bash(tmp_path, 'strih_box_load stream-pp; obs_box_panel_tint2rc', env)
     assert r.returncode == 0, r.stderr
     cfg.write_text(r.stdout)
+    _obs_key(home, "stream-pp")
     return home
+
+
+def _obs_key(home, key):
+    """The stream service of OBS's profile as setup step 3 writes it, with KEY (None = no key)."""
+    prof = home / ".config/obs-studio/basic/profiles/stream-pp"
+    prof.mkdir(parents=True, exist_ok=True)
+    settings = {"server": "rtmp://127.0.0.1:1234/live", "use_auth": False}
+    if key is not None:
+        settings["key"] = key
+    (prof / "service.json").write_text(json.dumps({"type": "rtmp_custom", "settings": settings}))
 
 
 def test_the_grade_rows_of_a_locked_box(tmp_path):
@@ -550,7 +571,8 @@ def test_the_grade_rows_of_a_locked_box(tmp_path):
     home = _installed(tmp_path, root)
     rows = _rows(tmp_path, home, _lib_env(tmp_path, root))
     assert sorted(rows) == sorted(ROWS + (MIXER, "operator-audio-files", "operator-audio-obs",
-                                          "operator-audio-control")), rows
+                                          "operator-audio-monitor", "stream-obs-key", "operator-audio-control",
+                                          "operator-audio-player")), rows
     assert all(st == "OK" for st, _ in rows.values()), rows
     assert "Generic_1" in rows[MIXER][1] and "stored" in rows[MIXER][1], rows[MIXER]
     r = _bash(tmp_path, 'printf "%s" "$STREAM_OPERATOR_AUDIO_ROWS"', _lib_env(tmp_path, root))
@@ -567,20 +589,6 @@ def test_a_leftover_or_a_drifted_dropin_fails_the_files_row(tmp_path):
     (home / ".config/pipewire/pipewire.conf.d/60-stream-operator-clock.conf").write_text("# drift\n")
     st, text = _rows(tmp_path, home, _lib_env(tmp_path, root))["operator-audio-files"]
     assert st == "FAIL" and "60-stream-operator-clock.conf" in text, text
-
-
-def test_a_pcm_match_dropin_is_refused_by_install_and_fails_the_files_row(tmp_path):
-    # review round 1: the player honours --pcm-match, the locked PipeWire the default rule: they must agree
-    root, _ = snv_asound(tmp_path)
-    home = _installed(tmp_path, root)
-    d = home / ".config/systemd/user/strih-stream-monitor.service.d"
-    d.mkdir(parents=True)
-    (d / "10-scarlett.conf").write_text('[Service]\nExecStart=\nExecStart=/usr/bin/python3 x --pcm-match "^USB Audio$"\n')
-    env = _lib_env(tmp_path, root, objects=False)
-    r = _bash(tmp_path, 'stream_operator_audio_install "$1" "$2" "$3" || echo RC=$?', env, REPO, home, ME)
-    assert "RC=1" in r.stdout and "10-scarlett.conf" in r.stderr and "--pcm-match" in r.stderr, (r.stdout, r.stderr)
-    st, text = _rows(tmp_path, home, _lib_env(tmp_path, root))["operator-audio-files"]
-    assert st == "FAIL" and "10-scarlett.conf" in text, text
 
 
 def test_an_unreadable_session_fails_and_a_down_obs_is_a_note(tmp_path):
@@ -603,7 +611,7 @@ def test_a_pulse_capture_input_in_the_stream_obs_fails(tmp_path):
 def test_the_report_counts_its_rows(tmp_path):
     root, _ = snv_asound(tmp_path)
     home = _installed(tmp_path, root)
-    body = ('ok() { echo "OK $*"; }\nnote() { echo "NOTE $*"; }\nbad() { echo "BAD $*"; }\n'
+    body = ('strih_box_load stream-pp\n' 'ok() { echo "OK $*"; }\nnote() { echo "NOTE $*"; }\nbad() { echo "BAD $*"; }\n'
             'stream_operator_audio_grade_report "$1" "$2" "$3" && echo REPORT-OK')
     r = _bash(tmp_path, body, _lib_env(tmp_path, root), REPO, home, ME)
     assert r.returncode == 0 and "REPORT-OK" in r.stdout and "BAD" not in r.stdout, (r.stdout, r.stderr)
@@ -732,9 +740,94 @@ def test_an_amixer_error_that_is_not_a_missing_control_fails(tmp_path):
     assert st == "FAIL" and "Invalid card" in text, text
 
 
-def test_the_lib_stands_alone_under_set_u(tmp_path):
-    # review round 2: the drop-in scan needs the monitor's unit name even when only this lib is sourced
-    e = {k: v for k, v in os.environ.items() if k not in LEAKY + ("STRIH_STREAM_MONITOR_UNIT",)}
-    script = 'set -euo pipefail\n. "%s"\n_stream_operator_audio_pcm_match_dropins "$1"\necho DONE' % LIB
-    r = subprocess.run(["bash", "-c", script, "h", str(tmp_path)], capture_output=True, text=True, env=e, timeout=30)
-    assert r.returncode == 0 and "DONE" in r.stdout, r.stderr
+# --- what OBS, the reserve, does with the sound and the stream (issue 1436) ------------------------------------
+
+@pytest.mark.parametrize("key", [None, "", "obs-e2e-test"])
+def test_the_key_row_fails_another_key_than_the_box_name(tmp_path, key):
+    root, _ = snv_asound(tmp_path)
+    home = _installed(tmp_path, root)
+    _obs_key(home, key)
+    st, text = _rows(tmp_path, home, _lib_env(tmp_path, root))["stream-obs-key"]
+    assert st == "FAIL" and "want 'stream-pp'" in text and "step 3" in text, text
+
+
+@pytest.mark.parametrize("scenes,want,words", [
+    ("none", "OK", "Zvuk z mixu is on Monitor Off"), ("both", "FAIL", "MONITOR_AND_OUTPUT"),
+    ("down", "NOTE", "Connection refused"), ("absent", "FAIL", "absent from the OBS collection"),
+    ("crash", "FAIL", "reader failed")])
+def test_the_monitor_row(tmp_path, scenes, want, words):
+    root, _ = snv_asound(tmp_path)
+    home = _installed(tmp_path, root)
+    st, text = _rows(tmp_path, home, _lib_env(tmp_path, root, scenes=scenes))["operator-audio-monitor"]
+    assert st == want and words in text, (st, text)
+
+
+# --- the player of the outgoing stream is gone (issue 1789) ----------------------------------------------------
+
+UNIT = "strih-stream-monitor.service"
+FAKE_APT = '#!/bin/sh\necho "$(basename "$0") $*" >> "$FAKE_APT_LOG"\nexit "${FAKE_APT_RC:-0}"\n'
+
+
+def _old_player(tmp_path, home):
+    """What the player left on a computer: its unit with a drop-in and the link that started it, its program, VLC."""
+    d = home / ".config/systemd/user"
+    (d / (UNIT + ".d")).mkdir(parents=True)
+    (d / (UNIT + ".d") / "10-scarlett.conf").write_text("[Service]\n")
+    (d / UNIT).write_text("[Unit]\n")
+    (d / "graphical-session.target.wants").mkdir(exist_ok=True)
+    (d / "graphical-session.target.wants" / UNIT).symlink_to(d / UNIT)
+    prog = tmp_path / "usr-local-bin" / "strih_stream_monitor.py"
+    prog.parent.mkdir(exist_ok=True)
+    prog.write_text("#\n")
+    (tmp_path / "dpkg").write_text("vlc\nvlc-bin\nvlc-plugin-qt\nvlc-plugin-base\nvlc-data\nlibvlc5\n")
+    return [d / UNIT, d / (UNIT + ".d"), d / "graphical-session.target.wants" / UNIT, prog]
+
+
+def _off(tmp_path, home, env, **extra):
+    fb = _fakebin(tmp_path, **{"apt-get": FAKE_APT, "apt-mark": FAKE_APT, "systemctl": FAKE_APT})
+    log = tmp_path / "apt.log"
+    log.write_text("")
+    env = dict(env, FAKE_APT_LOG=str(log), PATH="%s:%s" % (fb, os.environ["PATH"]), **extra)
+    r = _bash(tmp_path, 'stream_operator_audio_old_player_off "$1" "$2" || echo RC=$?', env, home, ME)
+    return r, log.read_text().splitlines()
+
+
+def test_the_old_player_is_stopped_and_taken_off_and_obs_keeps_vlcs_library(tmp_path):
+    root, _ = snv_asound(tmp_path)
+    home = _installed(tmp_path, root)
+    env = _lib_env(tmp_path, root)
+    files = _old_player(tmp_path, home)
+    st, text = _rows(tmp_path, home, env)["operator-audio-player"]
+    assert st == "FAIL" and UNIT in text and "vlc-plugin-qt" in text and "vlc-plugin-base" not in text, text
+    r, log = _off(tmp_path, home, env)
+    assert r.returncode == 0 and "RC=" not in r.stdout, (r.stdout, r.stderr)
+    assert not any(os.path.lexists(f) for f in files), files
+    assert log == ["systemctl --user disable --now " + UNIT, "systemctl --user daemon-reload",
+                   "apt-mark manual libvlc5 vlc-plugin-base", "apt-get remove -y vlc vlc-bin vlc-plugin-qt"], log
+    (tmp_path / "dpkg").write_text("vlc-plugin-base\nvlc-data\nlibvlc5\n")
+    assert _rows(tmp_path, home, env)["operator-audio-player"][0] == "OK"
+    r, log = _off(tmp_path, home, env)
+    assert r.returncode == 0 and log == [] and r.stdout == "", (r.stdout, log)
+
+
+def test_packages_that_will_not_go_stop_the_step(tmp_path):
+    root, _ = snv_asound(tmp_path)
+    home = _installed(tmp_path, root)
+    (tmp_path / "dpkg").write_text("vlc\n")
+    r, _log = _off(tmp_path, home, _lib_env(tmp_path, root), FAKE_APT_RC="100")
+    assert "RC=1" in r.stdout and "vlc could not be removed" in r.stderr, (r.stdout, r.stderr)
+
+
+def test_no_package_obs_needs_is_on_the_list_that_goes():
+    # vlc-plugin-base needs vlc-data (read on stream-snv 2.1.2027): with it the music player of OBS would go too
+    r = subprocess.run(["bash", "-c", '. "%s"\necho "${STREAM_OPERATOR_AUDIO_OLD_PLAYER_PACKAGES[*]}"\n'
+                        'echo "${STREAM_OPERATOR_AUDIO_PACKAGES[*]}"' % LIB], capture_output=True, text=True, timeout=30)
+    gone, kept = (ln.split() for ln in r.stdout.splitlines())
+    assert "vlc" in gone and not {"vlc-data", "vlc-plugin-base", "libvlc5", "libvlc-bin", "libvlccore9"} & set(gone)
+    assert {"libvlc5", "vlc-plugin-base", "alsa-utils", "pipewire-pulse"} <= set(kept)
+
+
+def test_only_the_step_of_a_stream_computer_takes_it_off():
+    text = (SCRIPTS / "lib" / "strih-session-apps.sh").read_text()
+    call = '  if strih_session_apps_stream_role; then stream_operator_audio_old_player_off "$home" "$user" || return 1; fi\n'
+    assert call in text and text.index("apt-get install -y $missing") < text.index(call)

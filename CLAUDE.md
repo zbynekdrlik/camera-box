@@ -72,7 +72,7 @@ Rules:
 - Network → netcfg-rules.md, nic-standard.md, network-reach-watchdog.md, wake-on-lan.md, win-ssh-vs-mcp.md
 - OBS boxes → obs-box-baseline.md, obs-box-baseline-win.md, obs-box-gpu-perf.md, obs-box-xfce.md, obs-box-panel.md, obs-launch-paths.md, obs-backup-retention.md, display-hotplug.md, rig-awake.md, power-cut.md, ps-log-byte-safety-extraction.md
 - strih → strih-linux-provisioning.md, strih-session-apps.md, strih-operator.md, strih-cpu-map.md, strih-housekeeping.md, strih-dante-input.md, strih-pipewire-purge.md, strih-egress-pacing.md, strih-log-read.md, strih-autorecord-coupling.md
-- stream → stream-box-linux.md, stream-development-scene.md, stream-headphone-monitor.md, stream-operator-audio.md, stream-output-verdict.md, srt-tap-safety.md
+- stream → stream-box-linux.md, stream-development-scene.md, stream-operator-audio.md, stream-output-verdict.md, srt-tap-safety.md
 - imag notebook and projection → imag-nb-provisioning.md, imag-obs-supervision.md, imag-display-path.md, imag-power-envelope.md, imag-record-encoder.md, imag-offline-ack.md, imag-ndi-active-set-policy.md, imag-ssh-remote-tool-preflight.md, obs-drm-output.md, obs-projector-vsync.md, projection-tap-tear-detect.md, drm-latency-measurement.md
 - Graphics PC → resolume-cg-obs.md, cg-chain-verify.md, cg-overlay-preflight.md
 - Genlock buffer → genlock-fifo-limit-cycle-diagnosis.md, genlock-hold-collapse-diagnosis.md, genlock-render-tick-pin.md

@@ -283,15 +283,6 @@ Design comment 5979157737 (Approach 1); finding + live stopgap 5979039607.
   while the deck did not respond). The watch catches only the classes the REST shows. A hang it cannot
   see still needs a report, and the unit's own `Restart=always` only catches a Satellite that exits.
 
-## The stream role's headphone monitor (`strih-stream-monitor.service`, issue 1436)
-
-A session app on the STREAM role only (`obs_box_role_apply`: keeper, monitor, tray): the headphones play
-the audio of the real outgoing RTMP stream straight through ALSA (the SNV VLC design, never PipeWire). It
-uses the install / unit row / autostart machinery above unchanged; its packages (`ffmpeg alsa-utils`, via
-`strih_session_apps_packages`) and its three extra verify rows live in `scripts/lib/strih-stream-monitor.sh`
-(`STRIH_STREAM_MONITOR_ROWS` counted by `strih_session_apps_row_count`). Everything else:
-`.claude/rules/stream-headphone-monitor.md`.
-
 ## The dantesync tray (`dsync-tray.service`, issue 1429)
 
 Owner, 14.10.2026: "dantesinc ma mat pod linuxom tiez v liste ikonuzo stavmi tak ako na windovse aby
@@ -477,7 +468,7 @@ and on the strih role the intercom tray).
 - A unit ordered `After=strih-obs.service` must ALSO be `After=graphical-session.target` (issue 1465).
   The target orders itself after every unit it Wants unless that unit is already after it, and strih-obs
   is after the target, so `After=strih-obs.service` alone is an ordering cycle at login (systemd drops a
-  job to break it). Pinned for every `systemd/` unit by `tests/python/test_strih_stream_monitor_1465.py`.
+  job to break it). Pinned for every `systemd/` unit by `tests/python/test_stream_headphone_jack_1465.py`.
   Check a unit change with the real systemd on dev1, no box needed: copy the units into a scratch dir,
   symlink each into `<dir>/graphical-session.target.wants/`, then
   `SYSTEMD_UNIT_PATH="<dir>:" systemd-analyze --user verify <dir>/strih-obs.service` and grep for
@@ -542,7 +533,7 @@ and on the strih role the intercom tray).
   runs; update them in their own justified commit before the code): the fakes' `UNITS` / `UNIT_FILES` /
   `PIDS` (+ `WIN` for a window); `ROWS` and the mapping table in `test_strih_session_apps_1399.py`; the
   start lists in `test_strih_lx_deploy_session_apps_1399.py` + `test_deploy_session_apps_role_1462.py`; the
-  strih ROWS in `test_obs_box_stream_role_1412.py` (strih-pp AND strih-snv) + `test_strih_stream_monitor_1436.py`;
+  strih ROWS in `test_obs_box_stream_role_1412.py` (strih-pp AND strih-snv);
   the list INDICES in `test_dantesync_tray_1429.py` / `test_dtray_1485.py` / `test_intercom_tray_1542.py`;
   `len(F.UNITS) + N` in those three + `test_strih_companion_satellite_1399.py`; and two output fixtures,
   regenerated in the same commit as the code: the 1361 golden autostart (`render.sh` on the `separate`
