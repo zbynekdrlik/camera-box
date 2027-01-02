@@ -416,5 +416,17 @@ def test_the_setup_makes_the_key_and_lays_the_library_and_verify_reads_it(strih)
     assert strih.changed() == []
 
 
+def test_the_setup_gets_git_also_with_old_package_lists(strih):
+    """cam5, 2.1.2027: its lists named a git that the archive no longer had."""
+    done = subprocess.run(["bash", "-c", f"""set -euo pipefail
+. "{REPO}/scripts/lib/nstack-release.sh"
+T="{strih.dir}"
+command() {{ [ "$2" != git ] || [ -e "$T/git-is-here" ] || return 1; builtin command "$@"; }}
+apt-get() {{ case "$1" in update) touch "$T/lists" ;; install) [ -e "$T/lists" ] || {{ echo "404  Not Found" >&2; return 100; }}; touch "$T/git-is-here" ;; esac; }}
+nstack_setup "{REPO}" strih-snv"""], capture_output=True, text=True, check=False)
+    assert done.returncode == 0, done.stderr
+    assert (strih.dir / "git-is-here").exists() and strih.key.exists()
+
+
 def test_the_pin_of_this_tree_is_whole():
     assert mi.pinned(REPO, "nstack") and mi.pin_value(REPO, "nstack", "sha256", "([0-9a-f]{64})")
