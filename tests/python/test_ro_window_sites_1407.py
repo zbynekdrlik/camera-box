@@ -40,7 +40,9 @@ tool = args[0]
 
 
 def mapped(s):
-    return s.replace("/usr/local/bin/", fs + "/usr/local/bin/")
+    for place in ("/usr/local/bin/", "/dev/shm/"):
+        s = s.replace(place, fs + place)
+    return s.replace("$_bkr_root/run", fs + "/run")  # the log of the relay's program (issue 1791)
 
 
 root = open(os.path.join(st, "root")).read().strip()
@@ -53,7 +55,7 @@ if tool == "scp":
         time.sleep(float(os.environ["FAKE_SCP_SLEEP"]))
     if os.environ.get("FAKE_SCP_RC"):
         sys.exit(int(os.environ["FAKE_SCP_RC"]))
-    if root != "rw":
+    if root != "rw" and not dest.startswith("/dev/shm/"):
         sys.stderr.write(f"scp: {dest}: Read-only file system\n")
         sys.exit(1)
     os.makedirs(os.path.dirname(mapped(dest)), exist_ok=True)
@@ -100,7 +102,7 @@ args = [a.replace(fs, "") for a in sys.argv[1:]]
 root = open(os.path.join(st, "root")).read().strip()
 with open(os.path.join(st, "log"), "a") as f:
     f.write(tool + " " + " ".join(args) + f" root={root}\n")
-if tool != "sha256sum" and root != "rw" and any(a.startswith(fs) for a in sys.argv[1:]):
+if tool != "sha256sum" and root != "rw" and any(a.startswith(fs) and "/dev/shm/" not in a for a in sys.argv[1:]):
     sys.stderr.write(f"{tool}: cannot write: Read-only file system\n")
     sys.exit(1)
 if os.environ.get("FAKE_" + tool.upper() + "_RC"):  # a forced failure (FAKE_MV_RC: the rename step)
@@ -111,6 +113,8 @@ os.execv(real, [real] + sys.argv[1:])
 
 
 def _log_file_tools(box):
+    for tool in ("mkdir", "tee"):
+        (box["stub"] / tool).symlink_to(shutil.which(tool, path="/usr/bin:/bin"))
     for tool in ("mv", "rm", "chmod", "sha256sum"):
         real = shutil.which(tool, path="/usr/bin:/bin")
         stub = box["stub"] / tool

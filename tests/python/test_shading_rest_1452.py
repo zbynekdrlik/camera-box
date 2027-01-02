@@ -161,9 +161,8 @@ def _deploy_relay(tmp_path, name, args, env_extra=None, rest_bytes_pinned=False)
     env, logf = dr._fake_deploy_env(str(tmp_path), sha)
     ssh = tmp_path / "fake-ssh"
     body = ssh.read_text()
-    body = body.replace('  *"uname -n"*) printf "cam9\\n" ;;\n', "")
-    body = body.replace('case "$cmd" in\n', 'case "$cmd" in\n  *"uname -n"*) printf "%s\\n" ;;\n' % name)
-    ssh.write_text(body)
+    assert 'printf "cam9' in body
+    ssh.write_text(body.replace('printf "cam9', 'printf "' + name))
     pin = tmp_path / "default.pin"
     pin.write_text("SHADING_RELEASE_TAG=v0.1.2\nSHADING_RELAY_LINUX_AMD64_SHA256=%s\n" % sha)
     rest = tmp_path / "rest.pin"
@@ -212,9 +211,9 @@ def test_deploy_relay_on_a_rest_pin_puts_the_camera_link_in_place_after_the_swap
                              rest_bytes_pinned=True)
     assert r.returncode == 0, r.stdout + r.stderr
     assert "the camera link file is in place on 10.0.0.9" in r.stdout
-    link_at = calls.index("05-bkshading-camera.network")
-    assert calls.index("SCP") < link_at, "the link program runs after the relay swap"
-    assert "networkctl reload" in calls[link_at:]
+    assert (tmp_path / "state/fs/etc/05-bkshading-camera.network").read_text() == _contract_ini()
+    assert calls.index("bkshading-relay.deploy.") < calls.index("05-bkshading-camera.network"), "the link comes after the relay"
+    assert calls.index("05-bkshading-camera.network") < calls.index("networkctl reload")
     assert rest.exists()
 
 
