@@ -104,7 +104,8 @@ nstack_setup() {
   local root="$1" tag sha tmp why
   _ns_pin "$root" || return 1
   if ! command -v git >/dev/null || ! command -v ssh-keygen >/dev/null; then
-    DEBIAN_FRONTEND=noninteractive apt-get install -y -qq git openssh-client </dev/null || { _ns_err "git and openssh-client could not be installed"; return 1; }
+    # the lists first: with old ones the install asks for a version that is not there any more (cam5, 2.1.2027)
+    { apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq git openssh-client; } </dev/null || { _ns_err "git and openssh-client could not be installed"; return 1; }
   fi
   nstack_key_make "$2" || return 1
   if _ns_is "$(_ns_lib)" "$sha"; then echo "  nstack $tag is there"; return 0; fi
