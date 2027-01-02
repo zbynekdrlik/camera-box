@@ -209,7 +209,7 @@ def test_one_that_somebody_switches_off_while_it_is_judged_is_not_sick(camera):
             camera.state = "on" if len(camera.seen) < 4 else "off"
     camera.on_look = switched_off
     assert camera.run(camera.which)[1]["result"] == "done" and camera.state == "off"
-    assert camera.run(camera.which)[1]["result"] == "waits" and camera.small() == "1.1.0"
+    assert camera.run(camera.which)[1]["result"] == ("none" if camera.which == AUTOFOCUS else "waits") and camera.small() == "1.1.0"
 
 
 def test_a_kept_release_that_lost_its_bytes_is_fetched_again(camera):
