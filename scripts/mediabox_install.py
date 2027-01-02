@@ -80,7 +80,7 @@ PROGRAMS = {
     "intercom-cambox": {"contract": True, "on": "camera", "url": "http://LAN:8793", "pin": "cambox-intercom-release.pin"},
     "cambox-tally": {"contract": True, "on": "camera", "url": "http://127.0.0.1:9247", "pin": "tally-release.pin",
                      "tag": "TALLY_RELEASE_TAG"},
-    "autofocus": {"contract": True, "on": "camera", "url": "http://127.0.0.1:8797"},
+    "autofocus": {"contract": True, "on": "camera", "url": "http://127.0.0.1:8797", "rests": True},     # off nearly always, and it answers
     "bkshading-relay": {"contract": True, "on": "camera", "url": "http://LAN:8771", "pin": "shading-release.pin",
                         "pins": "shading-release-boxes.txt", "tag": "SHADING_RELEASE_TAG"},
     "intercom-hub": {"contract": True, "on": "strih", "url": "http://127.0.0.1:8790", "pin": "intercom-vswitcher-release.pin",
@@ -162,7 +162,7 @@ def not_well(program, want, status, rows, had=(), has=None, chosen=True, excused
         return "no status"
     if str(status.get("version")).split("+")[0].removeprefix("v") != want:
         return f"it runs {status.get('version')}, not {want}"
-    if status.get("state") != "on":
+    if status.get("state") != "on" and not (status.get("state") == "off" and PROGRAMS.get(program, {}).get("rests")):
         return f"it is {status.get('state')}"
     if "bundled" in PROGRAMS.get(program, {}):      # the health it says is the one of the computer and of its other programs
         return None
@@ -416,7 +416,7 @@ def left_alone(bundle, program, box, tried, unjudged=None):
     if kind in ("no", "waits") or (kind and not tried and not (kind in ("down", "unfetched") and unjudged)):
         return "no" if kind in ("no", "absent") else "waits", why
     status = status_of(program) or {}
-    if status.get("state") == "off":
+    if status.get("state") == "off" and "rests" not in PROGRAMS[program]:
         return "waits", "it is switched off"
     if not tried and not unjudged and installed(program) is None:
         return "waits", "it does not say its version"
@@ -580,7 +580,7 @@ def judge(bundle, program, box, before, aside=False):
         state = status.get("state") if isinstance(status, dict) else None
         was_on = was_on or state == "on"
         # a small program that came up and was then switched off by somebody is no sick one: its files are left to judge
-        by_hand = "contract" in PROGRAMS[program] and was_on and state == "off"
+        by_hand = "contract" in PROGRAMS[program] and "rests" not in PROGRAMS[program] and was_on and state == "off"
         why = not_well(program, want, status, rows, before[0], works(program), chosen(program) and not by_hand and not aside, before[1])
         now = time.monotonic()
         if why:
