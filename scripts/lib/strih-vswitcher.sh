@@ -186,7 +186,7 @@ strih_vswitcher_install() {
   obs_box_write_if_changed_rendered "$conf/tray.env" 0644 "$user:$group" vswitcher strih_vswitcher_tray_env || return 1
   while IFS= read -r t; do ndi_adapters write "$t" "$ip" || return 1; done < <(strih_vswitcher_ndi_files "$home")
   [ -f "$fs$VSWITCHER_NSTACK_LIB" ] \
-    || echo "  WARN: ${VSWITCHER_NSTACK_LIB} is not here, vswitcher receives NDI with libndi -- it is private, put it there by hand (issue 1669)"
+    || echo "  WARN: ${VSWITCHER_NSTACK_LIB} is not here, vswitcher receives NDI with libndi -- step 8 says why (issue 1791)"
   install -d "$fs/etc/tmpfiles.d" || return 1
   obs_box_write_if_changed_rendered "$fs/etc/tmpfiles.d/vswitcher-share.conf" 0644 "$(id -un):$(id -gn)" vswitcher \
     strih_vswitcher_tmpfiles_text "$user" || return 1
@@ -240,7 +240,7 @@ strih_vswitcher_grade_rows() {
   while IFS= read -r f; do
     ndi_adapters check "$f" "$t" 2>/dev/null || bad="$bad $f does not name ${t} as its only network;"
   done < <(strih_vswitcher_ndi_files "$home")
-  [ -f "$fs$VSWITCHER_NSTACK_LIB" ] || bad="$bad ${VSWITCHER_NSTACK_LIB} is not here (private, by hand);"
+  [ -f "$fs$VSWITCHER_NSTACK_LIB" ] || bad="$bad ${VSWITCHER_NSTACK_LIB} is not here (setup-strih step 8 fetches it);"
   if [ -z "$bad" ]; then echo "OK|(vswitcher-ndi) our own library is here and NDI uses only ${t}"
   else echo "FAIL|(vswitcher-ndi)${bad} issue 1669"; fi
   got="$(stat -c '%U:%G %a' "$fs/run/vstack/share" 2>/dev/null || true)"

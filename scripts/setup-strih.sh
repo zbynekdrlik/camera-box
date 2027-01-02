@@ -80,6 +80,7 @@ fail() { echo -e "${RED}FAIL: $1${NC}" >&2; exit 1; }
 . "${HERE}/lib/strih-obs-rig.sh"   # issue 1561: step 8, the on/off of OBS (obs-rig)
 . "${HERE}/lib/obs-box-nstack.sh"   # issue 1667: step 8, our own NDI library on the stream computer
 . "${HERE}/lib/mediabox-status.sh"   # issue 1602: step 16n, the machine service (:8893)
+. "${HERE}/lib/nstack-release.sh"   # issue 1791: step 8, the library itself
 . "${HERE}/lib/mediabox-install.sh"   # issue 1791: step 16q, it installs the pinned versions itself
 
 # --- issue 1361: select + load the box facts BEFORE the source-guard, so a sourced setup (the unit
@@ -506,6 +507,7 @@ strih_obs_box_facts_dropin_text > "${USER_HOME}/.config/systemd/user/strih-obs.s
 chown -R "$DESKTOP_USER":"$DESKTOP_USER" "${USER_HOME}/.config/systemd/user/strih-obs.service.d" 2>/dev/null || true
 echo "  strih-obs.service.d/10-box-facts.conf: OBS profile '$(strih_lx_obs_profile)', collection '$(strih_lx_obs_collection)'"
 strih_obs_rig_install "$USER_HOME" "$DESKTOP_USER" || fail "obs-rig (the on/off of OBS) not installed (above)"
+nstack_setup "${HERE}/.." "$STRIH_FACT_BOX" || fail "issue 1791: nstack could not be installed (above)"
 obs_box_nstack_install "$USER_HOME" "$DESKTOP_USER" || fail "issue 1667: nstack for OBS and the sampler not set (above)"
 sudo -u "$DESKTOP_USER" XDG_RUNTIME_DIR="/run/user/$(id -u "$DESKTOP_USER")" systemctl --user enable strih-obs.service 2>/dev/null \
   || warn "  enable strih-obs.service by hand once the user session bus is up"

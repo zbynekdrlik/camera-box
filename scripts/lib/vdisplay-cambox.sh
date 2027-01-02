@@ -306,7 +306,7 @@ fi
 systemctl is-active --quiet avahi-daemon.service >/dev/null 2>&1 \
   || fail "avahi-daemon is not active on $_vd_box: NDI finds its sources over mDNS -- nothing was changed"
 [ -s "$_vd_root$_vd_nstack_rel" ] \
-  || fail "$_vd_nstack_rel is not on $_vd_box: put nstack's file there by hand first, without it vdisplay shows nothing -- nothing was changed"
+  || fail "$_vd_nstack_rel is not on $_vd_box: setup-device puts it there, without it vdisplay shows nothing -- nothing was changed"
 _vd_hk="$(_vdc_hk 2>"$_vd_stage/hk.err")" \
   || fail "the cores beside the capture cannot be read on $_vd_box: $(cat "$_vd_stage/hk.err") (the isolated core must be there) -- nothing was changed"
 

@@ -2,7 +2,7 @@
 # airuleset:script-ok source-only lib (functions only; each caller sets its own strict mode, like its siblings)
 #
 # scripts/lib/obs-box-nstack.sh -- issue 1667: on the stream computer OBS and the program-audio sampler take NDI
-# from our own library. The file is private, never in this public repository: it is put on the box by hand, and its
+# from our own library. The file is private, never in this public repository: nstack_setup (nstack-release.sh) fetches it, and its
 # presence is the choice. Without it both programs take the closed library of /usr/lib/ndi.
 # Callers: setup-strih.sh step 8 (obs_box_nstack_install), verify-strih.sh item 49 (obs_box_nstack_verify_row).
 
@@ -36,7 +36,7 @@ obs_box_nstack_install() {
   local home="${1:?user home}" user="${2:?user}" pre="${OBS_BOX_NSTACK_ROOT:-}" prog file
   [ "$(strih_box_fact STRIH_ROLE)" = stream ] || return 0
   if [ ! -f "${pre}${OBS_BOX_NSTACK_LIB}" ]; then
-    warn "  ${OBS_BOX_NSTACK_LIB} is not here: OBS and the sampler take the closed NDI library -- it is private, put it there by hand (issue 1667)"
+    warn "  ${OBS_BOX_NSTACK_LIB} is not here: OBS and the sampler take the closed NDI library -- nstack_setup says why (above, issue 1791)"
     return 0
   fi
   install -d "${pre}${OBS_BOX_NSTACK_DIR}" && ln -sfn ../libnstack.so "${pre}${OBS_BOX_NSTACK_DIR}/libndi.so.6" \

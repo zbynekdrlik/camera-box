@@ -130,6 +130,8 @@ fail() {
 . "$HERE/lib/vcapture-cpu-weight.sh"  # issue 1629: the CPU weights (vcapture first)
 # shellcheck source=scripts/lib/mediabox-install.sh
 . "$HERE/lib/mediabox-install.sh"  # issue 1791: the [self-install] sub-step
+# shellcheck source=scripts/lib/nstack-release.sh
+. "$HERE/lib/nstack-release.sh"  # issue 1791: the [nstack] sub-step
 # shellcheck source=scripts/lib/mediabox-status.sh
 . "$HERE/lib/mediabox-status.sh"  # issue 1602: the [mediabox-status] sub-step (the machine service, :8893)
 # shellcheck source=scripts/lib/cambox-intercom-switch.sh
@@ -1823,6 +1825,15 @@ echo ""
 echo -e "${GREEN}[mediabox-status] Installing the machine service (issue 1602)...${NC}"
 mediabox_status_setup "$HERE/.." "$CAMERA_NAME" enable \
     || fail "mediabox-status could not be installed (above, issue 1602)"
+
+# =============================================================================
+# [nstack]: our own NDI library (issue 1791, unnumbered sub-step, files only)
+# =============================================================================
+# The key with which this camera reads the private repository nstack, and the pinned libnstack.so. A key that nobody has
+# registered yet is a warning with its public half. In the rw window, before STEP 18; verify-device.sh (bl) grades it.
+echo ""
+echo -e "${GREEN}[nstack] Installing our own NDI library (issue 1791)...${NC}"
+nstack_setup "$HERE/.." "$CAMERA_NAME" || fail "nstack could not be installed (above, issue 1791)"
 
 # =============================================================================
 # [self-install]: the box brings itself to the pinned versions (issue 1791, unnumbered sub-step, ENABLE-only)

@@ -40,6 +40,23 @@ case "$1:${2:-}" in
     esac
     exit 0
     ;;
+  *:nstack)
+    # shellcheck source=scripts/lib/cambox-self-install.sh
+    . "$HERE/lib/cambox-self-install.sh"
+    if _csi_writable "$root" "${3:?box}"; then
+      # shellcheck source=scripts/lib/strih-session-apps.sh
+      . "$HERE/lib/strih-session-apps.sh"
+      # shellcheck source=scripts/lib/strih-vswitcher.sh
+      . "$HERE/lib/strih-vswitcher.sh"
+    fi
+    # shellcheck source=scripts/lib/nstack-release.sh
+    . "$HERE/lib/nstack-release.sh"
+    case "$1" in
+      about | kept | prepare | install | grade) "nstack_self_$1" "$root" "${3:?box}" "${NSTACK_RELEASE_CACHE:?}" "${4:?user}" "${5:?home}" ;;
+      *) echo "mediabox-install: $1 $2 is not known to this bundle" >&2; exit 2 ;;
+    esac
+    exit 0
+    ;;
   *:intercom-cambox | *:cambox-tally | *:autofocus | *:bkshading-relay | *:mediabox-status)
     # shellcheck source=scripts/lib/cambox-self-install.sh
     . "$HERE/lib/cambox-self-install.sh"
