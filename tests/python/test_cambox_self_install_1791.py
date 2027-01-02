@@ -30,11 +30,11 @@ STUBS = {
     "mount": '''echo "$*" >> "$FAKE/calls"
 case "$*" in
   "-o remount,rw /")
-    echo rw > "$FAKE/root"; chmod 0755 "$FAKE/disk" "$FAKE/disk/usr/local/bin"
+    echo rw > "$FAKE/root"; find "$FAKE/disk" -path "$FAKE/disk/state" -prune -o -type d -exec chmod u+w {} +
     [ ! -e "$FAKE/slow" ] || sleep 30 ;;
   "-o remount,ro /")
     [ ! -e "$FAKE/busy" ] || { echo "mount point is busy" >&2; exit 32; }
-    echo ro > "$FAKE/root"; chmod 0555 "$FAKE/disk" "$FAKE/disk/usr/local/bin" ;;
+    echo ro > "$FAKE/root"; find "$FAKE/disk" -path "$FAKE/disk/state" -prune -o -type d -exec chmod a-w {} + ;;
   *) exit 1 ;;
 esac''',
     "systemctl": '''echo "$* root=$(cat "$FAKE/root")" >> "$FAKE/calls"
@@ -56,19 +56,22 @@ def commit_of(version):
 
 
 class Camera:
+    NAME, STUBS = "cam9", STUBS
+    BUNDLED = ("mediabox-install-rows.sh", "lib")
+
     def __init__(self, tmp_path, monkeypatch):
         self.dir, self.disk, self.bin = tmp_path, tmp_path / "disk", tmp_path / "disk/usr/local/bin/vcapture"
         self.problems, self.sick, self.dark, self.may, self.holds = [], {}, set(), True, []
-        self.seen, self.on_give = [], lambda: None
+        self.seen, self.on_give, self.on_take = [], lambda: None, lambda: None
         for d in (self.bin.parent, tmp_path / "offer", tmp_path / "stub"):
             d.mkdir(parents=True)
-        for name, text in STUBS.items():
+        for name, text in self.STUBS.items():
             (tmp_path / "stub" / name).write_text(f"#!/usr/bin/env bash\nset -euo pipefail\n{text}\n")
             (tmp_path / "stub" / name).chmod(0o755)
         self.server = HTTPServer(("127.0.0.1", 0), self._handler())
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
-        url = f"http://127.0.0.1:{self.server.server_port}"
-        (tmp_path / "machine.json").write_text('{"name": "cam9"}')
+        self.url = url = f"http://127.0.0.1:{self.server.server_port}"
+        (tmp_path / "machine.json").write_text(json.dumps({"name": self.NAME}))
         (tmp_path / "install.json").write_text(json.dumps({"bundle": (tmp_path / "offer").as_uri(), "may_change": url + "/may"}))
         for name in ("FAKE", "VCAPTURE_CORE_ROOT", "VCAPTURE_WEIGHT_ROOT"):
             monkeypatch.setenv(name, str(tmp_path))
@@ -99,8 +102,10 @@ class Camera:
                 self.wfile.write(json.dumps(data).encode())
 
             def do_GET(self):
-                if self.path == "/may/cam9":
+                if self.path == f"/may/{camera.NAME}":
                     return self.answer({"may": camera.may, "why": "an event"})
+                if self.path != "/api/status":
+                    return self.answer(*camera.page(self.path))
                 runs = camera.runs()
                 if not runs:
                     return self.answer({}, 503)
@@ -112,6 +117,8 @@ class Camera:
             def do_POST(self):
                 self.rfile.read(int(self.headers["Content-Length"]))
                 camera.holds.append(self.path.rsplit("/", 1)[1])
+                if camera.holds[-1] == "take":
+                    camera.on_take()
                 if camera.holds[-1] == "give":
                     camera.on_give()
                 self.answer({"lease": "L1"})
@@ -139,8 +146,9 @@ class Camera:
         subprocess.run([str(self.dir / "stub/systemctl"), "start", "vcapture.service"], check=True)
         (self.dir / "calls").write_text("")
 
-    def release(self, version, tree="1"):
-        """Offer a bundle (TREE tells two with the same pin apart) with the real scripts and a vcapture that says VERSION."""
+    def release(self, version, tree="1", pins=()):
+        """Offer a bundle (TREE tells two with the same pin apart) with the real scripts, a vcapture that says VERSION, and
+        the other PINS (name, text)."""
         tgz = io.BytesIO()
         with tarfile.open(fileobj=tgz, mode="w:gz") as tar:
             self._add(tar, "./vcapture", self.program(version), 0o755)
@@ -152,8 +160,10 @@ class Camera:
         with tarfile.open(bundle, "w:gz") as tar:
             self._add(tar, "BUNDLE.json", json.dumps({"commit": commit_of(version + tree)}))
             self._add(tar, "scripts/capture-release.pin", pin)
-            tar.add(REPO / "scripts/mediabox-install-rows.sh", "scripts/mediabox-install-rows.sh")
-            tar.add(REPO / "scripts/lib", "scripts/lib", filter=lambda i: None if "__pycache__" in i.name else i)
+            for name, text in pins:
+                self._add(tar, f"scripts/{name}", text)
+            for name in self.BUNDLED:
+                tar.add(REPO / "scripts" / name, f"scripts/{name}", filter=lambda i: None if "__pycache__" in i.name else i)
         (self.dir / "offer" / f"{mi.BUNDLE}.sha256").write_text(hashlib.sha256(bundle.read_bytes()).hexdigest())
 
     @staticmethod
@@ -162,9 +172,9 @@ class Camera:
         info.size, info.mode = len(text), mode
         tar.addfile(info, io.BytesIO(text.encode()))
 
-    def run(self):
+    def run(self, program="vcapture"):
         rc = mi.main([])
-        return rc, json.loads((mi.RUN / "last.json").read_text())["programs"].get("vcapture")
+        return rc, self.last()["programs"].get(program)
 
     def last(self):
         return json.loads((mi.RUN / "last.json").read_text())
@@ -173,10 +183,15 @@ class Camera:
         f = self.dir / "calls"
         said = f.read_text().splitlines() if f.exists() else []
         f.write_text("")
-        return [line for line in said if "is-" not in line]
+        return [line for line in said if "is-" not in line and not line.startswith("show")]
 
-    def on_disk(self):
-        return json.loads((self.disk / "state/state.json").read_text())["programs"]["vcapture"]
+    def on_disk(self, program="vcapture"):
+        return json.loads((self.disk / "state/state.json").read_text())["programs"][program]
+
+    def close(self):
+        self.server.shutdown()
+        for d, _, _ in os.walk(self.disk):
+            Path(d).chmod(0o755)
 
 
 WINDOW = ["-o remount,rw /", "-o remount,ro /"]
@@ -188,9 +203,7 @@ def camera(tmp_path, monkeypatch):
     c.power_on("1.1.0")
     c.release("1.1.0")
     yield c
-    c.server.shutdown()
-    for d in (c.disk, c.bin.parent):
-        d.chmod(0o755)
+    c.close()
 
 
 def test_the_way_back_survives_that_the_camera_is_switched_off(camera):

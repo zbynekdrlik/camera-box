@@ -2,10 +2,12 @@
 # mediabox-install-rows -- issue 1791: what mediabox_install.py calls of ONE bundle for one program, as root on the box:
 #   mediabox-install-rows.sh install PROGRAM BOX USER HOME    the setup's own installer, then the restart onto it
 #   mediabox-install-rows.sh grade   PROGRAM BOX USER HOME    `OK|FAIL|NOTE|text` per line
+#   mediabox-install-rows.sh about   PROGRAM BOX USER HOME    a camera's small program: whether it is its turn here
+#   mediabox-install-rows.sh prepare PROGRAM BOX USER HOME    the same: its release into its cache, proved; it needs the network
 #   mediabox-install-rows.sh keep    FROM TO                  the state of a computer with a read-only root, to its disk
 #   mediabox-install-rows.sh self    BOX                      puts mediabox-install itself on BOX, run there
 # It lies in the bundle, so a version is always installed, and graded, with the files and options that belong to it.
-# The archives come from and stay in VSWITCHER_RELEASE_CACHE / STREAMER_RELEASE_CACHE (released-app.sh).
+# The archives come from and stay in VSWITCHER_RELEASE_CACHE / STREAMER_RELEASE_CACHE (released-app.sh), <PROGRAM>_RELEASE_CACHE.
 # Tests: tests/python/test_mediabox_install_1791.py.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -25,6 +27,17 @@ case "$1:${2:-}" in
       keep) cambox_self_keep "${2:?from}" "${3:?to}" ;;
       install) cambox_self_install_vcapture "$root" "${VCAPTURE_RELEASE_CACHE:?}" ;;
       grade) cambox_self_grade_vcapture "$root" ;;
+    esac
+    exit 0
+    ;;
+  *:intercom-cambox | *:cambox-tally | *:autofocus)
+    # shellcheck source=scripts/lib/cambox-self-install.sh
+    . "$HERE/lib/cambox-self-install.sh"
+    cache="${2^^}"
+    cache="${cache//-/_}_RELEASE_CACHE"
+    case "$1" in
+      about | prepare | install | grade) "cambox_self_$1" "$root" "$2" "${3:?box}" "${!cache:?}" ;;
+      *) echo "mediabox-install: $1 $2 is not known to this bundle" >&2; exit 2 ;;
     esac
     exit 0
     ;;

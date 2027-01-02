@@ -313,8 +313,9 @@ def test_a_computer_without_the_settings_does_nothing(computer):
 
 
 def test_the_pins_of_this_tree_are_read():
-    for program in mi.PROGRAMS:
-        assert mi.pinned(REPO, program) and mi.pin_value(REPO, program, "sha256", "([0-9a-f]{64})")
+    for program, about in mi.PROGRAMS.items():
+        assert mi.pinned(REPO, program)     # the sha256 of a small program is proved by its own fetch
+        assert "contract" in about or mi.pin_value(REPO, program, "sha256", "([0-9a-f]{64})")
 
 
 # --- the bundle and the install on a computer ---------------------------------------------------------------------
