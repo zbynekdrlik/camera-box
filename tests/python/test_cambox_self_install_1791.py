@@ -29,7 +29,9 @@ STUBS = {
     "fuser": ":",
     "mount": '''echo "$*" >> "$FAKE/calls"
 case "$*" in
-  "-o remount,rw /") echo rw > "$FAKE/root"; chmod 0755 "$FAKE/disk" "$FAKE/disk/usr/local/bin" ;;
+  "-o remount,rw /")
+    echo rw > "$FAKE/root"; chmod 0755 "$FAKE/disk" "$FAKE/disk/usr/local/bin"
+    [ ! -e "$FAKE/slow" ] || sleep 30 ;;
   "-o remount,ro /")
     [ ! -e "$FAKE/busy" ] || { echo "mount point is busy" >&2; exit 32; }
     echo ro > "$FAKE/root"; chmod 0555 "$FAKE/disk" "$FAKE/disk/usr/local/bin" ;;
@@ -38,7 +40,12 @@ esac''',
     "systemctl": '''echo "$* root=$(cat "$FAKE/root")" >> "$FAKE/calls"
 case "$*" in
   "stop vcapture.service") rm -f "$FAKE/runs" ;;
+  "reset-failed vcapture.service") rm -f "$FAKE/failed" ;;
   "restart vcapture.service" | "start vcapture.service")
+    [ ! -e "$FAKE/failed" ] || { echo "Start request repeated too quickly." >&2; exit 1; }
+    if grep -qsF "$("$FAKE/disk/usr/local/bin/vcapture" --version)" "$FAKE/crash"; then
+      touch "$FAKE/failed"; rm -f "$FAKE/runs"; exit 0    # the restarts of systemd are used up while it is judged
+    fi
     "$FAKE/disk/usr/local/bin/vcapture" --version | sed 's/.* //' > "$FAKE/runs" ;;
 esac''',
 }
@@ -52,6 +59,7 @@ class Camera:
     def __init__(self, tmp_path, monkeypatch):
         self.dir, self.disk, self.bin = tmp_path, tmp_path / "disk", tmp_path / "disk/usr/local/bin/vcapture"
         self.problems, self.sick, self.dark, self.may, self.holds = [], {}, set(), True, []
+        self.seen, self.on_give = [], lambda: None
         for d in (self.bin.parent, tmp_path / "offer", tmp_path / "stub"):
             d.mkdir(parents=True)
         for name, text in STUBS.items():
@@ -104,6 +112,8 @@ class Camera:
             def do_POST(self):
                 self.rfile.read(int(self.headers["Content-Length"]))
                 camera.holds.append(self.path.rsplit("/", 1)[1])
+                if camera.holds[-1] == "give":
+                    camera.on_give()
                 self.answer({"lease": "L1"})
         return Handler
 
@@ -156,6 +166,9 @@ class Camera:
         rc = mi.main([])
         return rc, json.loads((mi.RUN / "last.json").read_text())["programs"].get("vcapture")
 
+    def last(self):
+        return json.loads((mi.RUN / "last.json").read_text())
+
     def calls(self):
         f = self.dir / "calls"
         said = f.read_text().splitlines() if f.exists() else []
@@ -196,7 +209,7 @@ def test_a_new_version_comes_in_windows_and_starts_on_a_read_only_root(camera):
     camera.release("1.2.0")
     assert camera.run()[1]["result"] == "done"
     assert camera.calls() == [*WINDOW, "-o remount,rw /", "stop vcapture.service root=rw", "-o remount,ro /",
-                              "restart vcapture.service root=ro", *WINDOW]
+                              "reset-failed vcapture.service root=ro", "restart vcapture.service root=ro", *WINDOW]
     assert camera.holds == ["take", "give"]
     assert camera.on_disk() == {"good": commit_of("1.2.01"), "refused": [], "trying": None}
     assert {p.name for p in (camera.disk / "state/archives/vcapture").iterdir()} == {"v1.2.0"}
@@ -261,6 +274,80 @@ def test_a_root_that_stays_writable_changes_no_program(camera):
     assert (rc, said["result"], camera.runs()) == (1, "waits", "1.1.0")
     assert "could not be written" in said["why"] and "restart vcapture.service root=rw" not in camera.calls()
     assert camera.holds == ["take", "give"]
+
+
+def test_a_version_that_dies_at_every_start_does_not_keep_the_former_one_from_starting(camera):
+    camera.run()
+    camera.release("1.2.0")
+    (camera.dir / "crash").write_text(camera.program("1.2.0").splitlines()[1].split('"')[1])
+    rc, said = camera.run()
+    assert (rc, said["result"], camera.runs()) == (1, "back", "1.1.0")
+
+
+def test_a_root_that_did_not_close_is_closed_by_the_next_run_and_told_until_then(camera):
+    (camera.dir / "busy").touch()
+    for _ in range(2):
+        rc, _said = camera.run()
+        assert rc == 1 and "could not be written" in camera.last()["error"]
+    (camera.dir / "busy").unlink()
+    assert camera.run()[0] == 0 and "error" not in camera.last()
+    assert (camera.dir / "root").read_text() == "ro\n"
+
+
+def test_a_root_that_somebody_else_writes_on_is_left_alone(camera):
+    camera.run()
+    camera.release("1.2.0")
+    subprocess.run([str(camera.dir / "stub/mount"), "-o", "remount,rw", "/"], check=True)
+    camera.calls()
+    rc, said = camera.run()
+    assert (said["result"], camera.runs(), camera.calls()) == ("waits", "1.1.0", [])
+    assert "somebody" in said["why"]
+
+
+def test_a_well_version_is_on_the_disk_before_the_hold_is_given_back(camera):
+    """An event may begin, or the network go, right after the change; a cut then must not undo a good version."""
+    camera.run()
+    camera.release("1.2.0")
+    camera.on_give = lambda: (camera.seen.append(camera.on_disk()), setattr(camera, "may", False))
+    assert camera.run()[1]["result"] == "done"
+    assert camera.seen == [{"good": commit_of("1.2.01"), "refused": [], "trying": None}]
+
+
+def test_what_is_not_on_the_disk_yet_goes_there_without_the_network(camera):
+    (camera.dir / "busy").touch()
+    camera.run()
+    (camera.dir / "busy").unlink()
+    (camera.dir / "offer" / f"{mi.BUNDLE}.sha256").unlink()
+    camera.run()
+    assert camera.on_disk()["good"] == commit_of("1.1.01") and (camera.dir / "root").read_text() == "ro\n"
+
+
+def test_a_write_that_hangs_ends_as_a_no_and_the_root_is_closed_later(camera, monkeypatch):
+    camera.run()
+    camera.release("1.2.0")
+    (camera.dir / "slow").touch()
+    monkeypatch.setattr(mi, "INSTALL_S", 2)
+    rc, said = camera.run()
+    assert (rc, said["result"], camera.runs()) == (1, "waits", "1.1.0")
+    (camera.dir / "slow").unlink()
+    monkeypatch.setattr(mi, "INSTALL_S", 180)
+    assert camera.run()[1]["result"] == "done" and (camera.dir / "root").read_text() == "ro\n"
+
+
+def test_a_file_that_does_not_start_is_replaced(camera):
+    camera.run()
+    camera.bin.parent.chmod(0o755)
+    camera.bin.write_text("")
+    camera.bin.parent.chmod(0o555)
+    (camera.dir / "runs").unlink()
+    rc, said = camera.run()
+    assert (rc, said["result"], camera.runs()) == (0, "done", "1.1.0")
+
+
+def test_a_camera_whose_links_are_all_down_is_no_way_back(camera):
+    camera.dark.add("1.1.0")
+    rc, said = camera.run()
+    assert said["result"] == "none" and "no link" in said["why"]
 
 
 def test_while_dcontroller_says_no_the_disk_is_not_touched(camera):
