@@ -3,8 +3,9 @@
 
     event             the facts of the EVENT contract (scripts/event_assert.py) as one JSON object
     picture           rc 0 = the picture and the sound of the strih come and streamer keeps up; else the reasons
-    stop-recordings   ends a broadcast and a recording that a test left, and reads it back. What people began is
-                      refused by streamer itself, and is named here.
+    stop-recordings   ends a broadcast and a recording that a test left, then takes TEST off the air and out of the
+                      preview (PRE and POST, as streamer's first start has them), and reads it back. What people have is
+                      refused by streamer itself, and is named here. PRO is never asked for.
 
 The API is streamer's docs/API.md. The pictures are one key picture of each of its live views (the messages of
 wstack-view, format 1): what goes out, and the preview with the small sources. No answer never passes."""
@@ -114,6 +115,22 @@ def event_facts(doc, qr, now_ms):
             "output": {"verdict": "FAIL" if reasons else "PASS", "reasons": reasons}}
 
 
+def leave_test(api):
+    state = api.get("/api/v1/state")
+    try:
+        if state["program"] == "test":
+            api.post("/api/v1/program", {"source": "pre", "kind": "cut"})
+            state = api.get("/api/v1/state")
+        if state["preview"] == "test":
+            api.post("/api/v1/preview", {"source": "pre" if state["program"] == "post" else "post"})
+    except OSError as e:
+        print(f"streamer refused: {e}", file=sys.stderr)
+    state = api.get("/api/v1/state")
+    if "test" in (state["program"], state["preview"]):
+        sys.exit(f"TEST is still there: program {state['program']}, preview {state['preview']}")
+    print(f"program {state['program']}, preview {state['preview']}")
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("action", choices=("event", "picture", "stop-recordings"))
@@ -134,6 +151,7 @@ def main(argv=None):
         if left:
             sys.exit(f"still on: {', '.join(left)}")
         print("no broadcast and no recording runs")
+        leave_test(api)
         return
     doc = read(api, a.between)
     now_ms = time.time() * 1000
