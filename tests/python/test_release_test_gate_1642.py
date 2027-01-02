@@ -190,6 +190,23 @@ def test_a_program_that_just_restarts_is_waited_for_and_then_it_is_ready(monkeyp
     assert len(rounds) == 1 and "every pin of this release runs" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("silent_s,rc", [(180, 0), (-1, 1)])
+def test_a_machine_service_that_replaces_itself_is_waited_for_a_moment(monkeypatch, silent_s, rc):
+    coming = _old_vswitcher({"programs": {}})
+    rounds = [coming, {**coming, "strih-snv": None}, {**_boxes(), "cam2": None}, _boxes()]
+    monkeypatch.setattr(gate, "SILENT_S", silent_s)
+    monkeypatch.setattr(gate, "snv_boxes", lambda: {b: b for b in _boxes()})
+    monkeypatch.setattr(gate, "read_box", lambda box: rounds[0][box])
+    monkeypatch.setattr(gate.time, "sleep", lambda s: rounds.pop(0))
+    assert gate.main(["ready", "--commit", COMMIT, "--wait-min", "1"]) == rc
+
+
+def test_the_strih_brings_the_hub_of_the_intercom_itself():
+    docs = _boxes(**{"intercom-hub": "1.0.0"})
+    docs["strih-snv"]["update"] = {"last_run": {"commit": COMMIT, "programs": {"intercom-hub": {"result": "waits"}}}}
+    assert gate.still_coming(docs, gate.pins(), COMMIT)
+
+
 def test_by_hand_it_does_not_wait(monkeypatch):
     docs = _old_vswitcher({"programs": {}})
     monkeypatch.setattr(gate, "snv_boxes", lambda: {b: b for b in docs})

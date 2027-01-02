@@ -20,6 +20,9 @@ with a window of their own; one that is off or not meant for this camera is left
 the rig's TEST only its files are changed; `aside` names that bundle until the intercom runs: then it is judged, and goes back.
 Without any `good` the files found in place during a TEST become it: they are the only way back there is.
 
+A bundle carries the machine service (`bin`) and this program. This program follows its bundle at the end of a run that
+changed nothing: renew() says how, and why a faulty one does not stay for good.
+
 State: /var/lib/mediabox-install (bundles/, archives/, state.json); the last run: /run/mediabox-install/last.json, which the
 machine service shows (:8893, `update`). Settings: /etc/mediabox/install.json {"bundle": the address of the folder
 with the bundle, "may_change": dcontroller's address}; without that file it ends at once. Tests: tests/python/test_mediabox_install_1791.py.
@@ -36,6 +39,7 @@ import subprocess
 import sys
 import tarfile
 import time
+import traceback
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -45,6 +49,8 @@ DISK = None             # on a read-only root: the STATE on the disk, while STAT
 RUN = Path("/run/mediabox-install")
 CONFIG = Path("/etc/mediabox/install.json")
 MACHINE = Path("/etc/mediabox/machine.json")
+FORMER = Path("/usr/local/sbin/mediabox-install.former")     # written by mediabox_install_setup
+FAILED = "MEDIABOX_INSTALL_FAILED"      # set for the former program: why the new one did not do this run
 BUNDLE = "mediabox-box.tar.gz"
 USER, HOME = "newlevel", "/home/newlevel"
 HOLD_MIN = 15           # minutes asked of dcontroller; the hold ends by itself after them
@@ -58,8 +64,9 @@ ASIDE = "the rig took the card for its TEST: it is judged when it runs again"
 RATE = "4M"             # bytes a second of a download; the card carries the picture
 
 # program -> where it speaks, and the user's unit that is enabled when it is the chosen one of its computer. A program that is
-# one `file` also names its pin and where its archive is; the others follow their name. `contract` = a small program of a
-# camera: its row in the bundle says whether it is this camera's turn, fetches it and proves it, its status page says the rest.
+# one `file` also names its pin and where its archive is; the others follow their name. `contract` = a small program: its row
+# in the bundle says whether it is this computer's turn, fetches it and proves it, its status page says the rest; `on` = only on
+# a `camera` or only on a computer with a writable root (`strih`). `bundled` = it lies in the bundle, its version is the bundle's.
 # LAN = the address of this computer. `pins` names the pin of each computer; one it does not name takes `pin`.
 PROGRAMS = {
     "vswitcher": {"url": "http://127.0.0.1:8780", "target": "vswitcher.target"},
@@ -67,11 +74,17 @@ PROGRAMS = {
     "vcapture": {"url": "http://127.0.0.1:8896", "file": "/usr/local/bin/vcapture", "pin": "capture-release.pin",
                  "tag": "CAPTURE_RELEASE_TAG", "sha256": "CAPTURE_LINUX_SHA256", "repo": "vstack",
                  "archive": "vcapture-linux-amd64.tar.gz"},
-    "intercom-cambox": {"contract": True, "url": "http://LAN:8793", "pin": "cambox-intercom-release.pin"},
-    "cambox-tally": {"contract": True, "url": "http://127.0.0.1:9247", "pin": "tally-release.pin", "tag": "TALLY_RELEASE_TAG"},
-    "autofocus": {"contract": True, "url": "http://127.0.0.1:8797"},
-    "bkshading-relay": {"contract": True, "url": "http://LAN:8771", "pin": "shading-release.pin", "pins": "shading-release-boxes.txt",
-                        "tag": "SHADING_RELEASE_TAG"},
+    "intercom-cambox": {"contract": True, "on": "camera", "url": "http://LAN:8793", "pin": "cambox-intercom-release.pin"},
+    "cambox-tally": {"contract": True, "on": "camera", "url": "http://127.0.0.1:9247", "pin": "tally-release.pin",
+                     "tag": "TALLY_RELEASE_TAG"},
+    "autofocus": {"contract": True, "on": "camera", "url": "http://127.0.0.1:8797"},
+    "bkshading-relay": {"contract": True, "on": "camera", "url": "http://LAN:8771", "pin": "shading-release.pin",
+                        "pins": "shading-release-boxes.txt", "tag": "SHADING_RELEASE_TAG"},
+    "intercom-hub": {"contract": True, "on": "strih", "url": "http://127.0.0.1:8790", "pin": "intercom-vswitcher-release.pin",
+                     "tag": "INTERCOM_RELEASE_TAG"},
+    "strih-tally": {"contract": True, "on": "strih", "url": "http://127.0.0.1:9247", "pin": "tally-release.pin",
+                    "tag": "TALLY_RELEASE_TAG"},
+    "mediabox-status": {"contract": True, "bundled": True, "url": "http://LAN:8893"},     # last: no release test waits for it
 }
 
 
@@ -108,7 +121,10 @@ def pin_value(bundle, program, key, form):
 
 
 def pinned(bundle, program):
-    """The version X.Y.Z that BUNDLE pins for PROGRAM; None when it names none."""
+    """The version X.Y.Z that BUNDLE pins for PROGRAM; None when it names none, or was made before it carried the program."""
+    if "bundled" in PROGRAMS.get(program, {}):
+        here = (Path(bundle) / "bin" / program).is_file()
+        return json.loads((Path(bundle) / "BUNDLE.json").read_text()).get("version") if here else None
     return pin_value(bundle, program, "tag", r"v([0-9]+\.[0-9]+\.[0-9]+)")
 
 
@@ -144,6 +160,8 @@ def not_well(program, want, status, rows, had=(), has=None, chosen=True, excused
         return f"it runs {status.get('version')}, not {want}"
     if status.get("state") != "on":
         return f"it is {status.get('state')}"
+    if "bundled" in PROGRAMS.get(program, {}):      # the health it says is the one of the computer and of its other programs
+        return None
     known = {plain(p) for p in excused}
     new = [str(p) for p in status.get("problems") or [] if plain(p) not in known]
     if status.get("health") != "ok" and (new or not known):
@@ -246,12 +264,14 @@ def installed(program):
 
 
 def works(program):
-    """What PROGRAM has now and must still have after a change: the cameras of the strih, the links of a camera."""
+    """What PROGRAM has now and must still have after a change: the cameras of the strih, the links of a small program. A
+    phone at the intercom's hub is no such link: it comes back under another name, or its owner went home."""
     url = PROGRAMS[program]["url"]
     if program == "vswitcher":
         return [c["camera"] for c in maybe(url + "/api/v1/cameras") or [] if c.get("signal") == "ok"]
     if "target" not in PROGRAMS[program]:
-        return [f"its link {x.get('id')}" for x in (status_of(program) or {}).get("links") or [] if x.get("health") == "ok"]
+        return [f"its link {x.get('id')}" for x in (status_of(program) or {}).get("links") or []
+                if x.get("health") == "ok" and not str(x.get("id")).startswith("phone-")]
     return []
 
 
@@ -357,7 +377,7 @@ def rows_call(bundle, verb, program, box, **how):
 
 
 def left_alone(bundle, program, box, tried, unjudged=None):
-    """(`no` | `waits`, why) when it is not the turn of a small program of this camera, (`aside`, its version on the disk) when
+    """(`no` | `waits`, why) when it is not the turn of a small program of this computer, (`aside`, its version on the disk) when
     only its files are, else None. One that a run of ours (TRIED) left down, or with half a unit, is taken all the same: it
     has to come back. So is one that fails on files nobody has seen running yet (UNJUDGED)."""
     try:
@@ -421,9 +441,11 @@ def fetch_bundle(base, may_change, box):
 def prepare(bundle, program, may_change, box):
     """What the row of a small program fetched and proved, whole or not at all. One that is there is proved again: it may
     come from a disk that lost its power."""
-    to = STATE / "archives" / program / f"v{pinned(bundle, program)}"
-    if to.is_dir() and not rows_call(bundle, "kept", program, box).returncode:
+    to, bundled = STATE / "archives" / program / f"v{pinned(bundle, program)}", "bundled" in PROGRAMS[program]
+    if (bundled or to.is_dir()) and not rows_call(bundle, "kept", program, box).returncode:
         return
+    if bundled:
+        raise No(f"the bundle {bundle.name[:10]} does not hold {program} whole")
     ask(may_change, box)
     shutil.rmtree(to, ignore_errors=True)
     new = STATE / ".prepare"
@@ -472,11 +494,17 @@ def free_or_no(bundle, program, box, aside=False, unjudged=None):
         kind, why = left_alone(bundle, program, box, None, unjudged) or (None, "it runs again")
         if kind != ("aside" if aside else None):
             raise No(why if kind != "aside" else "it stands aside now")
-    if "target" not in PROGRAMS[program] or not chosen(program):
-        return
-    why = not_free(program, http(PROGRAMS[program]["url"] + "/api/v1/state", timeout=5))
-    if why:
-        raise No(why)
+    if chosen(program):
+        off_air()
+
+
+def off_air():
+    """No while a program of this computer is on the air or records."""
+    # a camera has none
+    for on_air in (p for p, about in PROGRAMS.items() if "target" in about and chosen(p)):
+        why = not_free(on_air, http(PROGRAMS[on_air]["url"] + "/api/v1/state", timeout=5))
+        if why:
+            raise No(why)
 
 
 def ask(may_change, box):
@@ -557,6 +585,8 @@ def switch(bundle, good, program, box, may_change, begin, end, sick=None, aside=
     fetch_archive(good, program, may_change, box)
     if not sick:            # a program left half installed may not answer at all
         free_or_no(good, program, box, aside)
+    elif not begin and "contract" in PROGRAMS[program] and status_of(program):      # cut off, and one does run: no hurry
+        off_air()
     lease = take(may_change, box, f"{program} {want}")
     try:
         before = ([], excused(program))
@@ -611,7 +641,59 @@ def sweep(state):
                 shutil.rmtree(d)
 
 
-def run(look):
+def renew(bundle, state, may_change, box):
+    """This program, its timer and its settings as BUNDLE has them: None when they are so, else what is said of it.
+
+    The new program has to answer a run that only looks first. Its files are renamed into place, so this run goes on in the
+    former one, and nothing is restarted. What a look does not show does not stop the computer: the former program stays
+    beside the new one and does the run that the new one failed in, see main(). Never while a change of a program is open:
+    who began it ends it, and a small program that is down in both versions keeps its change open until it is well.
+    """
+    if not (bundle / "scripts/mediabox_install.py").exists() or any(p.get("trying") for p in state["programs"].values()):
+        return None
+    try:
+        done = rows(bundle, "self-changes", box)
+        if done.returncode:
+            return {"result": "waits", "why": "this bundle cannot say whether it is the same"}
+        if not done.stdout.strip():
+            return None
+        ask(may_change, box)
+        (RUN / "look.json").unlink(missing_ok=True)
+        look = subprocess.run([sys.executable, str(bundle / "scripts/mediabox_install.py"), "--prove", str(bundle)],
+                              capture_output=True, text=True, timeout=INSTALL_S, check=False)
+        saw = read_json(RUN / "look.json", {}) if not look.returncode else {}
+        if saw.get("commit") != bundle.name or not isinstance(saw.get("programs"), dict):
+            last = (look.stderr.strip().splitlines() or ["it does not say what it saw"])[-1]
+            return {"result": "none", "why": f"the new one does not even look, the former one stays: {last}"}
+        done = rows(bundle, "self", box, "renew")
+        for line in done.stdout.splitlines()[-20:]:
+            log(f"  {line}")
+        if done.returncode:
+            return {"result": "none", "why": "it could not be written"}
+        return {"result": "done", "why": "the next run is the new one"}
+    except NotNow as e:
+        return {"result": "waits", "why": str(e)}
+    except (subprocess.SubprocessError, OSError, ValueError, AttributeError) as e:
+        return {"result": "none", "why": f"{type(e).__name__}: {e}"}
+
+
+def former_goes_on(why):
+    """The former program does this run in our place, when there is one and it is not the one that failed."""
+    if FAILED in os.environ or not FORMER.exists():
+        return
+    log(f"this program failed ({why}): the former one goes on")
+    sys.stdout.flush()
+    os.environ[FAILED] = why
+    os.execv(sys.executable, [sys.executable, str(FORMER)])     # the lock ends with this program
+
+
+def now():
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+def run(look, prove=None):
+    """One run; what it did goes to last.json. PROVE is a bundle that is here: the look of a new program, for renew()."""
+    say = RUN / ("look.json" if prove else "last.json")
     config = read_json(CONFIG, None)
     if config is None:
         log(f"no {CONFIG}: this computer does not install by itself")
@@ -621,28 +703,30 @@ def run(look):
     for d in (STATE / "bundles", STATE / "archives"):
         d.mkdir(parents=True, exist_ok=True)
     state = read_json(STATE / "state.json", {"programs": {}})
-    told = {"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "programs": {}}
-    rc = 0
+    told = {"at": now(), "programs": {}}
+    rc, changed = 0, False
     stuck = None if look else flush(state, config["may_change"], box)
     if stuck:
         told["error"], rc = stuck, 1
     try:
-        bundle = fetch_bundle(config["bundle"], config["may_change"], box)
+        bundle = prove or fetch_bundle(config["bundle"], config["may_change"], box)
     except NotNow as e:
         log(f"waits: {e}")
         told["waits"] = str(e)
-        write_json(RUN / "last.json", told)
+        write_json(say, told)
         return rc
     except No as e:
         log(str(e))
         told["error"] = str(e)
-        write_json(RUN / "last.json", told)
+        write_json(say, told)
         return 1
     state["bundle"] = told["commit"] = bundle.name
     for program, about in PROGRAMS.items():
         known, aside = state["programs"].get(program) or {}, False
+        if "on" in about and (about["on"] == "camera") != (DISK is not None):
+            continue
         if "contract" in about:
-            alone = ("no", "") if DISK is None else left_alone(bundle, program, box, known.get("trying"), known.get("aside"))
+            alone = left_alone(bundle, program, box, known.get("trying"), known.get("aside"))
             aside = bool(alone) and alone[0] == "aside"
             if alone and not aside:
                 if alone[0] == "waits":
@@ -731,6 +815,7 @@ def run(look):
         if not look:
             write_json(STATE / "state.json", state)
         if result in ("done", "back", "broken"):
+            changed = True
             break           # one program in one run: the next one is judged on a computer that has settled
     if not look:
         sweep(state)
@@ -738,22 +823,45 @@ def run(look):
         stuck = flush(state, config["may_change"], box)
         if stuck:       # the next run tries again; after a cut the computer would go back from a version that is well
             told["error"], rc = stuck, 1
-    write_json(RUN / "last.json", told)
+        renewed = None if changed or stuck else renew(bundle, state, config["may_change"], box)
+        if not renewed and FAILED in os.environ:
+            renewed = {"result": "none", "why": f"the new one failed, the former one did this run: {os.environ[FAILED]}"}
+        if renewed:
+            told["updater"] = renewed
+            log(f"this program: {renewed['result']}: {renewed['why']}")
+            rc = 1 if renewed["result"] == "none" else rc
+    write_json(say, told)
     return rc
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--look", action="store_true")
+    ap.add_argument("--prove", type=Path, metavar="BUNDLE", help="look at BUNDLE and say it in look.json; called by a run, which holds the lock")
     args = ap.parse_args(argv)
     RUN.mkdir(parents=True, exist_ok=True)
+    if args.prove:
+        return run(True, args.prove)
     with open(RUN / "lock", "w") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             log("another run is going on")
             return 0
-        return run(args.look)
+        if args.look:
+            return run(True)
+        begun = RUN / "begun"       # in memory: a power cut is no fault of this program
+        if begun.exists():
+            former_goes_on("its last run was ended from outside")
+        begun.touch()
+        try:
+            rc = run(False)
+        except Exception as e:
+            traceback.print_exc()
+            former_goes_on(f"{type(e).__name__}: {e}")
+            raise
+        begun.unlink()
+        return rc
 
 
 if __name__ == "__main__":

@@ -23,6 +23,12 @@ sys.path.insert(0, str(REPO / "scripts"))
 import mediabox_install as mi  # noqa: E402
 
 BLACK = "the picture is black (luma p99 3)"
+# systemd as far as it knows which files of the updater's units it has read; UNITS = where they lie
+UNREAD = '''case "$*" in
+  daemon-reload) [ ! -d "${UNITS:-/none}" ] || cat "$UNITS"/mediabox-install.* > "$FAKE/loaded" 2>/dev/null || true ;;
+  *NeedDaemonReload*) { cat "${UNITS:-/none}"/mediabox-install.* 2>/dev/null || true; } | cmp -s - "$FAKE/loaded" || echo yes; exit 0 ;;
+esac
+'''
 STUBS = {
     "findmnt": 'echo "$(cat "$FAKE/root"),relatime"',
     "sync": ":",
@@ -37,7 +43,7 @@ case "$*" in
     echo ro > "$FAKE/root"; find "$FAKE/disk" -path "$FAKE/disk/state" -prune -o -type d -exec chmod a-w {} + ;;
   *) exit 1 ;;
 esac''',
-    "systemctl": '''echo "$* root=$(cat "$FAKE/root")" >> "$FAKE/calls"
+    "systemctl": UNREAD + '''echo "$* root=$(cat "$FAKE/root")" >> "$FAKE/calls"
 case "$*" in
   "stop vcapture.service") rm -f "$FAKE/runs" ;;
   "reset-failed vcapture.service") rm -f "$FAKE/failed" ;;
@@ -53,6 +59,13 @@ esac''',
 
 def commit_of(version):
     return hashlib.sha1(version.encode()).hexdigest()
+
+
+def offered(names):
+    """This tree's mediabox_install.py with the places of a test."""
+    here = "".join(f"{n} = {v!r}\n" for n, v in names.items())
+    source = (REPO / "scripts/mediabox_install.py").read_text()
+    return source.replace('if __name__ == "__main__":', f'from pathlib import PosixPath  # noqa\n{here}if __name__ == "__main__":')
 
 
 class Camera:
@@ -148,7 +161,7 @@ class Camera:
 
     def release(self, version, tree="1", pins=()):
         """Offer a bundle (TREE tells two with the same pin apart) with the real scripts, a vcapture that says VERSION, and
-        the other PINS (name, text)."""
+        the other PINS (name, or a path in the bundle; text)."""
         tgz = io.BytesIO()
         with tarfile.open(fileobj=tgz, mode="w:gz") as tar:
             self._add(tar, "./vcapture", self.program(version), 0o755)
@@ -157,13 +170,13 @@ class Camera:
         pin = (f"CAPTURE_RELEASE_TAG=v{version}\nCAPTURE_RELEASE_COMMIT={commit_of(version)}\n"
                f"CAPTURE_LINUX_SHA256={hashlib.sha256(tgz.getvalue()).hexdigest()}\n")
         bundle = self.dir / "offer" / mi.BUNDLE
-        with tarfile.open(bundle, "w:gz") as tar:
-            self._add(tar, "BUNDLE.json", json.dumps({"commit": commit_of(version + tree)}))
+        with tarfile.open(bundle, "w:gz", compresslevel=1) as tar:
+            self._add(tar, "BUNDLE.json", json.dumps({"commit": commit_of(version + tree), "version": version}))
             self._add(tar, "scripts/capture-release.pin", pin)
             for name, text in pins:
-                self._add(tar, f"scripts/{name}", text)
+                self._add(tar, name if "/" in name else f"scripts/{name}", text)
             for name in self.BUNDLED:
-                tar.add(REPO / "scripts" / name, f"scripts/{name}", filter=lambda i: None if "__pycache__" in i.name else i)
+                tar.add(REPO / "scripts" / name, os.path.normpath(f"scripts/{name}"), filter=lambda i: None if "__pycache__" in i.name else i)
         (self.dir / "offer" / f"{mi.BUNDLE}.sha256").write_text(hashlib.sha256(bundle.read_bytes()).hexdigest())
 
     @staticmethod
@@ -383,3 +396,26 @@ def test_it_comes_onto_a_camera_in_one_window_and_is_graded(camera, monkeypatch)
     grade = f'. "{REPO}/scripts/lib/mediabox-install.sh"; mediabox_install_grade_row "{REPO}" cam5'
     row = subprocess.run(["bash", "-c", grade], check=True, capture_output=True, text=True).stdout
     assert row.startswith("OK|(self-install)")
+
+
+def test_the_program_itself_comes_in_a_window_of_ours_and_starts_nothing(camera, monkeypatch):
+    """It runs while it is replaced, out of mediabox-install.service: no unit is restarted or enabled."""
+    monkeypatch.setenv("MEDIABOX_INSTALL_ROOT", str(camera.disk))
+    monkeypatch.setenv("UNITS", str(camera.disk / "etc/systemd/system"))
+    monkeypatch.setattr(Camera, "BUNDLED", (*Camera.BUNDLED, "../systemd"))
+    camera.run()
+    assert "updater" not in camera.last()           # its bundle does not carry this program
+    text = offered(camera.names)
+    pins = [("mediabox_install.py", text), ("mediabox-install-boxes.txt", "cam9 | https://example.com/candidate\n")]
+    camera.release("1.1.0", tree="2", pins=pins)
+    camera.calls()
+    assert camera.run()[0] == 0 and camera.last()["updater"]["result"] == "done"
+    assert camera.calls() == ["-o remount,rw /", "daemon-reload root=rw", "-o remount,ro /"]
+    assert (camera.disk / "usr/local/sbin/mediabox-install").read_text() == text
+    assert not (mi.RUN / "window").exists() and not list(camera.disk.rglob("*.new"))
+    camera.run()
+    assert "updater" not in camera.last() and camera.calls() == []
+    camera.release("1.1.0", tree="3", pins=[("mediabox_install.py", text + "# next\n"), pins[1]])
+    (camera.dir / "root").write_text("rw\n")
+    assert camera.run()[0] == 1 and "could not be written" in camera.last()["updater"]["why"]      # somebody is at work
+    assert (camera.disk / "usr/local/sbin/mediabox-install").read_text() == text

@@ -18,10 +18,13 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import pytest
+import yaml
 
 REPO = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO / "scripts"))
+SCRIPTS = REPO / "scripts"
+sys.path.insert(0, str(SCRIPTS))
 import mediabox_install as mi  # noqa: E402
+from test_cambox_self_install_1791 import UNREAD  # noqa: E402
 
 FREE = {"stream": {"live": "no"}, "recording": {"active": False}}
 OK_ROWS = ["OK|(vswitcher-release) v1.2.0, every file as released", "NOTE|(vswitcher-state) vswitcher is chosen"]
@@ -87,6 +90,7 @@ ROWS = """#!/usr/bin/env bash
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 v="$(sed -n 's/^VSWITCHER_RELEASE_TAG=//p' "$here/scripts/vswitcher-release.pin")"
+case "$1" in self*) exec bash "$here/scripts/real-rows.sh" "$@" ;; esac
 [ "$3" = strih-test ]
 if [ "$1" = install ]; then
   echo "$v" >> "$FAKE/installs"
@@ -104,7 +108,7 @@ class Computer:
     def __init__(self, tmp_path, monkeypatch):
         self.dir, self.offer, self.home = tmp_path, tmp_path / "offer", tmp_path / "home"
         self.calls, self.state, self.may = [], json.loads(json.dumps(FREE)), {"may": True, "why": ""}
-        self.sick = set()
+        self.sick, self.unit, self.listed = set(), "", "strih-test | https://example.com/candidate\n"
         for d in (self.offer, self.home / ".local/lib", self.home / ".config/systemd/user/default.target.wants"):
             d.mkdir(parents=True)
         (self.home / ".config/systemd/user/default.target.wants/vswitcher.target").symlink_to("../vswitcher.target")
@@ -153,21 +157,27 @@ class Computer:
                 self.answer({"lease": "L1"} if self.path.endswith("/take") else {"given": True})
         return Handler
 
-    def release(self, version):
-        """Offer a bundle that pins VERSION; its archive is already in the cache, the test needs no network."""
+    def release(self, version, program=None):
+        """Offer a bundle that pins VERSION; its archive is already in the cache, the test needs no network. PROGRAM = the
+        text of the mediabox_install.py in it, with the real libs that put it on a computer."""
         name = f"vswitcher-v{version}-linux-amd64.tar.zst"
         archive = mi.STATE / "archives/vswitcher" / f"v{version}" / name
         archive.parent.mkdir(parents=True, exist_ok=True)
         archive.write_text(version)
-        commit = hashlib.sha1(version.encode()).hexdigest()
+        commit = hashlib.sha1((version + (program or "")).encode()).hexdigest()
         pin = (f"VSWITCHER_RELEASE_TAG=v{version}\n"
                f"VSWITCHER_LINUX_AMD64_SHA256={hashlib.sha256(version.encode()).hexdigest()}\n")
         files = {"BUNDLE.json": json.dumps({"commit": commit}), "scripts/vswitcher-release.pin": pin,
                  "scripts/mediabox-install-rows.sh": ROWS}
+        if program is not None:
+            files |= {"scripts/mediabox_install.py": program, "scripts/strih-boxes/strih-test.env": "",
+                      "scripts/mediabox-install-boxes.txt": self.listed, "scripts/real-rows.sh": (SCRIPTS / "mediabox-install-rows.sh").read_text()}
+            files |= {f"scripts/lib/{p.name}": p.read_text() for p in (SCRIPTS / "lib").glob("*.sh")}
+            files |= {f"systemd/{p.name}": p.read_text() + self.unit for p in (REPO / "systemd").glob("mediabox-install.*")}
         with tarfile.open(self.offer / mi.BUNDLE, "w:gz") as tar:
             for path, text in files.items():
                 info = tarfile.TarInfo(path)
-                info.size = len(text)
+                info.size = len(text.encode())
                 tar.addfile(info, io.BytesIO(text.encode()))
         sha = hashlib.sha256((self.offer / mi.BUNDLE).read_bytes()).hexdigest()
         (self.offer / f"{mi.BUNDLE}.sha256").write_text(f"{sha}  {mi.BUNDLE}\n")
@@ -313,6 +323,157 @@ def test_a_computer_without_the_settings_does_nothing(computer):
     assert computer.installs() == []
 
 
+# --- the program itself -----------------------------------------------------------------------------------------
+
+NAMES = ("STATE", "RUN", "FORMER", "CONFIG", "MACHINE", "HOME", "WELL_WITHIN_S", "WELL_FOR_S", "LOOK_S", "PROGRAMS")
+
+
+class Updater:
+    """The installed program of a computer: what it is, and what systemd heard."""
+
+    def __init__(self, computer, monkeypatch):
+        self.computer, self.fs, self.log = computer, computer.dir / "fs", computer.dir / "systemctl"
+        self.file = self.fs / "usr/local/sbin/mediabox-install"
+        self.former = Path(f"{self.file}.former")
+        monkeypatch.setattr(mi, "FORMER", self.former)
+        monkeypatch.setenv("UNITS", str(self.fs / "etc/systemd/system"))
+        self.stub("systemctl", UNREAD + f'echo "$*" >> "{self.log}"')
+        self.stub("findmnt", "echo rw,relatime")
+        monkeypatch.setenv("PATH", f"{computer.dir / 'stub'}:{os.environ['PATH']}")
+        monkeypatch.setenv("MEDIABOX_INSTALL_ROOT", str(self.fs))
+        self.install("first")
+        assert self.run()[1] == {"result": "done", "why": "the next run is the new one"} and self.has("first")
+
+    def stub(self, name, text):
+        (self.computer.dir / "stub").mkdir(exist_ok=True)
+        (self.computer.dir / "stub" / name).write_text(f"#!/usr/bin/env bash\n{text}\n")
+        (self.computer.dir / "stub" / name).chmod(0o755)
+
+    @staticmethod
+    def text(mark, fault=""):
+        here = "".join(f"{n} = {getattr(mi, n)!r}\n" for n in NAMES)
+        return (SCRIPTS / "mediabox_install.py").read_text().replace(
+            'if __name__ == "__main__":', f'from pathlib import PosixPath  # {mark}\n{here}{fault}\nif __name__ == "__main__":')
+
+    def install(self, mark, version="1.1.0", fault=""):
+        self.computer.release(version, self.text(mark, fault))
+
+    def start(self):
+        """One run as systemd starts it: the program that lies there."""
+        rc = subprocess.run([sys.executable, str(self.file)], check=False, capture_output=True).returncode
+        return rc, json.loads((mi.RUN / "last.json").read_text())
+
+    def has(self, mark):
+        return f"# {mark}\n" in self.file.read_text()
+
+    def run(self):
+        self.log.write_text("")
+        rc = mi.main([])
+        return rc, json.loads((mi.RUN / "last.json").read_text()).get("updater")
+
+
+@pytest.fixture
+def updater(computer, monkeypatch):
+    return Updater(computer, monkeypatch)
+
+
+def test_a_release_brings_the_program_its_units_and_its_settings(updater):
+    assert json.loads((updater.fs / "etc/mediabox/install.json").read_text())["bundle"] == "https://example.com/candidate"
+    assert updater.run() == (0, None) and updater.log.read_text() == ""
+    updater.install("second")
+    assert updater.run()[1]["result"] == "done"
+    assert updater.file.read_text() == updater.text("second") and updater.log.read_text() == ""     # no unit changed
+    updater.computer.unit = "# changed\n"
+    updater.install("third")
+    assert updater.run()[1]["result"] == "done" and updater.log.read_text() == "daemon-reload\n"
+
+
+def test_it_comes_after_the_programs_and_while_dcontroller_says_yes(updater):
+    updater.install("second", version="1.2.0")
+    assert updater.run() == (0, None) and updater.computer.installs() == ["v1.2.0"]
+    open_change = {"programs": {"vswitcher": {"trying": "x"}}}
+    bundle = next(b for b in (mi.STATE / "bundles").iterdir() if "# second" in (b / "scripts/mediabox_install.py").read_text())
+    assert mi.renew(bundle, open_change, "", "strih-test") is None
+    updater.computer.may = {"may": False, "why": "an event"}
+    assert updater.run()[0] == 0 and updater.file.read_text() == updater.text("first")
+    updater.computer.may = {"may": True}
+    assert updater.run()[1]["result"] == "done" and updater.file.read_text() == updater.text("second")
+
+
+@pytest.mark.parametrize("broken", ["def (", "import nothing_like_it", "", "raise SystemExit(0)"])
+def test_a_program_that_does_not_even_look_is_not_taken(updater, broken):
+    updater.computer.release("1.1.0", broken)
+    rc, said = updater.run()
+    assert (rc, said["result"]) == (1, "none") and "the former one stays" in said["why"]
+    assert updater.file.read_text() == updater.text("first")
+    updater.install("second")
+    assert updater.run()[1]["result"] == "done"
+
+
+@pytest.mark.parametrize("at", [1, 2, 3, 4, 5])
+def test_a_cut_leaves_the_one_or_the_other_and_the_next_run_goes_on(updater, at):
+    updater.computer.unit = "# changed\n"
+    updater.install("second")
+    count = updater.computer.dir / "count"
+    updater.stub("sync", f'echo >> "{count}"; [ "$(wc -l < "{count}")" != {at} ] || kill -9 "$PPID"')
+    assert updater.run()[0] == 1
+    assert updater.file.read_text() == updater.text("first")
+    assert updater.run()[1]["result"] == "done" and updater.file.read_text() == updater.text("second")
+    assert updater.log.read_text() == "daemon-reload\n" and updater.former.read_text() == updater.text("first")
+    assert updater.run() == (0, None)
+
+
+def test_units_that_systemd_did_not_read_before_a_cut_are_read(updater):
+    (updater.computer.dir / "loaded").write_text("the former ones")
+    assert updater.run()[1]["result"] == "done" and updater.log.read_text() == "daemon-reload\n"
+    assert updater.run() == (0, None) and not updater.former.exists()
+
+
+@pytest.mark.parametrize("fault", [
+    "def judge(*_): {}.nothing_like_it",                        # after a change was begun
+    "def judge(*_): os.kill(os.getpid(), 9)",                   # the same, ended from outside
+    "def download(*_): 1 / 0",                                  # a look finds its bundle there
+    "def settle(real=settle): real(); '--prove' in sys.argv or 1 / 0",
+    "def renew(*_): 1 / 0",
+])
+def test_a_fault_that_a_look_does_not_show_ends_with_the_next_release(updater, fault):
+    updater.install("second", fault=fault)
+    assert updater.run()[1]["result"] == "done" and updater.has("second")
+    updater.install("third", version="1.2.0")
+    said = [updater.start() for _ in range(4)]
+    assert updater.has("third") and updater.start()[0] == 0
+    assert any("the new one failed" in s.get("updater", {}).get("why", "") for _, s in said) or "renew" in fault
+    state = json.loads((mi.STATE / "state.json").read_text())["programs"]["vswitcher"]
+    assert state["trying"] is None and os.readlink(updater.computer.link) in ("vswitcher-v1.1.0", "vswitcher-v1.2.0")
+
+
+def test_when_the_former_one_fails_too_it_ends(updater):
+    updater.install("second", fault="def run(look, *_): return 1 / 0 if not look else 0")
+    updater.file.write_text(updater.text("second", "def run(*_): 1 / 0"))
+    updater.former.write_text(updater.text("first", "def run(*_): 1 / 0"))
+    done = subprocess.run([sys.executable, str(updater.file)], check=False, capture_output=True, text=True, timeout=60)
+    assert done.returncode == 1 and done.stderr.count("ZeroDivisionError") >= 2
+
+
+def test_a_release_that_comes_during_the_proof_is_no_fault_of_the_new_program(updater, monkeypatch):
+    updater.install("second")
+    asked = []
+
+    def ask(*_):
+        asked.append(1)
+        if len(asked) == 2:     # the bundle is here, the proof comes next
+            shutil.rmtree(updater.computer.offer)
+    monkeypatch.setattr(mi, "ask", ask)
+    assert updater.run()[1]["result"] == "done" and len(asked) == 2
+
+
+def test_a_computer_that_left_the_list_keeps_what_it_has(updater):
+    updater.computer.listed = "another | https://example.com/candidate\n"
+    updater.install("second")
+    assert updater.run() == (0, None) and updater.file.read_text() == updater.text("first")
+    assert (updater.fs / "etc/mediabox/install.json").exists()
+
+
 @pytest.fixture
 def cam5(tmp_path, monkeypatch):
     """Which relay of shading is pinned depends on the computer."""
@@ -329,6 +490,8 @@ def test_each_computer_reads_its_own_pin_of_the_relay(cam5):
 
 def test_the_pins_of_this_tree_are_read(cam5):
     for program, about in mi.PROGRAMS.items():
+        if "bundled" in about:
+            continue
         assert mi.pinned(REPO, program)     # the sha256 of a small program is proved by its own fetch
         assert "contract" in about or mi.pin_value(REPO, program, "sha256", "([0-9a-f]{64})")
 
@@ -337,18 +500,46 @@ def test_the_pins_of_this_tree_are_read(cam5):
 
 
 def test_the_bundle_of_a_commit_is_what_the_program_installs_from(tmp_path, monkeypatch, cam5):
+    build, binary = ["bash", str(REPO / "scripts/mediabox-box-bundle.sh")], tmp_path / "built"
+    for text in (None, b"", b"not a program"):      # no bundle without the machine service of its run
+        if text is not None:
+            binary.write_bytes(text)
+        assert subprocess.run([*build, str(tmp_path / "none"), str(binary)], check=False, capture_output=True).returncode
+        assert not (tmp_path / "none" / mi.BUNDLE).exists()
+    assert subprocess.run([*build, str(tmp_path / "none")], check=False, capture_output=True).returncode
+    binary.write_bytes(b"\x7fELF built by this run")
     for d in ("a", "b"):
-        subprocess.run(["bash", str(REPO / "scripts/mediabox-box-bundle.sh"), str(tmp_path / d)], check=True)
+        subprocess.run([*build, str(tmp_path / d), str(binary)], check=True)
     assert (tmp_path / "a" / mi.BUNDLE).read_bytes() == (tmp_path / "b" / mi.BUNDLE).read_bytes()
     monkeypatch.setattr(mi, "STATE", tmp_path / "state")
     (tmp_path / "state/bundles").mkdir(parents=True)
+    monkeypatch.setattr(mi, "RUN", tmp_path)
     monkeypatch.setattr(mi, "ask", lambda *_: None)
     got = mi.fetch_bundle((tmp_path / "a").as_uri(), "", "")
     head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=REPO, check=True, capture_output=True, text=True).stdout.strip()
     assert got.name == head
     for program in mi.PROGRAMS:
         assert mi.pinned(got, program)
+    assert (got / "bin/mediabox-status").read_bytes() == binary.read_bytes()
+    mi.fetch_archive(got, "mediabox-status", "", "cam5")
+    (got / "bin/mediabox-status").write_bytes(b"\x7fELF another")
+    with pytest.raises(mi.No, match="not hold mediabox-status whole"):
+        mi.fetch_archive(got, "mediabox-status", "", "cam5")
+    (got / "bin/mediabox-status").unlink()
+    assert mi.pinned(got, "mediabox-status") is None       # a bundle from before is still a way back for the others
     assert (got / "scripts/mediabox-install-rows.sh").exists() and (got / "systemd/vswitcher-page-app.service").exists()
+
+
+def test_both_workflows_put_the_binary_of_their_own_run_into_the_bundle():
+    ci, release = (yaml.safe_load((REPO / f".github/workflows/{n}.yml").read_text())["jobs"] for n in ("ci", "release"))
+    built = next(s["with"] for s in ci["build"]["steps"] if (s.get("with") or {}).get("name") == "mediabox-status-linux-amd64")
+    assert built["path"].endswith("/mediabox-status") and "build" in ci["candidate"]["needs"]
+    for job in (ci["candidate"], release["build-helpers"]):
+        got = next(s for s in job["steps"] if (s.get("with") or {}).get("name") == "mediabox-status-linux-amd64")
+        assert set(got["with"]) == {"name", "path"}, "of this run, no other"
+        assert any("mediabox-box-bundle.sh" in s.get("run", "") and f"{got['with']['path']}/mediabox-status" in s["run"] for s in job["steps"])
+    files = next(s["with"]["files"] for j in release.values() for s in j["steps"] if "files" in (s.get("with") or {}))
+    assert f"inputs.tag && 'artifacts/{mi.BUNDLE}*'" in files
 
 
 def _lib(tmp_path, call):

@@ -2,7 +2,8 @@
 # airuleset:script-ok source-only lib (functions only) -- the scripts/lib/*.sh convention: sourcing runs in the CALLER's
 # shell, so strict mode here would leak into it; each function that writes runs in its own strict subshell.
 #
-# scripts/lib/cambox-self-install.sh -- issue 1791: what a computer with a read-only root does when it installs by itself.
+# scripts/lib/cambox-self-install.sh -- issue 1791: what a computer with a read-only root does when it installs by itself,
+# and the machine service and the updater also where the root is writable (strih-self-install.sh has the rest of a strih).
 # Called on the box by scripts/mediabox-install-rows.sh out of a bundle. Every write lies in one window of ro-window.sh;
 # nothing is started before the root reads read-only again. vcapture goes the way of deploy-fleet.sh: the new file beside
 # the running one, its version and commit proved, a rename, the window closed, the start.
@@ -42,6 +43,29 @@ _csi_open() {
   if [ "$RW_ROOT" = rw ]; then RW_WINDOW=1; else mkdir -p "${_CSI_MARK%/*}"; : > "$_CSI_MARK"; rw_open; fi
 }
 _csi_close() { rw_close; rm -f -- "$_CSI_MARK"; }
+
+# _csi_writable ROOT BOX -> rc 0 when the root of BOX is writable by design: no window, no mark.
+_csi_writable() { [ -e "$1/scripts/strih-boxes/$2.env" ]; }
+
+# _csi_marked CMD... -> CMD, which opens and closes a window of its own, under our mark. rc 1 when the root did not close.
+_csi_marked() {
+  local rc=0
+  mkdir -p "${_CSI_MARK%/*}"
+  : > "$_CSI_MARK"
+  "$@" || rc=$?
+  if [ "$(_csi_root_mode)" = ro ]; then rm -f -- "$_CSI_MARK"; else echo "FAIL: [issue 1791] the root did not close" >&2; rc=1; fi
+  return "$rc"
+}
+
+# cambox_self_renew ROOT BOX -> mediabox-install itself as ROOT has it, called by the run that is going on.
+cambox_self_renew() (
+  set -euo pipefail
+  . "$_CSI_HERE/mediabox-install.sh"
+  if _csi_writable "$1" "$2"; then mediabox_install_setup "$1" "$2" renew; exit; fi
+  _csi_window "mediabox-install may be the former one."
+  if [ "$RW_ROOT" = rw ]; then _csi_open; _csi_close; fi     # a killed run left it open
+  _csi_marked mediabox_install_setup "$1" "$2" renew
+)
 
 # cambox_self_keep FROM TO -> TO holds the bundles, archives and state.json of FROM. What is new comes whole (a copy beside,
 # then a rename), then state.json, and only then goes what FROM no longer has: cut off at any point, TO is usable.
@@ -108,12 +132,13 @@ cambox_self_grade_vcapture() {
   if [ "$got" = ro ]; then echo "OK|(root) read-only"; else echo "NOTE|(root) it reads $got"; fi
 }
 
-# --- the small programs of a camera: PROGRAM is also the name of its unit ------------------------------------------
+# --- the small programs: PROGRAM is also the name of its unit ------------------------------------------
 
 _csi_libs() {  # PROGRAM -> its own installer
   case "$1" in
     intercom-cambox) . "$_CSI_HERE/cambox-intercom-switch.sh" ;;
-    cambox-tally) . "$_CSI_HERE/cambox-tally.sh" ;;
+    cambox-tally | strih-tally) . "$_CSI_HERE/cambox-tally.sh" ;;
+    mediabox-status) . "$_CSI_HERE/mediabox-status.sh" ;;
     autofocus) . "$_CSI_HERE/cambox-autofocus.sh" ;;
     bkshading-relay) . "$_CSI_HERE/bkshading-deploy-runtime.sh"; . "$_CSI_HERE/shading-release.sh" ;;
   esac
@@ -172,7 +197,8 @@ cambox_self_kept() {
       read -r tag sha <<<"$(cambox_intercom_release_pin "$root")"
       [ -n "$sha" ] && [ "$(_cambox_intercom_file_sha "$cache/$tag/$CAMBOX_INTERCOM_ASSET")" = "$sha" ]
       ;;
-    cambox-tally)
+    mediabox-status) (cd "$root/bin" 2>/dev/null && sha256sum --status -c mediabox-status.sha256) ;;
+    cambox-tally | strih-tally)
       tag="$(tally_pin_tag "$root")" || return 1
       for kind in firmware service; do
         name="$(tally_asset_name "$root" "$kind")" && sha="$(tally_pin_sha256 "$root" "$name")" || return 1
@@ -195,11 +221,14 @@ cambox_self_prepare() {
   _csi_libs "$program"
   case "$program" in
     intercom-cambox) CAMBOX_INTERCOM_CACHE="$4" cambox_intercom_expect "$root" "$box" >/dev/null ;;
-    cambox-tally) TALLY_RELEASE_CACHE="$4" tally_release_ensure "$root" >/dev/null ;;
+    cambox-tally | strih-tally) TALLY_RELEASE_CACHE="$4" tally_release_ensure "$root" >/dev/null ;;
     autofocus) tag="$(autofocus_pin_tag "$root")" && autofocus_fetch "$root" "$4/$tag" ;;
     bkshading-relay) _csi_relay "$root" "$box" "$4" && shading_release_fetch "$root" "${file##*/}" >/dev/null ;;   # not run: /run is noexec
   esac
 }
+
+# _csi_machine_stage ROOT BOX DIR -> DIR holds the machine service of the bundle ROOT with what the facts of BOX give.
+_csi_machine_stage() { mediabox_status_stage "$1" "$2" "$1/bin/mediabox-status" "bundle $(tr -d '{}" ' < "$1/BUNDLE.json")" "$3"; }
 
 # _csi_stage ROOT PROGRAM BOX CACHE DIR PHASE (`provision`: the intercom's files only) -> what the program's own deploy script puts on a camera, in DIR, from CACHE, and
 # on stdout the on-box program it then runs. No secret is staged: the camera keeps those it has.
@@ -207,6 +236,10 @@ _csi_stage() {
   local root="$1" program="$2" box="$3" cache="$4" dir="$5" facts file sha
   cambox_self_kept "$root" "$program" "$box" "$cache" || { echo "$program: $cache holds no whole release; nothing was changed" >&2; return 1; }
   case "$program" in
+    mediabox-status)
+      _csi_machine_stage "$root" "$box" "$dir" >&2 || return 1
+      mediabox_status_program "$dir"
+      ;;
     intercom-cambox)
       facts="$(CAMBOX_INTERCOM_CACHE="$cache" cambox_intercom_stage "$root" "$box" "$dir")" || return 1
       cambox_intercom_program "$6" "$box" "$facts" "$dir"
@@ -237,6 +270,13 @@ cambox_self_install() (
   set -euo pipefail
   program="$2"
   _csi_libs "$program"
+  if _csi_writable "$1" "$3"; then
+    dir="$(mktemp -d)"
+    trap 'rm -rf -- "$dir"' EXIT
+    text="$(_csi_stage "$1" "$program" "$3" "$4" "$dir" live)"
+    bash -s <<<"$text"
+    exit
+  fi
   phase=live left="$program was not changed."
   if _csi_aside "$program"; then phase=provision left="Nothing of $program was started, its files may be changed."; fi
   _csi_window "$left"
@@ -256,12 +296,7 @@ cambox_self_install() (
   if [ "$program" = intercom-cambox ] && _cic_unit_read "$program.service" && _cic_is_down; then
     systemctl start "$program.service" || true
   fi
-  mkdir -p "${_CSI_MARK%/*}"
-  : > "$_CSI_MARK"
-  rc=0
-  bash -s <<<"$text" || rc=$?
-  if [ "$(_csi_root_mode)" = ro ]; then rm -f -- "$_CSI_MARK"; else echo "FAIL: [issue 1791] the root did not close" >&2; rc=1; fi
-  exit "$rc"
+  _csi_marked bash -s <<<"$text"
 )
 
 # _csi_read SNIPPET -> what the read-only text SNIPPET prints says of this box.
@@ -275,7 +310,7 @@ _csi_read() (
 
 # cambox_self_grade ROOT PROGRAM BOX CACHE -> one row by the same verdict verify-device gives. Always rc 0.
 cambox_self_grade() {
-  local root="$1" program="$2" box="$3" block said file sha
+  local root="$1" program="$2" box="$3" block said file sha dir
   _csi_libs "$program"
   case "$program" in
     intercom-cambox)
@@ -294,6 +329,15 @@ cambox_self_grade() {
     autofocus)
       block="$(_csi_read autofocus_gather_snippet)"
       said="$(autofocus_verdict "$block" "$root" "$box")"
+      ;;
+    mediabox-status)    # its files and facts, also with another program of this computer unwell; verify-device judges that too
+      dir="$(mktemp -d)"
+      if ! said="$(_csi_machine_stage "$root" "$box" "$dir" 2>&1 >/dev/null)" \
+        || ! said="$(mediabox_status_changes "$dir" "${MEDIABOX_STATUS_ROOT:-}")"; then said="it cannot be compared: $said"
+      elif [ -n "$said" ] && [ "$said" != boot ]; then said="not as the bundle has it: $said"
+      elif ! systemctl is-enabled --quiet mediabox-status.service; then said="its service is not enabled"
+      else said=ok; fi
+      rm -rf -- "$dir"
       ;;
     bkshading-relay)    # its files; verify-device also reads the relay's settings, which hold a secret
       said=ok

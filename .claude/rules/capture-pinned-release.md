@@ -35,11 +35,13 @@ and installs it. A capture bug is a vstack issue, never a change here.
 - **A camera of `scripts/mediabox-install-boxes.txt` installs the pin itself** (issue 1791, `mediabox-install`, every 15 min). To
   stop it there: `systemctl stop mediabox-install.timer`; what it did is in `/run/mediabox-install/last.json` and under
   `update` on `:8893`. A version you put there by hand that is not the pin of `candidate` is replaced by the pinned one. Putting
-  the program itself on a camera: a `git archive HEAD scripts systemd` unpacked in `/run` there, then
+  the program itself on a camera the first time (then it follows its bundle, and a broken one is not taken or
+  its former one, `mediabox-install.former`, does the run: `updater` in `last.json`): a `git archive HEAD scripts systemd` unpacked in `/run` there, then
   `bash scripts/mediabox-install-rows.sh self camN`.
   The intercom, the tally light, autofocus and shading's relay install themselves the same way with their own installers; one
   that is off or disabled waits. They never get a secret: a first install, a new WiFi password or the microphones' key still goes
-  through their deploy script. cam2's intercom gets only its files during TEST; the first run that finds it running judges it.
+  through their deploy script. The machine service comes last, out of the bundle itself, and is judged by its version and files
+  alone; like every program it needs one version that was seen well there first. cam2's intercom gets only its files during TEST; the first run that finds it running judges it.
 
 - `scripts/deploy-fleet.sh` with no `--binary` installs the artifact of the **main** head's ci.yml run, i.e. main's pin.
   While dev's pin is ahead of main (a release PR not merged yet) that is an OLDER vcapture: 21.12.2026 cam5 went
