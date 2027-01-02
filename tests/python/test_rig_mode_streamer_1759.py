@@ -3,8 +3,10 @@ switched off. The API is served by a real HTTP server here, with the documents o
 
 import json
 import os
+import struct
 import subprocess
 import sys
+import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -171,19 +173,33 @@ def test_a_test_picture_that_does_not_go_is_said(box):
     assert r.returncode == 1 and "TEST is still" in r.stderr
 
 
-def test_the_live_view_gives_the_first_whole_picture(monkeypatch):
-    head = lambda kind, flags: bytes([kind, 1, flags, 1]) + bytes(28)  # noqa: E731
-    messages = [bytes([2, 1, 5]), head(1, 0) + b"part", head(1, 1) + b"whole"]
+def _message(flags, stream, old_s=0.0):
+    """A picture of the live view that was due OLD_S seconds before it was encoded (the head of wstack-view, format 1)."""
+    encoded = 1_798_915_106_340_000_000
+    return bytes([1, 1, flags, 1]) + bytes(12) + struct.pack("<qq", encoded - int(old_s * 1e9), encoded) + stream
 
-    class Ws:
-        def recv(self):
-            return messages.pop(0)
 
-        def close(self):
-            messages.append("closed")
+@pytest.mark.parametrize("messages,wanted", [
+    ([bytes([2, 1, 5]), _message(0, b"part"), _message(1, b"whole")], b"whole"),
+    # seen on 2.1.2027: the first one was 17 s old, the last picture that somebody else had watched
+    ([_message(1, b"old", 17), _message(0, b"+old", 16), _message(0, b"+now"), _message(0, b"+next")], b"old+old+now")])
+def test_the_live_view_is_read_up_to_a_picture_of_now(monkeypatch, messages, wanted):
+    left = list(messages)
+    ws = type("Ws", (), {"recv": lambda _: left.pop(0), "close": lambda _: left.append("closed")})()
+    monkeypatch.setitem(sys.modules, "websocket", type("M", (), {"create_connection": staticmethod(lambda *a, **k: ws)}))
+    assert F.key_picture("h", 1, "/api/v1/view") == wanted and left[-1] == "closed"
 
-    monkeypatch.setitem(sys.modules, "websocket", type("M", (), {"create_connection": staticmethod(lambda *a, **k: Ws())}))
-    assert F.key_picture("h", 1, "/api/v1/view") == b"whole" and messages == ["closed"]
+
+def test_of_several_pictures_the_last_one_is_read():
+    """A stream that begins with an old picture: only what it shows at its end counts."""
+    way = "/api/v1/view/program"
+    for first, last, seen in (("program", None, []), (None, "program", ["a code"])):
+        with tempfile.TemporaryDirectory() as d:
+            for n, put in enumerate((first, last)):
+                Path(d, f"{n}.png").write_bytes(_picture(way, put))
+            stream = subprocess.run(["ffmpeg", "-v", "error", "-i", f"{d}/%d.png", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-f", "h264", "-"],
+                                    capture_output=True, check=True).stdout
+        assert len(F.codes(stream, *F.VIEWS[way])["streamer program"]) == len(seen)
 
 
 def _picture(way, put):
