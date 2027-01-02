@@ -31,7 +31,7 @@ SCRIPTS = Path(__file__).resolve().parent
 MEASURED = ("vcapture", "bkshading-relay", "cambox-tally", "intercom-cambox", "intercom-hub", "obs", "vswitcher")
 # by scripts/mediabox_install.py, on the computers that say a `last_run`
 SELF_INSTALLED = ("vswitcher", "streamer", "vcapture", "intercom-cambox", "cambox-tally", "bkshading-relay", "intercom-hub",
-                  "strih-tally")
+                  "strih-tally", "dsync")
 SILENT_S = 180          # the machine service installs itself too, and while it is changed it does not answer
 
 

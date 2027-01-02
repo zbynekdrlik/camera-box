@@ -57,6 +57,20 @@ case "$1:${2:-}" in
     esac
     exit 0
     ;;
+  *:dsync)
+    # shellcheck source=scripts/lib/cambox-self-install.sh
+    . "$HERE/lib/cambox-self-install.sh"
+    # shellcheck source=scripts/lib/dsync-self.sh
+    . "$HERE/lib/dsync-self.sh"
+    case "$1" in
+      about) dsync_self_about "$root" "${3:?box}" ;;
+      kept | prepare) "dsync_self_$1" "$root" "${DSYNC_RELEASE_CACHE:?}" ;;
+      install) dsync_self_install "$root" "${3:?box}" "${DSYNC_RELEASE_CACHE:?}" ;;
+      grade) dsync_self_grade "$root" ;;
+      *) echo "mediabox-install: $1 $2 is not known to this bundle" >&2; exit 2 ;;
+    esac
+    exit 0
+    ;;
   *:intercom-cambox | *:cambox-tally | *:autofocus | *:bkshading-relay | *:mediabox-status)
     # shellcheck source=scripts/lib/cambox-self-install.sh
     . "$HERE/lib/cambox-self-install.sh"

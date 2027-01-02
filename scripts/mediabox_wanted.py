@@ -25,6 +25,7 @@ PINS = {
     "strih-tally": ("tally-release.pin", "TALLY_RELEASE_TAG"),
     "intercom-cambox": ("cambox-intercom-release.pin", "INTERCOM_CAMBOX_RELEASE_TAG"),
     "intercom-hub": ("intercom-vswitcher-release.pin", "INTERCOM_RELEASE_TAG"),
+    "dsync": ("dantesync-version-gate.sh", "DANTESYNC_VERSION_PIN"),
     "obs": ("obs-release.pin", "OBS_RELEASE_TAG"),
     "streamer": ("streamer-release.pin", "STREAMER_RELEASE_TAG"),
     "vdisplay": ("vdisplay-release.pin", "VDISPLAY_RELEASE_TAG"),
@@ -32,7 +33,6 @@ PINS = {
 }
 # the services that no pin of this repository names, and why
 NOT_PINNED = {
-    "dsync": "the clock is installed by dsync's own upgrade",
     "dlisten": "dstack installs it",
     "smixer": "its own session installs and updates it (issue 1793)",
     "mediabox-status": "it comes with the release of this repository",
@@ -43,7 +43,7 @@ def pins(scripts=SCRIPTS):
     """service id -> X.Y.Z; a pin that cannot be read is a ValueError, never left out."""
     out = {}
     for name, (file, key) in PINS.items():
-        m = re.search(rf"^{key}=v?([0-9]+\.[0-9]+\.[0-9]+)$", (scripts / file).read_text(), re.M)
+        m = re.search(rf"^{key}=(?:v?|\"\$\{{{key}:-)([0-9]+\.[0-9]+\.[0-9]+)(?:\}}\")?$", (scripts / file).read_text(), re.M)
         if not m:
             raise ValueError(f"{file} has no {key}")
         out[name] = m.group(1)

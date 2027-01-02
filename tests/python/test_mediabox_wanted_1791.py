@@ -42,8 +42,8 @@ def test_the_versions_are_those_of_the_pins():
 
 
 def test_a_program_without_a_pin_of_ours_is_said_to_be_one():
-    """dsync, dlisten and smixer are installed by others, the machine service comes with the release itself."""
-    assert set(W.NOT_PINNED) == {"dsync", "dlisten", "smixer", "mediabox-status"}
+    """dlisten and smixer are installed by others, the machine service comes with the release itself."""
+    assert set(W.NOT_PINNED) == {"dlisten", "smixer", "mediabox-status"}
     services, _ = mediabox_manifest.load_facts(SCRIPTS)
     assert set(W.PINS) | set(W.NOT_PINNED) == set(services), "a new service needs a pin or a word that it has none"
 

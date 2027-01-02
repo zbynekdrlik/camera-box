@@ -70,6 +70,8 @@ RATE = "4M"             # bytes a second of a download; the card carries the pic
 # in the bundle says whether it is this computer's turn, fetches it and proves it, its status page says the rest; `on` = only on
 # a `camera` or only on a computer with a writable root (`strih`). `bundled` = it lies in the bundle, its version is the bundle's.
 # `library` = a file that another program has loaded: that one, the vcapture or the chosen one of its computer, speaks for it.
+# `form` = how its pin writes the version; `needs` = what its page has to say `true` of, besides its health: a clock that runs
+# but has not locked is not well.
 # LAN = the address of this computer. `pins` names the pin of each computer; one it does not name takes `pin`.
 PROGRAMS = {
     "vswitcher": {"url": "http://127.0.0.1:8780", "target": "vswitcher.target"},
@@ -88,6 +90,8 @@ PROGRAMS = {
     "strih-tally": {"contract": True, "on": "strih", "url": "http://127.0.0.1:9247", "pin": "tally-release.pin",
                     "tag": "TALLY_RELEASE_TAG"},
     "nstack": {"contract": True, "library": "/usr/lib/nstack/libnstack.so"},
+    "dsync": {"contract": True, "url": "http://127.0.0.1:8898", "pin": "dantesync-version-gate.sh", "tag": "DANTESYNC_VERSION_PIN",
+              "form": r'"\$\{DANTESYNC_VERSION_PIN:-([0-9]+\.[0-9]+\.[0-9]+)\}"', "needs": ("is_locked", "settled")},
     "mediabox-status": {"contract": True, "bundled": True, "url": "http://LAN:8893"},     # last: no release test waits for it
 }
 
@@ -129,7 +133,7 @@ def pinned(bundle, program):
     if "bundled" in PROGRAMS.get(program, {}):
         here = (Path(bundle) / "bin" / program).is_file()
         return json.loads((Path(bundle) / "BUNDLE.json").read_text()).get("version") if here else None
-    return pin_value(bundle, program, "tag", r"v([0-9]+\.[0-9]+\.[0-9]+)")
+    return pin_value(bundle, program, "tag", PROGRAMS.get(program, {}).get("form", r"v([0-9]+\.[0-9]+\.[0-9]+)"))
 
 
 def not_free(program, state):
@@ -164,6 +168,9 @@ def not_well(program, want, status, rows, had=(), has=None, chosen=True, excused
         return f"it runs {status.get('version')}, not {want}"
     if status.get("state") != "on" and not (status.get("state") == "off" and PROGRAMS.get(program, {}).get("rests")):
         return f"it is {status.get('state')}"
+    for need in PROGRAMS.get(program, {}).get("needs", ()):
+        if status.get(need) is not True:
+            return f"its page says {need} {status.get(need)}"
     if "bundled" in PROGRAMS.get(program, {}):      # the health it says is the one of the computer and of its other programs
         return None
     known = {plain(p) for p in excused}
