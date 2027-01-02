@@ -9,7 +9,8 @@ name: Release
 #     `push: tags` trigger would never fire for it.
 #   * push of a v* tag by a person (a manual or re-issued release).
 # Either way the release carries the binary the tag's scripts/capture-release.pin names (issue 1599),
-# the same bytes the main run gated and deployed; nothing is built here.
+# the same bytes the main run gated and deployed; only the
+# machine service is built here, and only for a tag pushed by a person.
 on:
   push:
     tags:

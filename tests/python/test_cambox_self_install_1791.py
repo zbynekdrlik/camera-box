@@ -23,6 +23,12 @@ sys.path.insert(0, str(REPO / "scripts"))
 import mediabox_install as mi  # noqa: E402
 
 BLACK = "the picture is black (luma p99 3)"
+# systemd as far as it knows which files of the updater's units it has read; UNITS = where they lie
+UNREAD = '''case "$*" in
+  daemon-reload) [ ! -d "${UNITS:-/none}" ] || cat "$UNITS"/mediabox-install.* > "$FAKE/loaded" 2>/dev/null || true ;;
+  *NeedDaemonReload*) { cat "${UNITS:-/none}"/mediabox-install.* 2>/dev/null || true; } | cmp -s - "$FAKE/loaded" || echo yes; exit 0 ;;
+esac
+'''
 STUBS = {
     "findmnt": 'echo "$(cat "$FAKE/root"),relatime"',
     "sync": ":",
@@ -37,7 +43,7 @@ case "$*" in
     echo ro > "$FAKE/root"; find "$FAKE/disk" -path "$FAKE/disk/state" -prune -o -type d -exec chmod a-w {} + ;;
   *) exit 1 ;;
 esac''',
-    "systemctl": '''echo "$* root=$(cat "$FAKE/root")" >> "$FAKE/calls"
+    "systemctl": UNREAD + '''echo "$* root=$(cat "$FAKE/root")" >> "$FAKE/calls"
 case "$*" in
   "stop vcapture.service") rm -f "$FAKE/runs" ;;
   "reset-failed vcapture.service") rm -f "$FAKE/failed" ;;
@@ -395,6 +401,7 @@ def test_it_comes_onto_a_camera_in_one_window_and_is_graded(camera, monkeypatch)
 def test_the_program_itself_comes_in_a_window_of_ours_and_starts_nothing(camera, monkeypatch):
     """It runs while it is replaced, out of mediabox-install.service: no unit is restarted or enabled."""
     monkeypatch.setenv("MEDIABOX_INSTALL_ROOT", str(camera.disk))
+    monkeypatch.setenv("UNITS", str(camera.disk / "etc/systemd/system"))
     monkeypatch.setattr(Camera, "BUNDLED", (*Camera.BUNDLED, "../systemd"))
     camera.run()
     assert "updater" not in camera.last()           # its bundle does not carry this program

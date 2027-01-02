@@ -49,6 +49,8 @@ DISK = None             # on a read-only root: the STATE on the disk, while STAT
 RUN = Path("/run/mediabox-install")
 CONFIG = Path("/etc/mediabox/install.json")
 MACHINE = Path("/etc/mediabox/machine.json")
+FORMER = Path("/usr/local/sbin/mediabox-install.former")     # written by mediabox_install_setup
+FAILED = "MEDIABOX_INSTALL_FAILED"      # set for the former program: why the new one did not do this run
 BUNDLE = "mediabox-box.tar.gz"
 USER, HOME = "newlevel", "/home/newlevel"
 HOLD_MIN = 15           # minutes asked of dcontroller; the hold ends by itself after them
@@ -492,9 +494,13 @@ def free_or_no(bundle, program, box, aside=False, unjudged=None):
         kind, why = left_alone(bundle, program, box, None, unjudged) or (None, "it runs again")
         if kind != ("aside" if aside else None):
             raise No(why if kind != "aside" else "it stands aside now")
-    if not chosen(program):
-        return
-    # what goes on the air from this computer; a camera has none
+    if chosen(program):
+        off_air()
+
+
+def off_air():
+    """No while a program of this computer is on the air or records."""
+    # a camera has none
     for on_air in (p for p, about in PROGRAMS.items() if "target" in about and chosen(p)):
         why = not_free(on_air, http(PROGRAMS[on_air]["url"] + "/api/v1/state", timeout=5))
         if why:
@@ -579,6 +585,8 @@ def switch(bundle, good, program, box, may_change, begin, end, sick=None, aside=
     fetch_archive(good, program, may_change, box)
     if not sick:            # a program left half installed may not answer at all
         free_or_no(good, program, box, aside)
+    elif not begin and "contract" in PROGRAMS[program] and status_of(program):      # cut off, and one does run: no hurry
+        off_air()
     lease = take(may_change, box, f"{program} {want}")
     try:
         before = ([], excused(program))
@@ -637,12 +645,11 @@ def renew(bundle, state, may_change, box):
     """This program, its timer and its settings as BUNDLE has them: None when they are so, else what is said of it.
 
     The new program has to answer a run that only looks first. Its files are renamed into place, so this run goes on in the
-    former one, and nothing is restarted. What a look does not show cannot stop the computer either: the timer is a unit of
-    its own and starts the next run however this one ended, and a program that fails in a run comes here too (main), so the
-    next bundle can mend it. Never while a change of a program is open: who began it ends it.
+    former one, and nothing is restarted. What a look does not show does not stop the computer: the former program stays
+    beside the new one and does the run that the new one failed in, see main(). Never while a change of a program is open:
+    who began it ends it, and a small program that is down in both versions keeps its change open until it is well.
     """
-    new, said = bundle / "scripts/mediabox_install.py", RUN / "look.json"
-    if not new.exists() or any(p.get("trying") for p in state["programs"].values()):
+    if not (bundle / "scripts/mediabox_install.py").exists() or any(p.get("trying") for p in state["programs"].values()):
         return None
     try:
         done = rows(bundle, "self-changes", box)
@@ -650,14 +657,14 @@ def renew(bundle, state, may_change, box):
             return {"result": "waits", "why": "this bundle cannot say whether it is the same"}
         if not done.stdout.strip():
             return None
-        said.unlink(missing_ok=True)
-        look = subprocess.run([sys.executable, str(new), "--look", "--say", str(said)], capture_output=True, text=True,
-                              timeout=INSTALL_S, check=False)
-        saw = read_json(said, {}) if not look.returncode else {}
+        ask(may_change, box)
+        (RUN / "look.json").unlink(missing_ok=True)
+        look = subprocess.run([sys.executable, str(bundle / "scripts/mediabox_install.py"), "--prove", str(bundle)],
+                              capture_output=True, text=True, timeout=INSTALL_S, check=False)
+        saw = read_json(RUN / "look.json", {}) if not look.returncode else {}
         if saw.get("commit") != bundle.name or not isinstance(saw.get("programs"), dict):
             last = (look.stderr.strip().splitlines() or ["it does not say what it saw"])[-1]
             return {"result": "none", "why": f"the new one does not even look, the former one stays: {last}"}
-        ask(may_change, box)
         done = rows(bundle, "self", box, "renew")
         for line in done.stdout.splitlines()[-20:]:
             log(f"  {line}")
@@ -670,24 +677,23 @@ def renew(bundle, state, may_change, box):
         return {"result": "none", "why": f"{type(e).__name__}: {e}"}
 
 
-def mend(error):
-    """After a run that failed on a fault of this program: say so, and take a newer one when there is one."""
-    settle()
-    config, box = read_json(CONFIG, None), json.loads(MACHINE.read_text())["name"]
-    told = {"at": now(), "programs": {}, "error": f"{type(error).__name__}: {error}"}
-    write_json(RUN / "last.json", told)
-    bundle = fetch_bundle(config["bundle"], config["may_change"], box)
-    told["updater"] = renew(bundle, read_json(STATE / "state.json", {"programs": {}}), config["may_change"], box)
-    write_json(RUN / "last.json", told)
+def former_goes_on(why):
+    """The former program does this run in our place, when there is one and it is not the one that failed."""
+    if FAILED in os.environ or not FORMER.exists():
+        return
+    log(f"this program failed ({why}): the former one goes on")
+    sys.stdout.flush()
+    os.environ[FAILED] = why
+    os.execv(sys.executable, [sys.executable, str(FORMER)])     # the lock ends with this program
 
 
 def now():
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
 
-def run(look, say=None):
-    """One run; what it did goes to SAY. A look that names another place than last.json is the proof of a new program."""
-    say = say or RUN / "last.json"
+def run(look, prove=None):
+    """One run; what it did goes to last.json. PROVE is a bundle that is here: the look of a new program, for renew()."""
+    say = RUN / ("look.json" if prove else "last.json")
     config = read_json(CONFIG, None)
     if config is None:
         log(f"no {CONFIG}: this computer does not install by itself")
@@ -703,7 +709,7 @@ def run(look, say=None):
     if stuck:
         told["error"], rc = stuck, 1
     try:
-        bundle = fetch_bundle(config["bundle"], config["may_change"], box)
+        bundle = prove or fetch_bundle(config["bundle"], config["may_change"], box)
     except NotNow as e:
         log(f"waits: {e}")
         told["waits"] = str(e)
@@ -818,6 +824,8 @@ def run(look, say=None):
         if stuck:       # the next run tries again; after a cut the computer would go back from a version that is well
             told["error"], rc = stuck, 1
         renewed = None if changed or stuck else renew(bundle, state, config["may_change"], box)
+        if not renewed and FAILED in os.environ:
+            renewed = {"result": "none", "why": f"the new one failed, the former one did this run: {os.environ[FAILED]}"}
         if renewed:
             told["updater"] = renewed
             log(f"this program: {renewed['result']}: {renewed['why']}")
@@ -829,24 +837,31 @@ def run(look, say=None):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--look", action="store_true")
-    ap.add_argument("--say", type=Path, help="with --look: where it says what it saw; the run that asks holds the lock")
+    ap.add_argument("--prove", type=Path, metavar="BUNDLE", help="look at BUNDLE and say it in look.json; called by a run, which holds the lock")
     args = ap.parse_args(argv)
     RUN.mkdir(parents=True, exist_ok=True)
-    if args.look and args.say:
-        return run(True, args.say)
+    if args.prove:
+        return run(True, args.prove)
     with open(RUN / "lock", "w") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             log("another run is going on")
             return 0
+        if args.look:
+            return run(True)
+        begun = RUN / "begun"       # in memory: a power cut is no fault of this program
+        if begun.exists():
+            former_goes_on("its last run was ended from outside")
+        begun.touch()
         try:
-            return run(args.look)
-        except Exception as e:      # noqa: BLE001 -- whatever fails, the next bundle has to be able to mend it
+            rc = run(False)
+        except Exception as e:
             traceback.print_exc()
-            if not args.look:
-                mend(e)
-            return 1
+            former_goes_on(f"{type(e).__name__}: {e}")
+            raise
+        begun.unlink()
+        return rc
 
 
 if __name__ == "__main__":

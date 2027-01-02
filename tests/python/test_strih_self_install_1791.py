@@ -26,6 +26,7 @@ case "$1" in
     a=active; [ ! -e "$FAKE/down-$u" ] || a=inactive
     case "$*" in *--value*LoadState* | *LoadState*--value*) echo loaded ;; *--value*) echo "$a" ;;
       *) printf 'LoadState=loaded\\nActiveState=%s\\nUnitFileState=enabled\\nConditionResult=yes\\n' "$a" ;; esac ;;
+  try-restart | start) if [ -e "$FAKE/cut" ]; then rm "$FAKE/cut"; kill -9 "$PPID"; fi ;;&
   stop) touch "$FAKE/down-$2" ;;
   start) rm -f "$FAKE/down-$2" ;;
   is-enabled) echo enabled ;;
@@ -144,6 +145,7 @@ def strih(request, tmp_path, monkeypatch):
     s.close()
     assert not (tmp_path / "apt").exists(), "apt was called"
     assert (s.operators.stat().st_atime, s.operators.stat().st_mtime) == (1, 2), "the operator's file was read or written"
+    assert s.operators.read_text() == "made up\n" and s.operators.stat().st_atime != 1, "this disk does not tell who read a file"
 
 
 def test_a_new_version_comes_by_its_own_installer_and_the_next_one_too(strih):
@@ -190,6 +192,38 @@ def test_a_run_that_was_cut_off_is_undone(strih, monkeypatch):
     assert strih.small() == "1.1.0"
     rc, said = strih.run(strih.which)
     assert (rc, said["result"], strih.small()) == (1, "back", "1.0.0") and "cut off" in said["why"]
+
+
+@pytest.mark.parametrize("strih", [INTERCOM, TALLY], indirect=True)
+def test_a_way_back_waits_for_the_end_of_a_recording_unless_the_program_is_down(strih):
+    strih.offer("1.1.0")
+    strih.run(strih.which)
+    state = mi.read_json(mi.STATE / "state.json", {})
+    strih.offer("1.2.0")
+    strih.on_take = lambda: 1 / 0
+    state["programs"][strih.which]["trying"] = state["programs"][strih.which]["good"]
+    mi.write_json(mi.STATE / "state.json", state)
+    strih.air = {"stream": {"live": "no"}, "recording": {"active": True}}
+    holds = len(strih.holds)
+    rc, said = strih.run(strih.which)
+    assert (rc, said["result"], len(strih.holds)) == (0, "waits", holds) and "record" in said["why"]
+    strih.on_take, strih.page = lambda: None, lambda path: (strih.air, 200) if "vswitcher" in path else ({}, 503)
+    strih.run(strih.which)
+    assert len(strih.holds) == holds + 2
+
+
+@pytest.mark.parametrize("strih", [INTERCOM, TALLY], indirect=True)
+def test_a_program_whose_installer_was_cut_off_is_restarted_by_the_next_one(strih):
+    """Its files are right by then, and the one that runs may still be the other version."""
+    strih.offer("1.1.0")
+    bundle = mi.fetch_bundle((strih.dir / "offer").as_uri(), strih.url + "/may", strih.NAME)
+    assert not mi.rows_call(bundle, "prepare", strih.which, strih.NAME).returncode
+    (strih.dir / "cut").touch()
+    assert mi.rows_call(bundle, "install", strih.which, strih.NAME).returncode and not (strih.dir / "cut").exists()
+    for want in ("restart", "start"):
+        strih.calls()
+        assert not mi.rows_call(bundle, "install", strih.which, strih.NAME).returncode
+        assert f"{want} {strih.which}.service root=rw" in strih.calls()
 
 
 @pytest.mark.parametrize("strih", [INTERCOM, TALLY], indirect=True)

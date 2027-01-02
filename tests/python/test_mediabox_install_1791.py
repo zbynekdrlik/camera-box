@@ -24,6 +24,7 @@ REPO = Path(__file__).resolve().parents[2]
 SCRIPTS = REPO / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 import mediabox_install as mi  # noqa: E402
+from test_cambox_self_install_1791 import UNREAD  # noqa: E402
 
 FREE = {"stream": {"live": "no"}, "recording": {"active": False}}
 OK_ROWS = ["OK|(vswitcher-release) v1.2.0, every file as released", "NOTE|(vswitcher-state) vswitcher is chosen"]
@@ -324,7 +325,7 @@ def test_a_computer_without_the_settings_does_nothing(computer):
 
 # --- the program itself -----------------------------------------------------------------------------------------
 
-NAMES = ("STATE", "RUN", "CONFIG", "MACHINE", "HOME", "WELL_WITHIN_S", "WELL_FOR_S", "LOOK_S", "PROGRAMS")
+NAMES = ("STATE", "RUN", "FORMER", "CONFIG", "MACHINE", "HOME", "WELL_WITHIN_S", "WELL_FOR_S", "LOOK_S", "PROGRAMS")
 
 
 class Updater:
@@ -333,26 +334,37 @@ class Updater:
     def __init__(self, computer, monkeypatch):
         self.computer, self.fs, self.log = computer, computer.dir / "fs", computer.dir / "systemctl"
         self.file = self.fs / "usr/local/sbin/mediabox-install"
-        self.stub("systemctl", f'echo "$*" >> "{self.log}"')
+        self.former = Path(f"{self.file}.former")
+        monkeypatch.setattr(mi, "FORMER", self.former)
+        monkeypatch.setenv("UNITS", str(self.fs / "etc/systemd/system"))
+        self.stub("systemctl", UNREAD + f'echo "$*" >> "{self.log}"')
         self.stub("findmnt", "echo rw,relatime")
         monkeypatch.setenv("PATH", f"{computer.dir / 'stub'}:{os.environ['PATH']}")
         monkeypatch.setenv("MEDIABOX_INSTALL_ROOT", str(self.fs))
         self.install("first")
-        assert self.run()[1]["result"] == "done" and self.file.read_text() == self.text("first")
+        assert self.run()[1] == {"result": "done", "why": "the next run is the new one"} and self.has("first")
 
     def stub(self, name, text):
         (self.computer.dir / "stub").mkdir(exist_ok=True)
-        (self.computer.dir / "stub" / name).write_text(f"#!/bin/sh\n{text}\n")
+        (self.computer.dir / "stub" / name).write_text(f"#!/usr/bin/env bash\n{text}\n")
         (self.computer.dir / "stub" / name).chmod(0o755)
 
     @staticmethod
-    def text(mark):
+    def text(mark, fault=""):
         here = "".join(f"{n} = {getattr(mi, n)!r}\n" for n in NAMES)
         return (SCRIPTS / "mediabox_install.py").read_text().replace(
-            'if __name__ == "__main__":', f'from pathlib import PosixPath  # {mark}\n{here}if __name__ == "__main__":')
+            'if __name__ == "__main__":', f'from pathlib import PosixPath  # {mark}\n{here}{fault}\nif __name__ == "__main__":')
 
-    def install(self, mark, version="1.1.0"):
-        self.computer.release(version, self.text(mark))
+    def install(self, mark, version="1.1.0", fault=""):
+        self.computer.release(version, self.text(mark, fault))
+
+    def start(self):
+        """One run as systemd starts it: the program that lies there."""
+        rc = subprocess.run([sys.executable, str(self.file)], check=False, capture_output=True).returncode
+        return rc, json.loads((mi.RUN / "last.json").read_text())
+
+    def has(self, mark):
+        return f"# {mark}\n" in self.file.read_text()
 
     def run(self):
         self.log.write_text("")
@@ -398,7 +410,7 @@ def test_a_program_that_does_not_even_look_is_not_taken(updater, broken):
     assert updater.run()[1]["result"] == "done"
 
 
-@pytest.mark.parametrize("at", [1, 2, 3, 4])
+@pytest.mark.parametrize("at", [1, 2, 3, 4, 5])
 def test_a_cut_leaves_the_one_or_the_other_and_the_next_run_goes_on(updater, at):
     updater.computer.unit = "# changed\n"
     updater.install("second")
@@ -407,14 +419,52 @@ def test_a_cut_leaves_the_one_or_the_other_and_the_next_run_goes_on(updater, at)
     assert updater.run()[0] == 1
     assert updater.file.read_text() == updater.text("first")
     assert updater.run()[1]["result"] == "done" and updater.file.read_text() == updater.text("second")
+    assert updater.log.read_text() == "daemon-reload\n" and updater.former.read_text() == updater.text("first")
+    assert updater.run() == (0, None)
 
 
-def test_a_program_with_a_fault_takes_the_next_one(updater, monkeypatch):
-    monkeypatch.setattr(mi, "step", lambda *_: 1 / 0)
+def test_units_that_systemd_did_not_read_before_a_cut_are_read(updater):
+    (updater.computer.dir / "loaded").write_text("the former ones")
+    assert updater.run()[1]["result"] == "done" and updater.log.read_text() == "daemon-reload\n"
+    assert updater.run() == (0, None) and not updater.former.exists()
+
+
+@pytest.mark.parametrize("fault", [
+    "def judge(*_): {}.nothing_like_it",                        # after a change was begun
+    "def judge(*_): os.kill(os.getpid(), 9)",                   # the same, ended from outside
+    "def download(*_): 1 / 0",                                  # a look finds its bundle there
+    "def settle(real=settle): real(); '--prove' in sys.argv or 1 / 0",
+    "def renew(*_): 1 / 0",
+])
+def test_a_fault_that_a_look_does_not_show_ends_with_the_next_release(updater, fault):
+    updater.install("second", fault=fault)
+    assert updater.run()[1]["result"] == "done" and updater.has("second")
+    updater.install("third", version="1.2.0")
+    said = [updater.start() for _ in range(4)]
+    assert updater.has("third") and updater.start()[0] == 0
+    assert any("the new one failed" in s.get("updater", {}).get("why", "") for _, s in said) or "renew" in fault
+    state = json.loads((mi.STATE / "state.json").read_text())["programs"]["vswitcher"]
+    assert state["trying"] is None and os.readlink(updater.computer.link) in ("vswitcher-v1.1.0", "vswitcher-v1.2.0")
+
+
+def test_when_the_former_one_fails_too_it_ends(updater):
+    updater.install("second", fault="def run(look, *_): return 1 / 0 if not look else 0")
+    updater.file.write_text(updater.text("second", "def run(*_): 1 / 0"))
+    updater.former.write_text(updater.text("first", "def run(*_): 1 / 0"))
+    done = subprocess.run([sys.executable, str(updater.file)], check=False, capture_output=True, text=True, timeout=60)
+    assert done.returncode == 1 and done.stderr.count("ZeroDivisionError") >= 2
+
+
+def test_a_release_that_comes_during_the_proof_is_no_fault_of_the_new_program(updater, monkeypatch):
     updater.install("second")
-    rc, said = updater.run()
-    assert (rc, said["result"]) == (1, "done") and updater.file.read_text() == updater.text("second")
-    assert "ZeroDivisionError" in json.loads((mi.RUN / "last.json").read_text())["error"]
+    asked = []
+
+    def ask(*_):
+        asked.append(1)
+        if len(asked) == 2:     # the bundle is here, the proof comes next
+            shutil.rmtree(updater.computer.offer)
+    monkeypatch.setattr(mi, "ask", ask)
+    assert updater.run()[1]["result"] == "done" and len(asked) == 2
 
 
 def test_a_computer_that_left_the_list_keeps_what_it_has(updater):

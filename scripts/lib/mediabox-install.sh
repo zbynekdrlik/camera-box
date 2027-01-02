@@ -34,7 +34,7 @@ _mediabox_install_files() {
 }
 
 # mediabox_install_changes ROOT BOX -> what of it is not as ROOT says, one line of names; nothing on a computer that is not in
-# the list. Whether its timer runs is the business of who switched it.
+# the list; `units` = systemd still has the former ones. Whether its timer runs is the business of who switched it.
 mediabox_install_changes() {
   local root="${1%/}" fs="${MEDIABOX_INSTALL_ROOT:-}" from file to out=""
   from="$(mediabox_install_from "$root" "$2")" || return 1
@@ -43,7 +43,13 @@ mediabox_install_changes() {
     cmp -s "$root/$file" "$fs$to" || out="$out ${to##*/}"
   done <<<"$(_mediabox_install_files)"
   [ "$(cat "$fs/etc/mediabox/install.json" 2>/dev/null || true)" = "$(mediabox_install_config "$from")" ] || out="$out install.json"
+  ! _mediabox_install_unread || out="$out units"
   echo "${out# }"
+}
+
+# _mediabox_install_unread -> rc 0 when systemd has not read a unit as it lies there, also because a run was cut off before.
+_mediabox_install_unread() {
+  systemctl show -p NeedDaemonReload --value mediabox-install.service mediabox-install.timer 2>/dev/null | grep -qx yes
 }
 
 # _mediabox_install_put FROM TO MODE -> a whole new file under the name: a program that runs goes on in its former one, and
@@ -54,7 +60,7 @@ _mediabox_install_put() {
 
 # mediabox_install_setup ROOT BOX [enable|renew] -> installs it and starts the timer, or takes it off; `enable` = the timer
 # comes with the next start of the computer. `renew` = called by mediabox-install itself: files only, its timer is not touched,
-# and a computer that is not in the list stays as it is. A read-only root is written in one window. rc 1 + a line on a failure.
+# the program that was there stays as mediabox-install.former (not when that one is calling), and a computer that is not in the list stays as it is. A read-only root is written in one window. rc 1 + a line on a failure.
 mediabox_install_setup() (
   root="${1:?tree required}" box="${2:?box required}" fs="${MEDIABOX_INSTALL_ROOT:-}"
   from="$(mediabox_install_from "$root" "$box")" && changed="$(mediabox_install_changes "$root" "$box")" || exit 1
@@ -74,13 +80,17 @@ mediabox_install_setup() (
     echo "  ${box} does not install by itself any more"
     exit 0
   fi
+  bin="$fs/usr/local/sbin/mediabox-install"
+  if [ "${3:-}" = renew ] && [ -z "${MEDIABOX_INSTALL_FAILED:-}" ] && [[ " $changed " == *" mediabox-install "* ]] && [ -e "$bin" ]; then
+    _mediabox_install_put "$bin" "$bin.former" 0755 || { echo "mediabox-install: the former one could not be kept" >&2; exit 1; }
+  fi
   install -d "$fs/etc/mediabox" "$fs/etc/systemd/system" "$fs/usr/local/sbin" \
     && _mediabox_install_put <(mediabox_install_config "$from") "$fs/etc/mediabox/install.json" 0644 \
     && while read -r file to mode; do
       _mediabox_install_put "${root%/}/$file" "$fs$to" "$mode" || exit 1
     done <<<"$(_mediabox_install_files)" \
     || { echo "mediabox-install: it could not be installed" >&2; exit 1; }
-  if [ "${3:-}" != renew ] || [[ "$changed" == *.service* || "$changed" == *.timer* ]]; then
+  if [ "${3:-}" != renew ] || _mediabox_install_unread; then
     systemctl daemon-reload || { echo "mediabox-install: systemd did not read its units" >&2; exit 1; }
   fi
   if [ "${3:-}" != renew ]; then

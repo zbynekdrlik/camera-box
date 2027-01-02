@@ -45,25 +45,28 @@ strih_self_prepare() {
   _ssi_hub_pin "$1" "$4" && mkdir -p "${file%/*}" && _strih_intercom_download "$tag" "$sha" "${file%/*}"
 }
 
-# strih_self_install ROOT PROGRAM BOX CACHE USER -> the pinned PROGRAM runs, put there by its own installer. One that died at
-# every start is started again: the installers restart only what runs.
+# strih_self_install ROOT PROGRAM BOX CACHE USER -> the pinned PROGRAM runs, put there by its own installer. The installers
+# restart only what runs and whose files changed: one that died at every start is started here, and one whose installer did
+# not come to its end is restarted, because it may still be the other version on files that are right by now.
 strih_self_install() {
-  local root="$1" program="$2" tag sha file missing rc=0
+  local root="$1" program="$2" tag sha file missing begun="${_CSI_MARK%/*}/$2.begun" start=start
   strih_self_kept "$@" || { echo "$program: $4 holds no whole release; nothing was changed" >&2; return 1; }
+  if [ "$program" = strih-tally ]; then
+    missing="$(strih_tally_missing_packages)"
+    [ -z "$missing" ] || { echo "strih-tally: ${missing//$'\n'/ } is not installed; nothing was changed" >&2; return 1; }
+  fi
+  [ ! -e "$begun" ] || start=restart
+  mkdir -p "${begun%/*}" && : > "$begun" || return 1
   systemctl reset-failed "$program.service" 2>/dev/null || true
   case "$program" in
     intercom-hub)
       _ssi_hub_pin "$root" "$4" || return 1
-      STRIH_INTERCOM_TARBALL_SRC="$file" strih_intercom_vswitcher_install "$root" || rc=1
+      STRIH_INTERCOM_TARBALL_SRC="$file" strih_intercom_vswitcher_install "$root" || return 1
       rm -rf -- "${root:?}/intercom-release"      # what it unpacked beside the bundle's scripts
-      [ "$rc" = 0 ] && systemctl start intercom-hub.service
       ;;
-    strih-tally)
-      missing="$(strih_tally_missing_packages)"
-      [ -z "$missing" ] || { echo "strih-tally: ${missing//$'\n'/ } is not installed; nothing was changed" >&2; return 1; }
-      TALLY_RELEASE_CACHE="$4" STRIH_TALLY_CONF_STAYS=1 strih_tally_install "$root" "$5"
-      ;;
+    strih-tally) TALLY_RELEASE_CACHE="$4" STRIH_TALLY_CONF_STAYS=1 strih_tally_install "$root" "$5" || return 1 ;;
   esac
+  systemctl "$start" "$program.service" && rm -f -- "$begun"
 }
 
 # strih_self_grade ROOT PROGRAM BOX CACHE USER -> the rows of verify-strih that say whether its files are the pinned ones; what
