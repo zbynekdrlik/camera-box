@@ -31,20 +31,23 @@ STUBS = {
     "curl": 'a=("$@"); a=("${a[@]/http:\\/\\/127.0.0.1:9247/$FAKE_URL/cambox-tally}"); '
             'exec /usr/bin/curl "${a[@]/http:\\/\\/127.0.0.1:8797/$FAKE_URL/autofocus}"',
     # a run that is killed while the root is writable and the service is down
-    "mount": CAMERA_STUBS["mount"] + '''
+    "mount": '''case "$*" in *remount,ro*) if [ -e "$FAKE/held" ] && ls "$FAKE"/unit/*.down >/dev/null 2>&1; then
+  echo "mount point is busy" >&2; exit 32; fi ;; esac
+if [ "$*" = "-o remount,rw /" ] && [ -e "$FAKE/refused" ] && ls "$FAKE"/unit/*.down >/dev/null 2>&1; then exit 32; fi
+''' + CAMERA_STUBS["mount"] + '''
 if [ "$*" = "-o remount,rw /" ] && [ -e "$FAKE/cut" ] && [ -e "$FAKE/unit/$(cat "$FAKE/cut").down" ]; then
   rm "$FAKE/cut"; kill -9 "$(cat "$FAKE/pid")" 0
 fi''',
     "systemctl": '''u="${*: -1}"; u="${u%.service}"; f="$FAKE/unit/$u"
 case "$1 $u" in *vcapture* | daemon-reload*) ;; *) case "$1" in
-  show) [ "$*" != "show -p LoadState --value $u" ] || { echo loaded; exit 0; }
+  show) [ "$*" != "show -p LoadState --value $u" ] || { cat "$f.load"; exit 0; }
     a=active; [ ! -e "$f.down" ] || a=inactive
-    printf 'LoadState=loaded\\nActiveState=%s\\nUnitFileState=%s\\n' "$a" "$(cat "$f.enabled")"
+    printf 'LoadState=%s\\nActiveState=%s\\nUnitFileState=%s\\n' "$(cat "$f.load")" "$a" "$(cat "$f.enabled")"
     echo "ConditionResult=$(cat "$f.condition")"; exit 0 ;;
   is-enabled) cat "$f.enabled"; exit 0 ;;
   is-active) if [ -e "$f.down" ]; then echo inactive; exit 3; fi; echo active; exit 0 ;;
   stop) touch "$f.down" ;;
-  start) rm -f "$f.down" ;;
+  start) rm -f "$f.down"; echo loaded > "$f.load" ;;
 esac ;; esac
 ''' + CAMERA_STUBS["systemctl"],
 }
@@ -57,6 +60,7 @@ class SmallCamera(Camera):
     def __init__(self, tmp_path, monkeypatch, program):
         about = mi.PROGRAMS[program]
         super().__init__(tmp_path, monkeypatch)
+        self.on_look = lambda: None
         self.which, self.state, self.served = program, "on", tmp_path / "served"
         self.names["PROGRAMS"] = {program: {**about, "url": f"{self.url}/{program}"}, **self.names["PROGRAMS"]}
         monkeypatch.setattr(mi, "PROGRAMS", self.names["PROGRAMS"])
@@ -68,6 +72,7 @@ class SmallCamera(Camera):
         (self.disk / "run").symlink_to(tmp_path / "memory")
         self.unit("enabled", "enabled")
         self.unit("condition", "yes")
+        self.unit("load", "loaded")
         self.file = self.disk / FILE[program]
 
     def unit(self, what, text=""):
@@ -80,6 +85,7 @@ class SmallCamera(Camera):
     def page(self, path):
         if (self.dir / f"unit/{self.which}.down").exists():
             return {}, 503
+        self.on_look()
         problems = self.sick.get(self.small(), [])
         return {"contract": 2, "version": self.small(), "state": self.state, "health": "bad" if problems else "ok", "links": [],
                 "problems": problems, "machine": {"name": "cam5", "addresses": ["10.77.9.65"]}}, 200
@@ -156,6 +162,51 @@ def test_a_sick_version_goes_back_without_the_network(camera):
     assert camera.run(camera.which)[1]["result"] == "none" and camera.holds == ["take", "give"]
 
 
+def test_a_root_that_did_not_close_leaves_nothing_down_for_good(camera):
+    """Somebody holds the disk while the installer closes its window: neither version starts, the next run brings one back."""
+    p = camera.which
+    camera.offer_small("1.1.0")
+    (camera.dir / "held").touch()
+    assert camera.run(p)[1]["result"] == "broken" and (camera.dir / f"unit/{p}.down").exists()
+    (camera.dir / "held").unlink()
+    assert camera.run(p)[1]["result"] == "back"
+    assert camera.small() == "1.0.0" and not (camera.dir / f"unit/{p}.down").exists()
+    assert (camera.dir / "root").read_text() == "ro\n" and camera.on_disk(p)["trying"] is None
+
+
+def test_an_installer_that_refused_is_asked_again(camera):
+    camera.offer_small("1.1.0")
+    (camera.dir / "refused").touch()
+    rc, said = camera.run(camera.which)
+    assert (rc, said["result"], camera.small()) == (0, "waits", "1.0.0") and "nothing was changed" in said["why"]
+    assert camera.on_disk(camera.which)["trying"] is None and not camera.on_disk(camera.which)["refused"]
+    (camera.dir / "refused").unlink()
+    assert camera.run(camera.which)[1]["result"] == "done"
+
+
+def test_one_that_somebody_switches_off_while_it_is_judged_is_not_sick(camera):
+    camera.offer_small("1.1.0")
+
+    def switched_off():
+        """On in the first answer of the new version, off from then on."""
+        if camera.small() == "1.1.0":
+            camera.seen.append(1)
+            camera.state = "on" if len(camera.seen) < 4 else "off"
+    camera.on_look = switched_off
+    assert camera.run(camera.which)[1]["result"] == "done" and camera.state == "off"
+    assert camera.run(camera.which)[1]["result"] == "waits" and camera.small() == "1.1.0"
+
+
+def test_a_kept_release_that_lost_its_bytes_is_fetched_again(camera):
+    kept = [f for f in (mi.STATE / "archives" / camera.which / "v1.0.0").iterdir()]
+    for f in kept:
+        f.write_bytes(b"")
+    camera.offer_small("1.1.0")
+    camera.sick["1.1.0"] = ["it lost its light"]
+    camera.on_take = lambda: shutil.rmtree(camera.served)
+    assert camera.run(camera.which)[1]["result"] == "back" and camera.small() == "1.0.0"
+
+
 @pytest.mark.parametrize("power", ["cut", "on"])
 def test_a_run_killed_in_the_window_is_undone_and_the_root_closed(camera, power):
     p = camera.which
@@ -170,6 +221,7 @@ def test_a_run_killed_in_the_window_is_undone_and_the_root_closed(camera, power)
     if power == "cut":
         subprocess.run([str(camera.dir / "stub/mount"), "-o", "remount,ro", "/"], check=True)
         camera.reboot()
+        camera.unit("load", "masked")       # the cut left an empty unit file
     rc, said = camera.run(p)
     assert (rc, said["result"], camera.small()) == (1, "back", "1.0.0") and "cut off" in said["why"]
     assert (camera.dir / "root").read_text() == "ro\n" and camera.on_disk(p)["trying"] is None
@@ -183,10 +235,10 @@ def test_one_that_is_off_or_not_meant_for_this_camera_is_not_touched(camera, off
     elif off == "not declared":
         mi.MACHINE.write_text('{"name": "cam99"}')
         monkeypatch.setattr(camera, "NAME", "cam99")
+    elif off == "disabled":     # its installer would enable it again, also when somebody started it by hand
+        camera.unit("enabled", "disabled")
     else:
         camera.unit("down")
-        if off == "disabled":
-            camera.unit("enabled", "disabled")
         if off == "rig":
             camera.unit("condition", "no")
     camera.offer_small("1.1.0")
@@ -213,7 +265,7 @@ def test_a_root_somebody_else_has_open_keeps_the_program(camera):
 # --- the intercom: its installer wants the card, UDP 6980 and every process of the camera, so it runs on that fake ---
 
 def intercom(tmp_path, monkeypatch, **box):
-    """A `service` camera and a bundle whose pin names a release 9.9.9 that lies in the cache."""
+    """A `service` camera and a bundle whose pin names a release 9.9.9; it was prepared, and the network is gone."""
     b = Box(tmp_path, mode="service", **box)
     tree, cache = tmp_path / "tree", tmp_path / "cache"
     (tree / "scripts").mkdir(parents=True)
@@ -224,17 +276,21 @@ def intercom(tmp_path, monkeypatch, **box):
     with tarfile.open(fileobj=tgz, mode="w:gz") as tar:
         Camera._add(tar, "intercom-cambox", program, 0o755)
         Camera._add(tar, "intercom-cambox.service", UNIT_TEXT)
-    (cache / "v9.9.9").mkdir(parents=True)
-    (cache / "v9.9.9/intercom-cambox-linux-amd64.tar.gz").write_bytes(tgz.getvalue())
+    served = tmp_path / "served/v9.9.9/intercom-cambox-linux-amd64.tar.gz"
+    served.parent.mkdir(parents=True)
+    served.write_bytes(tgz.getvalue())
+    Path(f"{served}.sha256").write_text(hashlib.sha256(tgz.getvalue()).hexdigest())
     (tree / "scripts/cambox-intercom-release.pin").write_text(
         f"INTERCOM_CAMBOX_RELEASE_TAG=v9.9.9\nINTERCOM_CAMBOX_RELEASE_SHA256={hashlib.sha256(tgz.getvalue()).hexdigest()}\n")
-    monkeypatch.setenv("CAMBOX_INTERCOM_RELEASE_URL", (tmp_path / "no-network").as_uri())
+    monkeypatch.setenv("CAMBOX_INTERCOM_RELEASE_URL", (tmp_path / "served").as_uri())
 
     def rows(verb):
         return subprocess.run(["bash", str(tree / "scripts/mediabox-install-rows.sh"), verb, "intercom-cambox", "cam7"], text=True,
                               env={**os.environ, **b.env(), "PATH": f"{b.stub}:/usr/bin:/bin", "CAMBOX_INTERCOM_FS": str(b.fs),
                                    "CAMBOX_SELF_MARK": str(tmp_path / "run/window"), "INTERCOM_CAMBOX_RELEASE_CACHE": str(cache)},
                               capture_output=True, check=False)
+    assert rows("kept").returncode == 1 and rows("prepare").returncode == 0 and rows("kept").returncode == 0
+    shutil.rmtree(tmp_path / "served")
     return b, rows, program
 
 

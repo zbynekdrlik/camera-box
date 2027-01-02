@@ -207,7 +207,7 @@ def test_it_reads_the_two_pcs_and_the_active_cameras_of_snv(monkeypatch):
 def test_the_deploy_checks_the_pins_so_a_test_is_not_asked_for_in_vain():
     jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
     last = jobs["deploy-fleet"]["steps"][-1]
-    assert last["run"] == 'python3 scripts/release_test_gate.py ready --commit "$GITHUB_SHA" --wait-min 50'
+    assert last["run"] == 'python3 scripts/release_test_gate.py ready --commit "$GITHUB_SHA" --wait-min 80'
     assert "candidate" in jobs["deploy-fleet"]["needs"], "nothing to wait for before the bundle is offered"
     assert "if" not in last and "continue-on-error" not in last
 

@@ -3,6 +3,7 @@
 #   mediabox-install-rows.sh install PROGRAM BOX USER HOME    the setup's own installer, then the restart onto it
 #   mediabox-install-rows.sh grade   PROGRAM BOX USER HOME    `OK|FAIL|NOTE|text` per line
 #   mediabox-install-rows.sh about   PROGRAM BOX USER HOME    a camera's small program: whether it is its turn here
+#   mediabox-install-rows.sh kept    PROGRAM BOX USER HOME    the same: whether its cache holds the pinned release whole
 #   mediabox-install-rows.sh prepare PROGRAM BOX USER HOME    the same: its release into its cache, proved; it needs the network
 #   mediabox-install-rows.sh keep    FROM TO                  the state of a computer with a read-only root, to its disk
 #   mediabox-install-rows.sh self    BOX                      puts mediabox-install itself on BOX, run there
@@ -36,7 +37,7 @@ case "$1:${2:-}" in
     cache="${2^^}"
     cache="${cache//-/_}_RELEASE_CACHE"
     case "$1" in
-      about | prepare | install | grade) "cambox_self_$1" "$root" "$2" "${3:?box}" "${!cache:?}" ;;
+      about | kept | prepare | install | grade) "cambox_self_$1" "$root" "$2" "${3:?box}" "${!cache:?}" ;;
       *) echo "mediabox-install: $1 $2 is not known to this bundle" >&2; exit 2 ;;
     esac
     exit 0

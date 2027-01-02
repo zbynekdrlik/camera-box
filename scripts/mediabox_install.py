@@ -51,6 +51,7 @@ PREPARE_S = 900         # the download of a program that fetches itself, before 
 WELL_WITHIN_S = 120     # the program has to be well within this time after its restart
 WELL_FOR_S = 30         # and to stay so for this long
 LOOK_S = 5
+UNTOUCHED = "nothing was changed"       # what an installer of a small program says when it refused before its first change
 RATE = "4M"             # bytes a second of a download; the card carries the picture
 
 # program -> where it speaks, and the user's unit that is enabled when it is the chosen one of its computer. A program that is
@@ -346,8 +347,8 @@ def rows_call(bundle, verb, program, box, **how):
 
 
 def left_alone(bundle, program, box, tried):
-    """(`no` | `waits`, why) when it is not the turn of a small program of this camera, else None. One that a cut-off run
-    (TRIED) left standing is taken all the same: it has to come back."""
+    """(`no` | `waits`, why) when it is not the turn of a small program of this camera, else None. One that a run of ours
+    (TRIED) left down, or with half a unit, is taken all the same: it has to come back."""
     try:
         done = rows_call(bundle, "about", program, box)
     except subprocess.SubprocessError as e:
@@ -356,7 +357,7 @@ def left_alone(bundle, program, box, tried):
         return "waits", (done.stdout.strip().splitlines() or ["its row failed"])[-1]
     kind, _, why = done.stdout.strip().partition("|")
     if kind in ("no", "waits") or (kind and not tried):
-        return "no" if kind == "no" else "waits", why
+        return "waits" if kind in ("waits", "down") else "no", why
     status = status_of(program) or {}
     if status.get("state") == "off":
         return "waits", "it is switched off"
@@ -404,11 +405,13 @@ def fetch_bundle(base, may_change, box):
 
 
 def prepare(bundle, program, may_change, box):
-    """What the row of a small program fetched and proved, whole or not at all: a folder that is there is ready."""
+    """What the row of a small program fetched and proved, whole or not at all. One that is there is proved again: it may
+    come from a disk that lost its power."""
     to = STATE / "archives" / program / f"v{pinned(bundle, program)}"
-    if to.is_dir():
+    if to.is_dir() and not rows_call(bundle, "kept", program, box).returncode:
         return
     ask(may_change, box)
+    shutil.rmtree(to, ignore_errors=True)
     new = STATE / ".prepare"
     shutil.rmtree(new, ignore_errors=True)
     new.mkdir()
@@ -485,12 +488,16 @@ def take(may_change, box, what):
 def judge(bundle, program, box, before):
     """None when the program is well and stays so; the reason otherwise. BEFORE is (works, excused) from before the change."""
     want = pinned(bundle, program)
-    until, since, rows = time.monotonic() + WELL_WITHIN_S, None, None
+    until, since, rows, was_on = time.monotonic() + WELL_WITHIN_S, None, None, False
     while True:
         if rows is None:    # it hashes the whole release: again only while it finds a fault
             rows = rows_call(bundle, "grade", program, box).stdout.splitlines()
-        why = not_well(program, want, status_of(program), rows, before[0],
-                       works(program), chosen(program), before[1])
+        status = status_of(program)
+        state = status.get("state") if isinstance(status, dict) else None
+        was_on = was_on or state == "on"
+        # a small program that came up and was then switched off by somebody is no sick one: its files are left to judge
+        by_hand = "contract" in PROGRAMS[program] and was_on and state == "off"
+        why = not_well(program, want, status, rows, before[0], works(program), chosen(program) and not by_hand, before[1])
         now = time.monotonic()
         if why:
             since = None
@@ -512,6 +519,8 @@ def put(bundle, program, box, before):
         for line in done.stdout.splitlines()[-20:]:
             log(f"  {line}")
         if done.returncode:
+            if "contract" in PROGRAMS[program] and UNTOUCHED in done.stdout:
+                return UNTOUCHED + ": " + next(x for x in done.stdout.splitlines() if UNTOUCHED in x)
             return f"its installer ended with {done.returncode}"
         return judge(bundle, program, box, before)
     except (subprocess.SubprocessError, OSError, ValueError, KeyError, TypeError) as e:
@@ -522,7 +531,7 @@ def switch(bundle, good, program, box, may_change, begin, end, cut_off=False):
     """(result, text) of one switch; result is `done`, `back` (the former version again) or `broken`.
 
     BEGIN() writes down that a switch has begun, before the first change. A run that dies in between leaves it there, and
-    the next one (CUT_OFF) goes back without trying the version again. END(done) writes the outcome, while the hold lasts.
+    the next one (CUT_OFF) goes back without trying the version again. END(result) writes the outcome, while the hold lasts.
     """
     want = pinned(bundle, program)
     if not cut_off:
@@ -541,11 +550,14 @@ def switch(bundle, good, program, box, may_change, begin, end, cut_off=False):
             log(f"{program} {want}: installing")
             why = put(bundle, program, box, before)
             if why is None:
-                end(True)
+                end("done")
                 return "done", f"{want} is well"
+            if why.startswith(UNTOUCHED):
+                end("waits")
+                raise No(why)
         log(f"{program} {want} is not well: {why}; back to {pinned(good, program)}")
         worse = put(good, program, box, before)
-        end(False)
+        end("broken" if worse else "back")
         if worse is None:
             return "back", f"{want} was not well ({why}); {pinned(good, program)} runs again"
         return "broken", f"{want} was not well ({why}), and {pinned(good, program)} is not either: {worse}"
@@ -629,11 +641,12 @@ def run(look):
                 mine["trying"] = None
                 raise
 
-        def end(done, program=program, mine=mine, new=new):
-            mine["trying"] = None
-            if done:
+        def end(result, program=program, mine=mine, new=new, small="contract" in about):
+            if result != "broken" or not small:     # a small program that is down for now has to come back by the next run
+                mine["trying"] = None
+            if result == "done":
                 mine["good"] = new.name
-            else:
+            elif result != "waits":
                 mine["refused"] = sorted({*mine["refused"], pinned(new, program)})
             write_json(STATE / "state.json", state)
             sweep(state)

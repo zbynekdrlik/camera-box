@@ -56,6 +56,7 @@ cambox_self_keep() (
     mkdir -p "$to/${item%/*}"
     rm -rf -- "$to/.new"
     cp -a -- "$from/$item" "$to/.new"
+    sync -f "$to/.new"      # before the name: a power cut must not leave it under its name with empty files
     mv -T -- "$to/.new" "$to/$item"
   done < <(cd "$from" && find bundles archives -mindepth 1 \( -path 'bundles/*' -prune -o -path 'archives/*/*' -prune \) -print0)
   sync -f "$to"
@@ -116,8 +117,9 @@ _csi_libs() {  # PROGRAM -> its own installer
   esac
 }
 
-# cambox_self_about ROOT PROGRAM BOX -> nothing when PROGRAM may be changed here; `no|` = not meant for BOX, or not on it
-# yet (a first install needs its secrets); `waits|why` = somebody switched it off; `down|why` = it should run and does not.
+# cambox_self_about ROOT PROGRAM BOX -> nothing when PROGRAM may be changed here; `no|` = not meant for BOX; `absent|` = no
+# unit that loads (a first install needs its secrets; a cut can leave an empty one); `waits|why` = somebody switched it off;
+# `down|why` = it should run and does not.
 cambox_self_about() {
   local root="$1" program="$2" box="$3" rc=0 is
   _csi_libs "$program"
@@ -130,7 +132,8 @@ cambox_self_about() {
   [ "$rc" -le 1 ] || return 1
   is="$(systemctl show -p LoadState -p ActiveState -p UnitFileState -p ConditionResult "$program.service")" || return 1
   is=" ${is//$'\n'/ } "
-  if [ "$rc" = 1 ] || [[ "$is" != *" LoadState=loaded "* ]]; then echo "no|"; return 0; fi
+  if [ "$rc" = 1 ]; then echo "no|"; return 0; fi
+  if [[ "$is" != *" LoadState=loaded "* ]]; then echo "absent|"; return 0; fi
   case "$is" in
     *" UnitFileState=enabled "*) ;;
     *) echo "waits|its service is not enabled"; return 0 ;;
@@ -138,6 +141,30 @@ cambox_self_about() {
   case "$is" in
     *" ActiveState=inactive "*" ConditionResult=no "* | *" ConditionResult=no "*" ActiveState=inactive "*) echo "waits|it stands aside for the test of the rig" ;;
     *" ActiveState=inactive "* | *" ActiveState=failed "*) echo "down|its service does not run" ;;
+    *" ActiveState=activating "*) echo "down|its service starts again and again" ;;
+  esac
+}
+
+# cambox_self_kept ROOT PROGRAM BOX CACHE -> rc 0 when CACHE/vX.Y.Z holds the pinned files whole. It needs no network.
+cambox_self_kept() {
+  local root="$1" program="$2" cache="$4" tag sha kind name
+  _csi_libs "$program"
+  case "$program" in
+    intercom-cambox)
+      read -r tag sha <<<"$(cambox_intercom_release_pin "$root")"
+      [ -n "$sha" ] && [ "$(_cambox_intercom_file_sha "$cache/$tag/$CAMBOX_INTERCOM_ASSET")" = "$sha" ]
+      ;;
+    cambox-tally)
+      tag="$(tally_pin_tag "$root")" || return 1
+      for kind in firmware service; do
+        name="$(tally_asset_name "$root" "$kind")" && sha="$(tally_pin_sha256 "$root" "$name")" || return 1
+        [ "$(_tally_sha "$cache/$tag/$name")" = "$sha" ] || return 1
+      done
+      ;;
+    autofocus)
+      tag="$(autofocus_pin_tag "$root")" && sha="$(autofocus_want_sha "$root")" || return 1
+      [ "$(cd "$cache/$tag" 2>/dev/null && sha256sum autofocus autofocus.service | cut -d' ' -f1 | tr '\n' ' ')" = "$sha " ]
+      ;;
   esac
 }
 
@@ -155,7 +182,8 @@ cambox_self_prepare() {
 # _csi_stage ROOT PROGRAM BOX CACHE DIR -> what the program's own deploy script puts on a camera, in DIR, from CACHE, and
 # on stdout the on-box program it then runs. No secret is staged: the camera keeps those it has.
 _csi_stage() {
-  local root="$1" program="$2" box="$3" cache="$4" dir="$5" facts kept
+  local root="$1" program="$2" box="$3" cache="$4" dir="$5" facts
+  cambox_self_kept "$root" "$program" "$box" "$cache" || { echo "$program: $cache holds no whole release; nothing was changed" >&2; return 1; }
   case "$program" in
     intercom-cambox)
       facts="$(CAMBOX_INTERCOM_CACHE="$cache" cambox_intercom_stage "$root" "$box" "$dir")" || return 1
@@ -170,10 +198,8 @@ _csi_stage() {
       cambox_tally_live_program "$dir"
       ;;
     autofocus)   # 68 MB: linked, /tmp of a camera holds 100
-      kept="$cache/$(autofocus_pin_tag "$root")" || return 1
-      facts="$(sha256sum "$kept/autofocus" "$kept/autofocus.service" | cut -d' ' -f1 | tr '\n' ' ')" || return 1
-      if [ "$facts" != "$(autofocus_want_sha "$root") " ]; then echo "autofocus: $kept is not the pinned release" >&2; return 1; fi
-      ln -s "$kept/autofocus" "$kept/autofocus.service" "$dir/" || return 1
+      cache="$cache/$(autofocus_pin_tag "$root")" || return 1
+      ln -s "$cache/autofocus" "$cache/autofocus.service" "$dir/" || return 1
       autofocus_stage_relay "$root" "$box" "$dir" || return 1
       autofocus_live_program "$dir"
       ;;
@@ -235,7 +261,7 @@ cambox_self_grade() {
       ;;
   esac
   case "$said" in
-    ok* | on\ *) echo "OK|($program-release) it is the pinned one" ;;
+    ok* | on\ * | off\ *) echo "OK|($program-release) it is the pinned one" ;;
     *) echo "FAIL|($program-release) ${said//$'\n'/; }" ;;
   esac
 }
