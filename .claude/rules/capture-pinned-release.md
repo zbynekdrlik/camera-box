@@ -43,6 +43,9 @@ and installs it. A capture bug is a vstack issue, never a change here.
   1.9.19 -> 1.9.15 for ~3 min. Deploy dev's pin this way:
   `bash -c '. scripts/lib/capture-release.sh; capture_release_fetch "$PWD" linux "$1"' _ <dir>` then
   `CAMERA_SET=camN scripts/deploy-fleet.sh --binary <dir>/vcapture --no-relay`, and check the `version a -> b` line.
+- **When vstack raises the version byte of the picture's datagram** (`VERSION` in `jxs_link.rs`, 1 so far), pin it in two releases:
+  first the receivers that read both (vswitcher, streamer), then vcapture. The computers install at different hours, and a
+  camera's link can read `ok` while the strih cannot decode it (issue 1791).
 - **NDI output off (vcapture 2.1.0, issue 1599):** `PUT :8896/api/config` with `"ndi": {"output": false}` beside the keys that
   are there; the camera saves it, `/api/status` says `ndi_output: false`, and `verify-device` (h) then wants no NDI source on avahi.
   SNV cameras run so (owner 25.12.2026), after `[preview] ndi = false` is possible in shading 1.1.0; Poprad runs so too.

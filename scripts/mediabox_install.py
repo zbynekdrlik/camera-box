@@ -226,10 +226,18 @@ def excused(program):
     return (maybe(PROGRAMS[program]["url"] + "/api/status") or {}).get("problems") or [] if program == "vcapture" else []
 
 
+def no_link(program):
+    """A camera with links of which none works sends nothing to anybody."""
+    links = (maybe(PROGRAMS[program]["url"] + "/api/status") or {}).get("links") or [] if program == "vcapture" else []
+    return bool(links) and not any(x.get("health") == "ok" for x in links)
+
+
 def settle():
-    """On a read-only root the work goes on in memory, from what lies on the disk."""
+    """On a read-only root the work goes on in memory, from what lies on the disk. A camera's root counts as one also
+    while it is writable: that is somebody's window, or one of ours that did not close."""
     global STATE, DISK
-    if DISK is not None or os.access(STATE.parent, os.W_OK):
+    camera = (RUN / "work").exists() or any(Path(p["file"]).exists() for p in PROGRAMS.values() if "file" in p)
+    if DISK is not None or (not camera and os.access(STATE.parent, os.W_OK)):
         return
     DISK, STATE = STATE, RUN / "work"
     if not STATE.exists():
@@ -246,12 +254,38 @@ def keep(bundle):
     """A copy of STATE to the disk of a read-only root, in one write window; No when it could not be written."""
     if DISK is None:
         return
-    done = subprocess.run(["bash", str(bundle / "scripts/mediabox-install-rows.sh"), "keep", str(STATE), str(DISK)],
-                          text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=INSTALL_S, check=False)
+    try:
+        done = subprocess.run(["bash", str(bundle / "scripts/mediabox-install-rows.sh"), "keep", str(STATE), str(DISK)],
+                              env={**os.environ, "CAMBOX_SELF_MARK": str(RUN / "window")}, text=True,
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=INSTALL_S, check=False)
+    except (subprocess.SubprocessError, OSError) as e:
+        raise No(f"the state could not be written to the disk: {type(e).__name__}") from e
     if done.returncode:
         said = done.stdout.strip().splitlines()
         why = next((x for x in said if x.startswith("FAIL")), (said or ["no reason given"])[-1])
         raise No(f"the state could not be written to the disk: {why}")
+
+
+def flush(state, may_change, box):
+    """What the disk does not have yet goes there, and a write window of ours that did not close is closed. It needs no
+    network but dcontroller's word, and not even that for the window. The reason it could not, or None."""
+    left_open = (RUN / "window").exists()
+    if DISK is None or (kept() and not left_open):
+        return None
+    here = [state.get("bundle"), *(p.get("good") for p in state["programs"].values())]
+    bundle = next((STATE / "bundles" / c for c in here if c and (STATE / "bundles" / c).is_dir()), None)
+    if bundle is None:
+        return None
+    try:
+        if not left_open:
+            ask(may_change, box)
+        keep(bundle)
+    except NotNow as e:
+        log(f"its state is not on the disk yet: {e}")
+    except No as e:
+        log(str(e))
+        return str(e)
+    return None
 
 
 def kept():
@@ -270,6 +304,7 @@ def lasting(state, mine, program):
 
 def rows_call(bundle, verb, program, box):
     env = dict(os.environ)
+    env["CAMBOX_SELF_MARK"] = str(RUN / "window")
     for name in PROGRAMS:
         env[f"{name.upper()}_RELEASE_CACHE"] = str(STATE / "archives" / name)
     return subprocess.run(
@@ -403,11 +438,11 @@ def put(bundle, program, box, before):
         return f"{type(e).__name__}: {e}"
 
 
-def switch(bundle, good, program, box, may_change, note, cut_off=False):
+def switch(bundle, good, program, box, may_change, begin, end, cut_off=False):
     """(result, text) of one switch; result is `done`, `back` (the former version again) or `broken`.
 
-    NOTE(True) writes down that a switch has begun, before the first change. A run that dies in between leaves it there,
-    and the next one (CUT_OFF) goes back without trying the version again.
+    BEGIN() writes down that a switch has begun, before the first change. A run that dies in between leaves it there, and
+    the next one (CUT_OFF) goes back without trying the version again. END(done) writes the outcome, while the hold lasts.
     """
     want = pinned(bundle, program)
     if not cut_off:
@@ -422,15 +457,15 @@ def switch(bundle, good, program, box, may_change, note, cut_off=False):
         if not cut_off:
             free_or_no(program)      # again: it may have gone on the air in between
             before = (works(program), excused(program))
-            note(True)
+            begin()
             log(f"{program} {want}: installing")
             why = put(bundle, program, box, before)
             if why is None:
-                note(False)
+                end(True)
                 return "done", f"{want} is well"
         log(f"{program} {want} is not well: {why}; back to {pinned(good, program)}")
         worse = put(good, program, box, before)
-        note(False)
+        end(False)
         if worse is None:
             return "back", f"{want} was not well ({why}); {pinned(good, program)} runs again"
         return "broken", f"{want} was not well ({why}), and {pinned(good, program)} is not either: {worse}"
@@ -466,13 +501,16 @@ def run(look):
     state = read_json(STATE / "state.json", {"programs": {}})
     told = {"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "programs": {}}
     rc = 0
+    stuck = None if look else flush(state, config["may_change"], box)
+    if stuck:
+        told["error"], rc = stuck, 1
     try:
         bundle = fetch_bundle(config["bundle"], config["may_change"], box)
     except NotNow as e:
         log(f"waits: {e}")
         told["waits"] = str(e)
         write_json(RUN / "last.json", told)
-        return 0
+        return rc
     except No as e:
         log(str(e))
         told["error"] = str(e)
@@ -481,8 +519,9 @@ def run(look):
     state["bundle"] = told["commit"] = bundle.name
     for program in PROGRAMS:
         runs = installed(program)
-        if runs is None:
-            continue        # not on this computer
+        known = state["programs"].get(program) or {}
+        if runs is None and not ("file" in PROGRAMS[program] and (known.get("good") or known.get("trying"))):
+            continue        # not on this computer; a file that was well here and does not start any more is put back
         mine = state["programs"].setdefault(program, {"good": None, "refused": []})
         want = pinned(bundle, program)
         what, why = step(program, want, runs, bundle.name, mine["good"], mine["refused"])
@@ -490,15 +529,29 @@ def run(look):
         if tried:
             what, why = "switch", "an installation was cut off"
 
-        def note(begun, program=program, mine=mine):
-            mine["trying"] = bundle.name if begun else None
+        new = STATE / "bundles" / (tried or bundle.name)
+
+        def begin(mine=mine):
+            mine["trying"] = bundle.name
             write_json(STATE / "state.json", state)
-            if begun:
-                try:
-                    keep(bundle)
-                except No:
-                    mine["trying"] = None
-                    raise
+            try:
+                keep(bundle)
+            except No:
+                mine["trying"] = None
+                raise
+
+        def end(done, program=program, mine=mine, new=new):
+            mine["trying"] = None
+            if done:
+                mine["good"] = new.name
+            else:
+                mine["refused"] = sorted({*mine["refused"], pinned(new, program)})
+            write_json(STATE / "state.json", state)
+            sweep(state)
+            try:
+                keep(bundle)
+            except No as e:     # said at the end of the run, which tries once more
+                log(str(e))
 
         result = "waits" if what == "switch" else "none"
         if not look:
@@ -508,18 +561,15 @@ def run(look):
                     bad = not_well(program, want, maybe(PROGRAMS[program]["url"] + "/api/status"),
                                    rows_call(bundle, "grade", program, box).stdout.splitlines(), chosen=chosen(program),
                                    excused=excused(program))
+                    if not bad and no_link(program):
+                        bad = "no link of it works"
                     if bad:
                         raise No(f"it runs {want} and is not well, so this is no way back: {bad}")
                     mine["good"], result = bundle.name, "good"
                 elif what == "switch":
-                    new = STATE / "bundles" / (tried or bundle.name)
                     result, why = switch(new, STATE / "bundles" / mine["good"], program, box, config["may_change"],
-                                         note, cut_off=bool(tried))
-                    if result == "done":
-                        mine["good"] = new.name
-                    else:
-                        mine["refused"] = sorted({*mine["refused"], pinned(new, program)})
-                        rc = 1
+                                         begin, end, cut_off=bool(tried))
+                    rc = rc if result == "done" else 1
             except No as e:
                 why = str(e)
         told["programs"][program] = {"runs": installed(program), "wanted": want, "result": result, "why": why}
@@ -530,16 +580,10 @@ def run(look):
             break           # one program in one run: the next one is judged on a computer that has settled
     if not look:
         sweep(state)
-        if not kept():
-            try:
-                ask(config["may_change"], box)
-                keep(bundle)
-            except NotNow as e:
-                log(f"its state is not on the disk yet: {e}")
-            except No as e:     # the next run tries again; after a cut the computer would go back from a version that is well
-                log(str(e))
-                told["error"] = str(e)
-                rc = 1
+        told.pop("error", None)
+        stuck = flush(state, config["may_change"], box)
+        if stuck:       # the next run tries again; after a cut the computer would go back from a version that is well
+            told["error"], rc = stuck, 1
     write_json(RUN / "last.json", told)
     return rc
 

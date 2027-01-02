@@ -322,13 +322,14 @@ def test_what_is_not_on_the_disk_yet_goes_there_without_the_network(camera):
     assert camera.on_disk()["good"] == commit_of("1.1.01") and (camera.dir / "root").read_text() == "ro\n"
 
 
-def test_a_write_that_hangs_ends_as_a_no_and_the_root_is_closed_later(camera, monkeypatch):
+def test_a_write_that_hangs_ends_as_a_no_and_the_same_run_closes_the_root(camera, monkeypatch):
     camera.run()
     camera.release("1.2.0")
     (camera.dir / "slow").touch()
     monkeypatch.setattr(mi, "INSTALL_S", 2)
     rc, said = camera.run()
-    assert (rc, said["result"], camera.runs()) == (1, "waits", "1.1.0")
+    assert (rc, said["result"], camera.runs()) == (0, "waits", "1.1.0") and "TimeoutExpired" in said["why"]
+    assert (camera.dir / "root").read_text() == "ro\n" and camera.on_disk()["trying"] is None
     (camera.dir / "slow").unlink()
     monkeypatch.setattr(mi, "INSTALL_S", 180)
     assert camera.run()[1]["result"] == "done" and (camera.dir / "root").read_text() == "ro\n"
