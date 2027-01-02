@@ -53,9 +53,11 @@ _mediabox_install_unread() {
 }
 
 # _mediabox_install_put FROM TO MODE -> a whole new file under the name: a program that runs goes on in its former one, and
-# a cut leaves the one or the other.
+# a cut leaves the one or the other. FROM `-` is the standard input, which `install` of Ubuntu 26.04 (Rust) does not write
+# over the .new that a cut left.
 _mediabox_install_put() {
-  install -m "$3" "$1" "$2.new" && sync -f "$2.new" && mv -f "$2.new" "$2"
+  if [ "$1" = - ]; then cat > "$2.new" && chmod "$3" "$2.new"; else install -m "$3" "$1" "$2.new"; fi \
+    && sync -f "$2.new" && mv -f "$2.new" "$2"
 }
 
 # mediabox_install_setup ROOT BOX [enable|renew] -> installs it and starts the timer, or takes it off; `enable` = the timer
@@ -85,7 +87,7 @@ mediabox_install_setup() (
     _mediabox_install_put "$bin" "$bin.former" 0755 || { echo "mediabox-install: the former one could not be kept" >&2; exit 1; }
   fi
   install -d "$fs/etc/mediabox" "$fs/etc/systemd/system" "$fs/usr/local/sbin" \
-    && _mediabox_install_put <(mediabox_install_config "$from") "$fs/etc/mediabox/install.json" 0644 \
+    && _mediabox_install_put - "$fs/etc/mediabox/install.json" 0644 <<<"$(mediabox_install_config "$from")" \
     && while read -r file to mode; do
       _mediabox_install_put "${root%/}/$file" "$fs$to" "$mode" || exit 1
     done <<<"$(_mediabox_install_files)" \
