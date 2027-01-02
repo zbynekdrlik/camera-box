@@ -6,8 +6,8 @@
     stop-recordings   ends a broadcast and a recording that a test left, and reads it back. What people began is
                       refused by streamer itself, and is named here.
 
-The API is streamer's docs/API.md. The picture is one key picture of its live view (`/api/v1/view`, the messages of
-wstack-view, format 1): the program and the preview at 1280x720 and each source small. No answer never passes."""
+The API is streamer's docs/API.md. The pictures are one key picture of each of its live views (the messages of
+wstack-view, format 1): what goes out, and the preview with the small sources. No answer never passes."""
 
 import argparse
 import json
@@ -17,16 +17,17 @@ import time
 
 from vswitcher_rig_facts import Api
 
-VIEW = (1280, 1620)     # Part in streamer's crates/st-api/src/view.rs
-PARTS = {"program": (0, 0, 1280, 720), "preview": (0, 720, 1280, 720), "PRO": (320, 1440, 320, 180)}
+# address -> its size and where each part lies, as streamer's docs/API.md and crates/st-api/src/view.rs say (from 1.1.0)
+VIEWS = {"/api/v1/view/program": ((1920, 1080), {"program": (0, 0, 1920, 1080)}),
+         "/api/v1/view": ((1280, 900), {"preview": (0, 0, 1280, 720), "PRO": (320, 720, 320, 180)})}
 HEAD = 32               # PICTURE_HEAD in wstack-view's message.rs
 MISSED_WINDOW_S = 300   # as long as the window of an OBS box's stream-output.json
 
 
-def key_picture(host, port):
-    """The H.264 bytes of one whole picture."""
+def key_picture(host, port, way):
+    """The H.264 bytes of one whole picture of the live view WAY."""
     import websocket
-    ws = websocket.create_connection(f"ws://{host}:{port}/api/v1/view", timeout=5)
+    ws = websocket.create_connection(f"ws://{host}:{port}{way}", timeout=5)
     try:
         until = time.monotonic() + 10
         while time.monotonic() < until:
@@ -38,15 +39,15 @@ def key_picture(host, port):
     raise ValueError("no whole picture within 10 s")
 
 
-def codes(stream):
+def codes(stream, size, parts):
     """{part: [the QR codes in it]} of one encoded picture."""
     import cv2
     import numpy as np
     raw = subprocess.run(["ffmpeg", "-v", "error", "-i", "-", "-frames:v", "1", "-pix_fmt", "bgr24", "-f", "rawvideo", "-"],
                          input=stream, capture_output=True, check=True, timeout=20).stdout
-    img = np.frombuffer(raw, np.uint8).reshape(VIEW[1], VIEW[0], 3)
+    img = np.frombuffer(raw, np.uint8).reshape(size[1], size[0], 3)
     out = {}
-    for name, (x, y, w, h) in PARTS.items():
+    for name, (x, y, w, h) in parts.items():
         part = img[y:y + h, x:x + w]
         if w < 1280:
             part = cv2.resize(part, (1280, 720), interpolation=cv2.INTER_CUBIC)
@@ -54,6 +55,12 @@ def codes(stream):
         # A code that is seen and cannot be read is a code on the air all the same.
         out[f"streamer {name}"] = [t or "?" for t in texts] if found else []
     return out
+
+
+def pictures(host, port):
+    """The codes in every part of every live view."""
+    return {part: found for way, (size, parts) in VIEWS.items()
+            for part, found in codes(key_picture(host, port, way), size, parts).items()}
 
 
 def read(api, between):
@@ -134,7 +141,7 @@ def main(argv=None):
         qr = {"streamer": None}
         if doc is not None:
             try:
-                qr = codes(key_picture(a.host, a.port))
+                qr = pictures(a.host, a.port)
             except Exception as e:  # noqa: BLE001 -- whatever is wrong with the picture, the fact is "not checked" and fails
                 print(f"the picture of streamer could not be read: {e}", file=sys.stderr)
         print(json.dumps(event_facts(doc, qr, now_ms)))
