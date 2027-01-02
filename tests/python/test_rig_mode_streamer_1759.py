@@ -64,7 +64,13 @@ def box():
             v.posts.append((self.path, body))
             if v.refuses:
                 return self._send({"error": {"code": "people_only"}}, 403)
-            v.state[self.path.rsplit("/", 1)[1]]["on"] = body["on"]
+            what = self.path.rsplit("/", 1)[1]
+            if "on" in body:
+                v.state[what]["on"] = body["on"]
+            else:
+                if what == "program":
+                    v.state["preview"] = v.state["program"]
+                v.state[what] = body["source"]
             self._send({})
 
         def log_message(self, *_):
@@ -144,6 +150,25 @@ def test_what_a_test_left_is_ended_and_what_people_have_is_named(box):
     box.state["recording"]["on"] = box.refuses = True
     r = _run(box, "stop-recordings")
     assert r.returncode == 1 and "stream:record" in r.stderr
+
+
+@pytest.mark.parametrize("program,preview,asked", [
+    ("test", "pre", [("/api/v1/program", {"source": "pre", "kind": "cut"}), ("/api/v1/preview", {"source": "post"})]),
+    ("post", "test", [("/api/v1/preview", {"source": "pre"})]),
+    ("pre", "pro", []), ("pro", "pre", [])])
+def test_the_test_picture_goes_off_the_air_and_out_of_the_preview(box, program, preview, asked):
+    """Found on 2.1.2027: with its QR code it was still there the evening before a service."""
+    box.state.update(program=program, preview=preview)
+    r = _run(box, "stop-recordings")
+    assert (r.returncode, box.posts) == (0, asked), r.stderr
+    assert "test" not in (box.state["program"], box.state["preview"])
+
+
+def test_a_test_picture_that_does_not_go_is_said(box):
+    box.state.update(program="test", preview="pre")
+    box.refuses = True
+    r = _run(box, "stop-recordings")
+    assert r.returncode == 1 and "TEST is still" in r.stderr
 
 
 def test_the_live_view_gives_the_first_whole_picture(monkeypatch):
