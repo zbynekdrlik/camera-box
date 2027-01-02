@@ -146,7 +146,7 @@ class Computer:
                     self.answer(computer.state)
                 elif self.path == "/api/v1/cameras":
                     self.answer([{"camera": "cam2", "signal": "ok"}])
-                elif self.path == "/may/strih-test":
+                elif self.path == "/may/strih-test?who=zbynekdrlik/mediabox":   # issue 1791: our own booking is no "no" then
                     self.answer(computer.may)
                 else:
                     self.answer({}, 404)

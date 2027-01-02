@@ -205,6 +205,7 @@ const FACT_KEYS: &[&str] = &[
     // issue 1760: vswitcher's page in a window (yes | no), the screens with a mode of their own (CONNECTOR=WxH@Hz ... | none).
     "STRIH_VSWITCHER_PAGE_WINDOW",
     "STRIH_VSWITCHER_SCREEN_MODES",
+    "STRIH_STREAMER_PICTURE_BITS", // issue 1794: the rate of streamer's picture (bits a second | none)
 ];
 
 // ---------------------------------------------------------------------------------------------

@@ -81,7 +81,7 @@ def test_the_four_terms_are_required_facts_at_the_end_of_the_key_list():
                                                   "STRIH_RECORDINGS_KEEP_FREE_GB",
                                                   "STRIH_JXS_PROGRAM_RESEND", "STRIH_JXS_CAMERA_RESEND",
                                                   "STRIH_JXS_SEND_NICE", "STRIH_JXS_SEND_SLICE_100US",
-                                                  "STRIH_JXS_CAMERA_SENDER_BIND", "STRIH_X_OPERATOR_OUTPUT", "STRIH_VSWITCHER_HOST", "STRIH_VSWITCHER_DANTE_LABELS", "STRIH_SHADING_LIGHTS_URL", "STRIH_POWER_LIMIT_W", "STRIH_VSWITCHER_PAGE_WINDOW", "STRIH_VSWITCHER_SCREEN_MODES"]  # issues 1553, 1569, 1565, 1553, 1553, 1553, 1561, 1424
+                                                  "STRIH_JXS_CAMERA_SENDER_BIND", "STRIH_X_OPERATOR_OUTPUT", "STRIH_VSWITCHER_HOST", "STRIH_VSWITCHER_DANTE_LABELS", "STRIH_SHADING_LIGHTS_URL", "STRIH_POWER_LIMIT_W", "STRIH_VSWITCHER_PAGE_WINDOW", "STRIH_VSWITCHER_SCREEN_MODES", "STRIH_STREAMER_PICTURE_BITS"]  # issues 1553, 1569, 1565, 1553, 1553, 1553, 1561, 1424
 
 
 def test_every_dante_program_box_keeps_todays_latency_explicitly():

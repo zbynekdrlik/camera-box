@@ -234,6 +234,24 @@ def test_a_changed_window_restarts_only_itself_and_only_while_streamer_runs(box,
     assert (WINDOW_TRY in asked) is on and TRY not in asked
 
 
+def test_the_rate_of_the_picture_is_a_fact_and_streamers_trial_file_goes(box):
+    """issue 1794: the engine refuses the option when it stands there twice, and then it does not start."""
+    fact = "STRIH_BOX_FACTS[STRIH_STREAMER_PICTURE_BITS]=%s\n"
+    for bits, want in (("none", None), ("42000000", "42000000")):
+        r = box.run(fact % bits + "stream_streamer_engine_env")
+        assert r.returncode == 0, r.stderr
+        assert re.findall(r"--picture-bits (\S+)", r.stdout) == ([want] if want else [])
+    trial = box.home / ".config/systemd/user/streamer-engine.service.d/90-rate-trial.conf"
+    assert box.install().returncode == 0
+    assert box.row("streamer-config").startswith("OK")
+    trial.write_text("[Service]\n")
+    assert box.row("streamer-config").startswith("FAIL") and "90-rate-trial.conf" in box.row("streamer-config")
+    box.asked()
+    assert box.install().returncode == 0
+    assert not trial.exists() and TRY in box.asked()       # the engine has to start anew without it
+    assert box.row("streamer-config").startswith("OK")
+
+
 def test_the_grade_sees_each_kind_of_drift(box):
     assert box.row("streamer-release").startswith("FAIL")
     assert box.install().returncode == 0
